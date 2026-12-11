@@ -1,0 +1,31 @@
+story_id: e18s01
+title: "1/3-octave spectrum reading"
+spec: e18s01-spectrum.md
+status: failing
+bcps: 6
+verify: "cargo nextest run --locked -p ff-dsp --test spectrum --test measure && cargo nextest run --locked -p ff-cli --test spectrum --test measure --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Move `Spectrum` and `hann` from crates/ff-dsp/src/measure.rs:216–264 into crates/ff-dsp/src/spectrum.rs with a window-length parameter and `magnitudes`; keep `measure` output identical.
+    status: passing
+    risk: P1
+    allure: {severity: critical, categories: [dsp, measurement]}
+    verify: "cargo nextest run --locked -p ff-dsp --test measure && cargo nextest run --locked -p ff-cli --test measure"
+  - id: 2
+    description: Add `ThirdOctaves` (31 ISO bands, overlap-weighted bins) and `Render::try_spectrum` returning `SpectrumReading`.
+    status: passing
+    risk: P1
+    allure: {severity: critical, categories: [dsp, measurement]}
+    verify: "cargo nextest run --locked -p ff-dsp --test spectrum"
+  - id: 3
+    description: Register the `spectrum` query with measure's scope parameters, share scope selection with `fn measure` in crates/ff-engine/src/query.rs, route it through `sound_query`, and print text and JSON.
+    status: passing
+    risk: P2
+    allure: {severity: normal, categories: [cli, measurement]}
+    verify: "cargo nextest run --locked -p ff-cli --test spectrum --test commands"
+  - id: 4
+    description: Add `@ spectrum` and its usage clause to commands.md's Listening section within the 200-line budget.
+    status: passing
+    risk: P3
+    allure: {severity: minor, categories: [skill]}
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

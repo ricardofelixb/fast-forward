@@ -28,6 +28,7 @@ fast-forward seek <beat>   Move the playhead
 fast-forward serve [file] [--buffer FRAMES] [--no-audio] [--no-midi]   Start a headless live session
 fast-forward generate --model ID --prompt TEXT [--seed N] [--negative-prompt TEXT] [--cfg NUMBER] [--bars N] [--seconds SECONDS] [--track T] [--start BEAT] [--out WAV]   Generate a local audio part as a WAV or clip
 fast-forward measure [--track T] [--pad PAD] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness
+fast-forward spectrum [--track T] [--pad PAD] [--return R] [--from B] [--to B] [--tail SECONDS]   Read 1/3-octave band levels
 fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 fast-forward audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio measure <file> [--from SECONDS] [--to SECONDS]   Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file

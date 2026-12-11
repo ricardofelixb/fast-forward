@@ -31,6 +31,7 @@ Commands:
   seek        Move the playhead
   serve       Start a headless live session
   measure     Measure levels and brightness
+  spectrum    Read 1/3-octave band levels
   render      Render a stereo WAV
   audio       audio commands
   automation  automation commands

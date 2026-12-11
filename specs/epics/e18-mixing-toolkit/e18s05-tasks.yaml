@@ -1,0 +1,25 @@
+story_id: e18s05
+title: "Audio clip fades and crossfades"
+spec: e18s05-audio-fades.md
+status: failing
+bcps: 8
+verify: "cargo nextest run --locked -p ff-core --test audio_clips --test file && cargo nextest run --locked -p ff-dsp --test audio_lane && cargo nextest run --locked -p ff-engine --test audio_playback --test realtime && cargo nextest run --locked -p ff-cli --test audio_fades --test clips --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+tasks:
+  - id: 1
+    description: Add fade_in, fade_out, curve and crossfade to AudioClip with serde defaults, validation, and the `audio fade` and `audio crossfade` edits.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [model, file-format]}
+    verify: "cargo nextest run --locked -p ff-core --test audio_clips --test file"
+  - id: 2
+    description: Let AudioLane sum overlapping passes, apply curves and read source audio beyond clip edges at active crossfade joints, without allocating on the audio thread.
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [dsp, audio, realtime]}
+    verify: "cargo nextest run --locked -p ff-dsp --test audio_lane && cargo nextest run --locked -p ff-engine --test audio_playback --test realtime"
+  - id: 3
+    description: Report fades and crossfade_active in clip list, text output, and the two `@` entries in commands.md.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [cli, skill]}
+    verify: "cargo nextest run --locked -p ff-cli --test audio_fades --test clips --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

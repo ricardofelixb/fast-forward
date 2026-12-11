@@ -1,0 +1,115 @@
+id: e18
+slug: mixing-toolkit
+title: "Mixing toolkit: spectrum, clash report, fuller EQ, clip fades, song overview and mix automation"
+scope: specs/epics/e18-mixing-toolkit/scope.yaml
+status: planned
+bcps: 77
+stories:
+  - id: e18s01
+    title: "1/3-octave spectrum reading"
+    spec: e18s01-spectrum.md
+    bcps: 6
+    risk: P1
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-dsp --test spectrum --test measure && cargo nextest run --locked -p ff-cli --test spectrum --test measure --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s02
+    title: "Clash report between two tracks or a track and the rest"
+    spec: e18s02-clash.md
+    bcps: 7
+    risk: P1
+    status: planned
+    depends_on: [e18s01]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-dsp --test clash && cargo nextest run --locked -p ff-cli --test clash --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s03
+    title: "Eight-band EQ with high-pass and low-pass shapes"
+    spec: e18s03-eq-pass-bands.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core --test file && cargo nextest run --locked -p ff-dsp --test eq --test track_inserts && cargo nextest run --locked -p ff-cli --test inserts --test commands && cargo nextest run --locked -p ff-ui -E 'binary(track_effects)' && cargo test --doc --locked -p ff-dsp && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s04
+    title: "Window EQ editor with pass shapes and the track spectrum"
+    spec: e18s04-eq-editor-spectrum.md
+    bcps: 6
+    risk: P2
+    status: planned
+    depends_on: [e18s01, e18s03]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-dsp --test eq && cargo nextest run --locked -p ff-ui -E 'binary(track_effects) | binary(patch_nudge) | binary(patch_panel)' && bash tools/shot.sh track-effects && test -s target/shots/track-effects-dark.png && test -s target/shots/track-effects-light.png"
+  - id: e18s05
+    title: "Audio clip fades and crossfades"
+    spec: e18s05-audio-fades.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core --test audio_clips --test file && cargo nextest run --locked -p ff-dsp --test audio_lane && cargo nextest run --locked -p ff-engine --test audio_playback --test realtime && cargo nextest run --locked -p ff-cli --test audio_fades --test clips --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s06
+    title: "Edit fades and crossfades on the timeline"
+    spec: e18s06-timeline-fades.md
+    bcps: 6
+    risk: P2
+    status: planned
+    depends_on: [e18s05]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-ui -E 'binary(timeline_keys) | binary(timeline_audio) | binary(timeline_mouse) | binary(shell)' && bash tools/shot.sh audio-fades && test -s target/shots/audio-fades-dark.png && test -s target/shots/audio-fades-light.png && bash tools/shot.sh timeline-help && test -s target/shots/timeline-help-dark.png"
+  - id: e18s07
+    title: "Song overview by section"
+    spec: e18s07-overview.md
+    bcps: 7
+    risk: P1
+    status: planned
+    depends_on: [e18s01]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli --test overview --test commands --test measure && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s08
+    title: "Automate sends"
+    spec: e18s08-send-automation.md
+    bcps: 7
+    risk: P0
+    status: planned
+    depends_on: []
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core --test automation_targets && cargo nextest run --locked -p ff-dsp --test automation_sends --test returns && cargo nextest run --locked -p ff-engine --test live_returns --test live_automation --test realtime && cargo nextest run --locked -p ff-cli --test automation_targets --test automation --test returns && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s09
+    title: "Automate EQ band frequency and gain"
+    spec: e18s09-eq-automation.md
+    bcps: 7
+    risk: P0
+    status: planned
+    depends_on: [e18s03, e18s08]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-core --test automation_targets && cargo nextest run --locked -p ff-dsp --test automation_eq --test eq --test track_inserts && cargo nextest run --locked -p ff-engine --test live_automation --test live_effects --test realtime && cargo nextest run --locked -p ff-cli --test automation_eq --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s10
+    title: "Skill reference on mixing with automation"
+    spec: e18s10-mix-automation-skill.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e18s07, e18s08, e18s09]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
+  - id: e18s11
+    title: "Mixing guides carve with the clash report and EQ"
+    spec: e18s11-mixing-guides.md
+    bcps: 5
+    risk: P2
+    status: planned
+    depends_on: [e18s01, e18s02, e18s03, e18s08, e18s09, e18s10]
+    delta: MODIFIED
+    verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)' && ! grep -q 'not a high-pass' crates/ff-cli/skill/references/mixing.md && ! grep -q 'Return effects cannot be automated' crates/ff-cli/skill/references/sound-and-mix.md"
+  - id: e18s12
+    title: "End-to-end re-mix of a test song from the clash report"
+    spec: e18s12-remix-e2e.md
+    bcps: 5
+    risk: P1
+    status: planned
+    depends_on: [e18s01, e18s02, e18s03, e18s05, e18s07, e18s08, e18s09, e18s11]
+    delta: ADDED
+    verify: "cargo nextest run --locked -p ff-cli --test remix && cargo nextest run --locked -p ff-cli --test overview --test clash --test spectrum --test audio_fades --test automation_eq --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && cargo clippy -p ff-cli --all-targets --locked -- -D warnings"

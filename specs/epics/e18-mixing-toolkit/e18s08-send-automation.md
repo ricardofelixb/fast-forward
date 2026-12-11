@@ -1,0 +1,25 @@
+# e18s08: Automate sends
+
+## Requirements
+MODIFIED: **Before:** a track can automate `volume`, its patch's `<filter>.cutoff` and CLAP parameters (`automation_targets`, crates/ff-core/src/model/automation.rs:117; `resolve_automation_target` :84). Send levels are fixed per track (`Send { ret, level_db }`, crates/ff-core/src/model/returns.rs:294; `send_gains`, crates/ff-dsp/src/strip.rs:68), so a reverb or delay throw before a change can only be faked with a second track. **After:** every track offers a `send.rN` target for each return; its lane sets that send's level over time, live and in renders.
+
+- Model: `resolve_automation_target` resolves `send.<return id>` when the return exists: unit `dB`, `min`/`max` from `VOLUME` (crates/ff-core/src/registry.rs:260), `Linear`, `stepped: false`, `base` = the track's send level to that return, or −60 dB when it has no send. `automation_targets` lists `send.r1`, `send.r2`, … after `volume` and the cutoffs, in return order. A lane whose return is later removed stays on the track and `automation list` marks it unresolved, as it does for a missing filter; `automation set` on an unknown return fails with the existing `unknown_target` error and hint.
+- An enabled `send.rN` lane replaces the send level while it plays, through the same dB-to-gain conversion as volume lanes (`automated_gain`, strip.rs:49); `automation enable t1 send.r1 off` returns to the base level. `send set` keeps editing the base level. A lane on a track with no send to that return still feeds the return.
+- DSP: the track mixer keeps one optional lane per return slot beside `Sends` (strip.rs:81), built when the return layout is built or remapped. In the per-frame send loop (crates/ff-dsp/src/lib.rs:282) a slot with a lane uses `automated_gain(lane, project_frame, frames_per_beat)` instead of the stepped send gain; the send stays post-fader. Offline, `Render` prepares a return when any routed track has a send or an enabled send lane to it (crates/ff-dsp/src/render.rs:270–279). Live, `live_changes` (crates/ff-dsp/src/mixer.rs:1185–1264) sends a change when a track's send lanes differ, and the new lane glides in over the existing send fade, never stepping. The audio thread stays allocation-free (crates/ff-engine/tests/realtime.rs).
+- The timeline's automation lane cycling (crates/ff-ui/src/timeline.rs:90–125) offers `send.rN` with no UI code change, because it lists `automation_targets`; the readout shows dB.
+- Skill: commands.md's Automation prose (:132) names `send.r1` targets in one clause, without adding lines.
+
+Reason for Depth: a lane per send slot is the smallest change; reusing the volume lane's evaluation keeps one dB curve for all level lanes.
+
+Dependencies: [OK] no new crates.
+
+Impact: crates/ff-core/src/model/automation.rs (:84, :117, :146), crates/ff-dsp/src/strip.rs (:68–120), crates/ff-dsp/src/lib.rs (:255–300), crates/ff-dsp/src/render.rs (:270–279), crates/ff-dsp/src/mixer.rs (:37, :891–960 change handling, :1185–1264 live changes, :1473–1524 return changes), crates/ff-engine/src/query/automation.rs (:29–98 list and targets), crates/ff-cli/skill/references/commands.md; ~380 changed lines. Dependents: return rendering and `measure --return` (crates/ff-dsp/tests/returns.rs, crates/ff-engine/tests/live_returns.rs), the timeline automation lanes (crates/ff-ui/tests/automation_view.rs, automation_keys.rs), crates/ff-cli/tests/snapshots/automation__list_at.snap. Test gap: no test automates anything that feeds a return; crates/ff-cli/tests/automation_targets.rs:39 covers volume and cutoffs only.
+
+Accepted limits: Only send levels gain targets here; pan, return volume, return effects and master stay fixed (out of scope in scope.yaml). The mixer view shows the base send level, not the automated value. The lane floor is −60 dB, not silence; use the lane's points or an existing absent send for full silence before the throw.
+
+## 17. Acceptance
+- crates/ff-core/tests/automation_targets.rs: with returns r1 and r2, `automation_targets` lists `volume`, then `send.r1` and `send.r2` with base equal to the send level or −60; after `return remove r2` a `send.r2` lane is unresolved; `send.r3` is `unknown_target`.
+- New crates/ff-dsp/tests/automation_sends.rs: a tone track sending to a return with a gain-only chain and a `send.r1` lane from −60 to 0 dB across 8 beats renders the return quiet in the first beat and within 0.5 dB of the 0 dB send in the last; a track with no send but a lane still feeds the return; a disabled lane renders the base level.
+- crates/ff-engine/tests/live_returns.rs: a live session plays the same return output as the offline render with a send lane, and setting a new lane during playback changes the level without a step larger than the send fade allows; crates/ff-engine/tests/realtime.rs passes.
+- crates/ff-cli/tests/automation_targets.rs: `automation targets t1 --json` lists `send.r1` with unit dB; `automation set t1 send.r1 0 -60` and `… 8 0` then `measure --return r1 --from 0 --to 1` vs `--from 7 --to 8` shows the rise.
+- Automation snapshots reviewed; skill tests pass.

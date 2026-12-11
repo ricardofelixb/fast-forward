@@ -1,13 +1,11 @@
-use std::{f64::consts::TAU, sync::Arc};
-
 use ebur128::{EbuR128, Mode};
 use ff_core::CommandError;
-use realfft::{RealFftPlanner, RealToComplex, num_complex::Complex64};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Render,
     eq::biquad::{Coefficients, Section},
+    spectrum::Spectrum,
 };
 
 const WINDOW: usize = 4096;
@@ -105,7 +103,7 @@ impl Meter {
             side_squares: 0.0,
             clipped: 0,
             loudness: EbuR128::new(2, rate, Mode::I).ok(),
-            spectrum: Spectrum::new(),
+            spectrum: Spectrum::new(WINDOW),
             bands: [
                 (0.0, 100.0),
                 (100.0, 500.0),
@@ -211,55 +209,4 @@ impl Band {
         let [left, right] = self.lowpass.process(self.highpass.process(frame));
         self.squares += left * left + right * right;
     }
-}
-
-struct Spectrum {
-    fft: Arc<dyn RealToComplex<f64>>,
-    hann: Vec<f64>,
-    input: Vec<f64>,
-    output: Vec<Complex64>,
-    scratch: Vec<Complex64>,
-}
-
-impl Spectrum {
-    fn new() -> Self {
-        let fft = RealFftPlanner::new().plan_fft_forward(WINDOW);
-        Self {
-            hann: (0..WINDOW).map(|i| hann(i, WINDOW)).collect(),
-            input: fft.make_input_vec(),
-            output: fft.make_output_vec(),
-            scratch: fft.make_scratch_vec(),
-            fft,
-        }
-    }
-
-    fn centroid(&mut self, samples: &[f32]) -> Option<f64> {
-        let frames = samples.as_chunks::<2>().0;
-        let mut magnitude = 0.0;
-        let mut weighted = 0.0;
-        for channel in 0..2 {
-            self.input[frames.len()..].fill(0.0);
-            for (i, frame) in frames.iter().enumerate() {
-                let weight = if frames.len() == WINDOW {
-                    self.hann[i]
-                } else {
-                    hann(i, frames.len())
-                };
-                self.input[i] = f64::from(frame[channel]) * weight;
-            }
-            self.fft
-                .process_with_scratch(&mut self.input, &mut self.output, &mut self.scratch)
-                .expect("all buffers match the FFT plan");
-            for (bin, sample) in self.output.iter().enumerate() {
-                let weight = sample.norm();
-                weighted += bin as f64 * weight;
-                magnitude += weight;
-            }
-        }
-        (magnitude > 0.0).then(|| weighted / magnitude)
-    }
-}
-
-fn hann(index: usize, len: usize) -> f64 {
-    0.5 - 0.5 * (TAU * (index as f64 + 0.5) / len as f64).cos()
 }

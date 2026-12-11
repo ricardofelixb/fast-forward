@@ -1,0 +1,25 @@
+story_id: e18s06
+title: "Edit fades and crossfades on the timeline"
+spec: e18s06-timeline-fades.md
+status: failing
+bcps: 6
+verify: "cargo nextest run --locked -p ff-ui -E 'binary(timeline_keys) | binary(timeline_audio) | binary(timeline_mouse) | binary(shell)' && bash tools/shot.sh audio-fades && test -s target/shots/audio-fades-dark.png && test -s target/shots/audio-fades-light.png && bash tools/shot.sh timeline-help && test -s target/shots/timeline-help-dark.png"
+tasks:
+  - id: 1
+    description: Add F and Shift+F timeline shortcuts that open prefilled `audio fade` and `audio crossfade` prompts for the selected audio clip.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [ui, keys]}
+    verify: "cargo nextest run --locked -p ff-ui -E 'binary(timeline_keys) | binary(shell)'"
+  - id: 2
+    description: Draw fade and crossfade curves with a scaled waveform, add the corner handles that send one `audio fade` on release, and show fades in the audio inspector.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [ui, timeline]}
+    verify: "cargo nextest run --locked -p ff-ui -E 'binary(timeline_audio) | binary(timeline_mouse)'"
+  - id: 3
+    description: Add tools/shot/audio-fades.scene and check both theme pictures and the help overlay picture.
+    status: failing
+    risk: P3
+    allure: {severity: minor, categories: [ui, shots]}
+    verify: "bash tools/shot.sh audio-fades && test -s target/shots/audio-fades-dark.png && test -s target/shots/audio-fades-light.png && bash tools/shot.sh timeline-help && test -s target/shots/timeline-help-dark.png"

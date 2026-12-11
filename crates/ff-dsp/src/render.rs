@@ -8,6 +8,7 @@ use crate::{
     effects::{QUIET, Stereo},
     frames,
     measure::{self, Measurement},
+    spectrum::{self, SpectrumReading},
 };
 
 /// A streaming offline render with fixed or signal-dependent length.
@@ -306,6 +307,15 @@ impl Render {
         let mut measurement = measure::render(&mut self, rate)?;
         measurement.limiter_reduction_db = 20.0 * self.min_limiter_gain.log10();
         Ok(measurement)
+    }
+
+    /// Reads third-octave levels of the remaining audio without keeping all samples.
+    ///
+    /// # Errors
+    /// Returns the track or return, descriptor ID and, for effects, effect ID on a CLAP failure.
+    pub fn try_spectrum(mut self) -> Result<SpectrumReading, CommandError> {
+        let rate = self.rate;
+        spectrum::render(&mut self, rate)
     }
 
     /// Maximum number of frames this render can produce.

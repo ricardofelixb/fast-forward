@@ -1,0 +1,25 @@
+story_id: e18s12
+title: "End-to-end re-mix of a test song from the clash report"
+spec: e18s12-remix-e2e.md
+status: failing
+bcps: 5
+verify: "cargo nextest run --locked -p ff-cli --test remix && cargo nextest run --locked -p ff-cli --test overview --test clash --test spectrum --test audio_fades --test automation_eq --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && cargo clippy -p ff-cli --all-targets --locked -- -D warnings"
+tasks:
+  - id: 1
+    description: Build the test song in crates/ff-cli/tests/remix.rs (render a 16-bar full mix to WAV, import it as t1, add a sub-bass entering at beat 16 and a delay return) and record the baseline mixer and measure readings.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [e2e, audio]}
+    verify: "cargo nextest run --locked -p ff-cli --test remix"
+  - id: 2
+    description: Re-mix from `overview` and `clash`, carving t1 with an automated high-pass and peak cut, a send throw and a fade, then assert the clash falls, the intro keeps its low end and no fader or master is lowered.
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [e2e, measurement, mixing]}
+    verify: "cargo nextest run --locked -p ff-cli --test remix"
+  - id: 3
+    description: Check the live session answers `clash` like `-p`, run the scoped readings and skill tests, and record the manual check on a copy of the Preacher Man port in the pull request.
+    status: failing
+    risk: P2
+    allure: {severity: normal, categories: [e2e, live]}
+    verify: "cargo nextest run --locked -p ff-cli --test remix --test overview --test clash --test spectrum && cargo nextest run --locked -p ff-cli -E 'test(skill_)' && cargo clippy -p ff-cli --all-targets --locked -- -D warnings"
