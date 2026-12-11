@@ -23,6 +23,33 @@ fn examples_parse_and_map_to_unique_specs() {
 }
 
 #[test]
+fn scale_detect_accepts_only_track_and_clip_ids_in_both_parsers() {
+    for (target, valid) in [
+        ("t1", true),
+        ("c2", true),
+        ("t", false),
+        ("c-2", false),
+        ("r1", false),
+    ] {
+        let text = Command::parse_text("scale detect", &[target]);
+        let wire = Command::parse_wire(json!({"cmd":"scale detect","args":{"target":target}}));
+        if valid {
+            let command = text.unwrap();
+            assert_eq!(wire.unwrap(), command);
+            assert_eq!(command.spec().kind, Kind::Query);
+            assert_eq!(
+                serde_json::to_value(command.spec().params[0].ty).unwrap()["type"],
+                "track_or_clip"
+            );
+        } else {
+            let text = text.unwrap_err();
+            assert_eq!(text.code(), "invalid_argument");
+            assert_eq!(wire.unwrap_err().message(), text.message());
+        }
+    }
+}
+
+#[test]
 fn filter_preview_options_stay_omitted_in_both_parsers() {
     let expected = Command::PatchAudition {
         patch: "factory:init".into(),

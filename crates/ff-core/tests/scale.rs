@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use ff_core::{Command, Document, Mode, Project, Root, Round, Scale};
+use ff_core::{Command, Document, Mode, Project, Relation, Root, Round, Scale};
 use serde_json::json;
 
 #[test]
@@ -83,6 +83,35 @@ fn membership_wraps_by_octave_and_reference_uses_parent_modes() {
             }
             .pitch_classes()
         );
+    }
+}
+
+#[test]
+fn relations_compare_the_song_reference_with_the_other_pitch_classes() {
+    use Mode::{Blues, Dorian, HarmonicMinor, Major, Minor, MinorPentatonic};
+    use Relation::{Clash, Near, Relative, Same};
+    use Root::{A, C, CSharp, D, DFlat, E, F, G};
+
+    for (song_root, song_mode, root, mode, relation, spelling) in [
+        (D, Minor, D, Minor, Same, "same"),
+        (DFlat, Minor, CSharp, Minor, Same, "same"),
+        (D, Minor, F, Major, Relative, "relative"),
+        (D, Dorian, C, Major, Relative, "relative"),
+        (D, Minor, G, Minor, Near, "near"),
+        (D, Minor, A, Minor, Near, "near"),
+        (D, Dorian, D, Minor, Near, "near"),
+        (D, HarmonicMinor, D, Minor, Near, "near"),
+        (D, Minor, E, Minor, Clash, "clash"),
+        (D, MinorPentatonic, D, Minor, Same, "same"),
+        (D, Blues, D, Minor, Same, "same"),
+        (D, Minor, D, MinorPentatonic, Clash, "clash"),
+    ] {
+        let song = Scale {
+            root: song_root,
+            mode: song_mode,
+        };
+        assert_eq!(song.relation(&Scale { root, mode }), relation);
+        assert_eq!(serde_json::to_value(relation).unwrap(), spelling);
     }
 }
 
