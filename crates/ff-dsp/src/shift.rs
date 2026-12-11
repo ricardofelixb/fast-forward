@@ -231,10 +231,13 @@ impl PhaseLock {
             }
         }
         let advance = |bin: usize, rotation: Complex32| {
-            let observed = self.reference[bin] * self.previous[bin].conj();
-            if observed.norm_sqr() == 0.0 {
+            let previous = self.previous[bin];
+            // Start a fresh phase track on a sharp power rise. Carrying phase from
+            // the leading edge of the window can pull a new sound ahead of its beat.
+            if previous.norm_sqr() == 0.0 || previous.norm_sqr() * 1.25 < self.power[bin] {
                 return Complex32::new(1.0, 0.0);
             }
+            let observed = self.reference[bin] * previous.conj();
             let turns = |hop| TAU * (bin.wrapping_mul(hop) % size) as f32 / size as f32;
             let expected = turns(analysis);
             let residual = observed.arg() - expected;

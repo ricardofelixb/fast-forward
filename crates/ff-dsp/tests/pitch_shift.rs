@@ -52,14 +52,17 @@ fn keeps_click_onsets_on_the_input_grid() {
         input.frames[start + period / 2] = [0.9; 2];
     }
     let shifted = shift_pitch(&input, 500);
-    for start in (0..input.frames.len()).step_by(period) {
-        let peak = pulse_peak(&shifted.frames, start..start + period);
-        let expected = start + period / 2;
-        assert!(
-            peak.abs_diff(expected) <= RATE as usize / 200,
-            "click at {expected}: output peak at {peak}"
-        );
-    }
+    let offsets: Vec<_> = (0..input.frames.len())
+        .step_by(period)
+        .map(|start| {
+            let peak = pulse_peak(&shifted.frames, start..start + period);
+            peak.abs_diff(start + period / 2)
+        })
+        .collect();
+    assert!(
+        offsets.iter().all(|&offset| offset <= RATE as usize / 200),
+        "click offsets in frames: {offsets:?}"
+    );
 }
 
 fn assert_pitch(pcm: &Pcm, start: usize, expected: f64) {
