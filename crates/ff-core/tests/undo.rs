@@ -264,7 +264,9 @@ fn prepare_audio_clip_edit(doc: &mut Document, name: &str) -> Option<String> {
     Some(clip)
 }
 
-fn prepared_scale_match(doc: &mut Document, clip: String) -> Command {
+fn prepared_scale_match(doc: &mut Document) -> Command {
+    let clip =
+        prepare_audio_clip_edit(doc, "scale match").expect("scale match has an audio fixture");
     doc.execute(edit("scale set", &["D", "minor"]))
         .expect("set the target scale for the fixture");
     // Supply the analysis result the engine would pass to the document.
@@ -275,6 +277,26 @@ fn prepared_scale_match(doc: &mut Document, clip: String) -> Command {
     Command::ScaleMatch {
         clip,
         resolved: Some((detected, -200)),
+    }
+}
+
+fn prepared_tune(doc: &mut Document) -> Command {
+    prepare_kit_edit(doc, "kit pad remove");
+    doc.execute(edit("track patch", &["t1", "beats"]))
+        .expect("assign the kit fixture");
+    Command::TuneSet {
+        target: "t1".into(),
+        pad: Some("C2".parse().expect("valid receive note")),
+        to: "root".into(),
+        resolved: Some(PreparedTune {
+            from_hz: 65.4,
+            to_note: "D2".into(),
+            delta_cents: 200,
+            setting: TuneSetting::Pad {
+                kit: "beats".into(),
+                pad_pitch: "D2".parse().expect("valid forwarded pitch"),
+            },
+        }),
     }
 }
 
@@ -348,53 +370,36 @@ fn every_edit_round_trips_through_history() {
             }
             _ => {}
         }
-        let audio_clip = prepare_audio_clip_edit(&mut doc, spec.name);
-        let command = if spec.name == "audio import" {
-            prepared_audio_import()
-        } else if spec.name == "scale match" {
-            prepared_scale_match(
-                &mut doc,
-                audio_clip.expect("scale match has an audio fixture"),
-            )
-        } else if spec.name == "tune set" {
-            prepare_kit_edit(&mut doc, "kit pad remove");
-            doc.execute(edit("track patch", &["t1", "beats"])).unwrap();
-            Command::TuneSet {
-                target: "t1".into(),
-                pad: Some("C2".parse().unwrap()),
-                to: "root".into(),
-                resolved: Some(PreparedTune {
-                    from_hz: 65.4,
-                    to_note: "D2".into(),
-                    delta_cents: 200,
-                    setting: TuneSetting::Pad {
-                        kit: "beats".into(),
-                        pad_pitch: "D2".parse().unwrap(),
-                    },
-                }),
+        let command = match spec.name {
+            "audio import" => prepared_audio_import(),
+            "scale match" => prepared_scale_match(&mut doc),
+            "tune set" => prepared_tune(&mut doc),
+            "plugin param set" | "plugin preset load" => {
+                doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
+                    .unwrap();
+                prepared_clap_edit(spec.name)
             }
-        } else if matches!(spec.name, "plugin param set" | "plugin preset load") {
-            doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
-                .unwrap();
-            prepared_clap_edit(spec.name)
-        } else {
-            let example = spec.example.strip_prefix("fast-forward ").unwrap();
-            let mut words: Vec<_> = example
-                .strip_prefix(spec.name)
-                .unwrap()
-                .split_whitespace()
-                .collect();
-            if spec.name == "patch import" {
-                words[0] = patch_file.to_str().unwrap();
-            } else if spec.name == "kit import" {
-                words[0] = kit_file.to_str().unwrap();
-            } else if spec.name == "sample set" {
-                // The engine supplies a project-relative path after copying the file.
-                words[2] = "audio/choir.wav";
-            } else if let Some(clip) = &audio_clip {
-                words[0] = clip;
+            _ => {
+                let audio_clip = prepare_audio_clip_edit(&mut doc, spec.name);
+                let example = spec.example.strip_prefix("fast-forward ").unwrap();
+                let mut words: Vec<_> = example
+                    .strip_prefix(spec.name)
+                    .unwrap()
+                    .split_whitespace()
+                    .collect();
+                match spec.name {
+                    "patch import" => words[0] = patch_file.to_str().unwrap(),
+                    "kit import" => words[0] = kit_file.to_str().unwrap(),
+                    // The engine supplies a project-relative path after copying the file.
+                    "sample set" => words[2] = "audio/choir.wav",
+                    _ => {
+                        if let Some(clip) = &audio_clip {
+                            words[0] = clip;
+                        }
+                    }
+                }
+                edit(spec.name, &words)
             }
-            edit(spec.name, &words)
         };
         assert_history_round_trip(doc, command);
     }

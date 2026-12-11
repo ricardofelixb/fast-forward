@@ -197,7 +197,7 @@ fn nearest_root(root: u8, from: f64) -> u8 {
 }
 
 fn checked_midi(midi: i32) -> Result<Pitch, CommandError> {
-    midi.to_string().parse().map_err(|_| {
+    midi.to_string().parse().map_err(|_invalid_pitch| {
         CommandError::new(
             "pitch_out_of_range",
             format!("The required MIDI setting {midi} is outside 0–127."),
@@ -268,7 +268,7 @@ fn sounding_sampler(patch: &Patch) -> Option<&Block> {
             match block.kind() {
                 BlockKind::Sampler if block.sample().is_none() => (),
                 BlockKind::Sampler if sampler.is_none_or(|first: &Block| first.id() == source) => {
-                    sampler = Some(block)
+                    sampler = Some(block);
                 }
                 BlockKind::Sampler
                 | BlockKind::Osc

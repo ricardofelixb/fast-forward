@@ -625,10 +625,6 @@ impl Project {
         Ok(track)
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one exhaustive dispatch keeps all edits accounted for"
-    )]
     fn apply_tune(
         &mut self,
         target: &str,
@@ -661,6 +657,10 @@ impl Project {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one exhaustive dispatch keeps all edits accounted for"
+    )]
     fn apply(
         &mut self,
         cmd: Command,
