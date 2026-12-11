@@ -10,7 +10,10 @@ mod plugin;
 
 use std::{
     path::Path,
-    sync::{Arc, atomic::Ordering::Release},
+    sync::{
+        Arc,
+        atomic::Ordering::{Acquire, Release},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -433,7 +436,12 @@ fn live_return_state_survives_removal_undo_save_and_reopen() {
             .result
             .unwrap();
         assert!(!session.status().dirty);
-        drop(session);
+        let stops = ff_clap::FIXTURE_STOPS.load(Acquire);
+        session.shutdown_and_wait();
+        assert!(
+            ff_clap::FIXTURE_STOPS.load(Acquire) > stops,
+            "shutdown returned before the old echo stopped"
+        );
         session = open(&file);
         assert_eq!(
             feedback(&session.snapshot(), "i1"),
@@ -447,7 +455,7 @@ fn live_return_state_survives_removal_undo_save_and_reopen() {
         .result
         .unwrap();
     assert!(!session.status().dirty);
-    drop(session);
+    session.shutdown_and_wait();
     let reopened = open(&file);
     assert_eq!(
         feedback(&reopened.snapshot(), "i1"),
