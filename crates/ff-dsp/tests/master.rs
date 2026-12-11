@@ -107,6 +107,22 @@ fn master_volume_scales_the_mix_but_not_the_isolated_track() {
 }
 
 #[test]
+fn master_eq_changes_the_render_before_limiting_and_can_be_undone() {
+    let mut doc = chord(8, "6");
+    let dry = render(doc.project(), Some(0.0));
+    edit(&mut doc, "master effect add", &["eq"]);
+    edit(&mut doc, "master effect set", &["eq1.low_gain", "18"]);
+    let wet = render(doc.project(), Some(0.0));
+    assert_ne!(dry, wet);
+    assert_eq!(dry.len(), wet.len());
+    assert!(Render::new(doc.project(), None).measure().peak_dbfs.unwrap() <= -1.0);
+    edit(&mut doc, "master effect bypass", &["eq1", "on"]);
+    assert_eq!(dry, render(doc.project(), Some(0.0)));
+    doc.execute(Command::parse_text("undo", &[]).unwrap()).unwrap();
+    assert_eq!(wet, render(doc.project(), Some(0.0)));
+}
+
+#[test]
 fn lookahead_ducks_before_a_stereo_impulse_and_then_releases() {
     let ceiling = 10.0_f64.powf(-1.0 / 20.0);
     for rate in [44_100, 48_000, 96_000] {
