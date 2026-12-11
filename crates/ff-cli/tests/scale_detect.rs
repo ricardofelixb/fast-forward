@@ -193,10 +193,11 @@ fn overall_weights_each_source_once_at_its_played_duration() {
     bins[2] = 2.0;
     bins[9] = 0.5;
     bins[3] = 0.5;
-    for file in ["em.wav", "dm.wav"] {
+    // The E minor clip plays 16 times. The D minor clip plays once and ends at EOF.
+    for (file, seconds) in [("em.wav", 16.0 * 4.0), ("dm.wav", 4.0)] {
         let reading = reply(root, &format!("audio scale {file}"));
         for (weight, chroma) in bins.iter_mut().zip(reading["chroma"].as_array().unwrap()) {
-            *weight += 4.0 * chroma.as_f64().unwrap();
+            *weight += seconds * chroma.as_f64().unwrap();
         }
     }
     let expected = ff_dsp::estimate_key(&bins).unwrap();
