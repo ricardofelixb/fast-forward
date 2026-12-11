@@ -35,6 +35,7 @@ use crate::{effects::Stereo, frames};
 
 /// The number of independently configurable bands in an equalizer.
 pub const BAND_COUNT: usize = 4;
+pub(crate) const PEAK_Q: std::ops::RangeInclusive<f64> = 0.1..=12.0;
 
 /// The filter shape of a band.
 #[derive(Clone, Copy, Debug)]
@@ -180,7 +181,7 @@ impl EqBand {
             return Err(EqError::Gain(index));
         }
         if let EqBandKind::Peak { q } = self.kind
-            && !(0.1..=12.0).contains(&q)
+            && !PEAK_Q.contains(&q)
         {
             return Err(EqError::Q(index));
         }

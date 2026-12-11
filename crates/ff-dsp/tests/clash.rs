@@ -24,7 +24,8 @@ fn reading(a: impl Fn(u32) -> f32, b: impl Fn(u32) -> f32) -> ClashReading {
     }))
     .expect("valid two-track audio project");
     let mut pool = AudioPool::default();
-    for (file, signal) in [("a.wav", &a as &dyn Fn(u32) -> f32), ("b.wav", &b)] {
+    let a: &dyn Fn(u32) -> f32 = &a;
+    for (file, signal) in [("a.wav", a), ("b.wav", &b)] {
         pool.insert(
             file.into(),
             Arc::new(Pcm {
@@ -72,17 +73,17 @@ fn simultaneous_tones_find_one_range_and_the_louder_source() {
 fn alternating_tones_do_not_clash() {
     let report = reading(
         |i| {
-            if i / BEAT % 2 == 0 {
+            if (i / BEAT).is_multiple_of(2) {
                 tone(60.0, -38.0, i)
             } else {
                 0.0
             }
         },
         |i| {
-            if i / BEAT % 2 == 1 {
-                tone(60.0, -38.0, i)
-            } else {
+            if (i / BEAT).is_multiple_of(2) {
                 0.0
+            } else {
+                tone(60.0, -38.0, i)
             }
         },
     );

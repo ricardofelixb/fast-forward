@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-dsp --test clash && cargo nextest run 
 tasks:
   - id: 1
     description: Add crates/ff-dsp/src/clash.rs reading two renders in lockstep through the shared STFT and applying the -60 dBFS / 30 dB / 25% rule, merging adjacent bands into ranges.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [dsp, measurement]}
     verify: "cargo nextest run --locked -p ff-dsp --test clash"
