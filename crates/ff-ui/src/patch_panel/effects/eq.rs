@@ -179,6 +179,7 @@ impl EffectsPanel {
         } else {
             stored
         };
+        self.spectrum.draw(ui, &graph, plot, palette, x);
         grid(ui, palette, plot, point);
         let curve = (0..128)
             .map(|i| {

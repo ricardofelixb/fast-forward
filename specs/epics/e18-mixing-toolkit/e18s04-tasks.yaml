@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-dsp --test eq && cargo nextest run --locked -p ff-ui -E 'binary(track_effects)'"
   - id: 2
     description: Request `spectrum --track` on a background thread when the editor opens and after each EQ edit, drop stale replies, and draw the 31 bands behind the grid.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, measurement]}
     verify: "cargo nextest run --locked -p ff-ui -E 'binary(track_effects) | binary(patch_nudge) | binary(patch_panel)'"
