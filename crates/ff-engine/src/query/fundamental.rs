@@ -31,6 +31,31 @@ pub(super) fn detect(
     Ok(reply)
 }
 
+/// Formats a file or project pitch reading for the CLI and prompt overlay.
+#[must_use]
+pub fn fundamental_summary(reply: &Value) -> String {
+    let source = reply["target"]
+        .as_str()
+        .or_else(|| reply["file"].as_str())
+        .unwrap_or("Audio");
+    let source = match (reply["pad"].as_str(), reply["probe_note"].as_str()) {
+        (Some(pad), Some(probe)) => format!("{source} (pad {pad}, probe {probe})"),
+        (_, Some(probe)) => format!("{source} (probe {probe})"),
+        _ => source.to_owned(),
+    };
+    let confidence = reply["confidence"].as_f64().unwrap_or_default();
+    match (
+        reply["hz"].as_f64(),
+        reply["note"].as_str(),
+        reply["cents"].as_f64(),
+    ) {
+        (Some(hz), Some(note), Some(cents)) => {
+            format!("{source}: {hz:.2} Hz ({note}, {cents:+.1} cents), confidence {confidence:.2}")
+        }
+        _ => format!("{source}: no settled pitch, confidence {confidence:.2}"),
+    }
+}
+
 fn reading(estimate: Option<Fundamental>) -> Value {
     let Some(Fundamental { hz, confidence }) = estimate else {
         return json!({"hz": null, "note": null, "cents": null, "confidence": 0.0});

@@ -23,6 +23,7 @@ use ff_dsp::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+pub use self::fundamental::fundamental_summary;
 use self::plugin_target::Target;
 pub use self::scale::{scale_match_summary, scale_summary};
 

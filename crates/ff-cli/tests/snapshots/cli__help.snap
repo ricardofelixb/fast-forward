@@ -62,6 +62,7 @@ Commands:
   skill       Print the bundled Fast Forward skill
   tempo       tempo commands
   track       track commands
+  tune        tune commands
 
 Options:
   -p, --project <FILE>  Edit a project file
