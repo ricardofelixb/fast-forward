@@ -48,6 +48,8 @@ Listen quietly with all the parts playing. Make sure the kick and bass still lea
 
 ## Tone, space and pan
 
+See the [mix automation guide](mix-automation.md) when tone, space or level needs to change at a section boundary.
+
 - Fix level before EQ. Cut before boosting and start with moves of 3 dB or less when shaping tone. Try 200–400 Hz for muddy chords or 2–5 kHz for a harsh clap or lead. Compare band levels and centroid on the same beats to see what changed. If the mix is too bright, turn the hats down before cutting the whole top end.
 - Use reverb and delay on returns. Start with `fast-forward return add Space`, `fast-forward return effect add r1 reverb` and `fast-forward send set t4 r1 -18`, using the returned ID and the track you want to send. Raise the send from -18 dB until you just hear it. Keep kick and bass dry. Leave drums mostly dry; try a short room if the backbeat needs depth.
 - Keep the kick and bass centred. Start with the clap and main lead in the centre too. Spread supporting parts a little left and right. Pan runs from -1 to 1; try 0.2 to 0.5 off centre and check that one side doesn't dominate.

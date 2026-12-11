@@ -1,19 +1,19 @@
 story_id: e18s10
 title: "Skill reference on mixing with automation"
 spec: e18s10-mix-automation-skill.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
   - id: 1
     description: Write references/mix-automation.md with the four moves and runnable examples, register it in REFERENCES, and link it from SKILL.md, mixing.md and commands.md.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill, docs]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_print) | test(skill_install) | test(skill_commands)'"
   - id: 2
     description: Add the four `skill_mix_automation_*` tests that run each example and assert its measured effect.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill, automation]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_mix_automation)'"

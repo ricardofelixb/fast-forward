@@ -629,6 +629,97 @@ fn skill_targeted_prints_the_revision_loop() {
     }
 }
 
+fn run_mix_automation_example(name: &str) -> Result<BTreeMap<String, String>> {
+    let tmp = tempdir()?;
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "mix-automation"]);
+    run_example(root, &text, name)
+}
+
+#[test]
+fn skill_mix_automation_sweeps_the_low_end_out_before_the_drop() {
+    let replies = run_mix_automation_example("sweep-into-drop").unwrap();
+    let low = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        data["low_db"].as_f64().expect("low-band energy")
+    };
+    let first = low("fast-forward -p song.ffp measure --track t1 --from 0 --to 4 --tail 0 --json");
+    let last = low("fast-forward -p song.ffp measure --track t1 --from 28 --to 32 --tail 0 --json");
+    let drop = low("fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json");
+    assert!(first - last >= 12.0, "low band: {first} -> {last} dB");
+    assert!(
+        (first - drop).abs() <= 2.0,
+        "low band: {first} -> {drop} dB"
+    );
+}
+
+#[test]
+fn skill_mix_automation_rides_follow_section_density() {
+    let replies = run_mix_automation_example("ride-by-density").unwrap();
+    let spread = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        let sections = data["sections"].as_array().unwrap();
+        assert_eq!(sections.len(), 3, "{data}");
+        let mut levels = Vec::new();
+        for (section, (start, end)) in
+            sections
+                .iter()
+                .zip([(0.0, 16.0), (16.0, 32.0), (32.0, 48.0)])
+        {
+            assert_eq!(section["start"], start);
+            assert_eq!(section["end"], end);
+            levels.push(section["mix"]["rms_dbfs"].as_f64().expect("section RMS"));
+        }
+        levels.sort_by(f64::total_cmp);
+        levels[2] - levels[0]
+    };
+    let before = spread("fast-forward -p song.ffp overview --to 48 --json");
+    let after = spread("fast-forward -p song.ffp overview --from 0 --to 48 --json");
+    assert!(after < before, "section RMS spread: {before} -> {after} dB");
+}
+
+#[test]
+fn skill_mix_automation_throws_the_delay_before_the_change() {
+    let replies = run_mix_automation_example("delay-throw").unwrap();
+    let overview: Value =
+        serde_json::from_str(&replies["fast-forward -p song.ffp overview --json"]).unwrap();
+    assert_eq!(overview["sections"][1]["start"], 16.0, "{overview}");
+    let rms = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        data["rms_dbfs"].as_f64().expect("return RMS")
+    };
+    let bar = rms("fast-forward -p song.ffp measure --return r1 --from 11 --to 15 --tail 0 --json");
+    let beat =
+        rms("fast-forward -p song.ffp measure --return r1 --from 14 --to 15 --tail 0 --json");
+    let throw =
+        rms("fast-forward -p song.ffp measure --return r1 --from 15 --to 16 --tail 0 --json");
+    assert!(throw - beat >= 20.0, "return RMS: {beat} -> {throw} dBFS");
+    assert!(throw > bar, "return RMS: {bar} -> {throw} dBFS");
+}
+
+#[test]
+fn skill_mix_automation_ducks_only_where_the_kick_plays() {
+    let replies = run_mix_automation_example("section-ducking").unwrap();
+    let levels = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        let rms = data["rms_dbfs"].as_f64().expect("bass RMS");
+        let peak = data["peak_dbfs"].as_f64().expect("bass peak");
+        (rms, peak - rms)
+    };
+    let (kick_rms, kick_crest) =
+        levels("fast-forward -p song.ffp measure --track t3 --from 0 --to 16 --tail 0 --json");
+    let (break_rms, break_crest) =
+        levels("fast-forward -p song.ffp measure --track t3 --from 16 --to 32 --tail 0 --json");
+    assert!(
+        break_rms - kick_rms >= 2.0,
+        "bass RMS: {kick_rms} -> {break_rms} dBFS"
+    );
+    assert!(
+        kick_crest > break_crest,
+        "bass peak to RMS: {kick_crest} -> {break_crest} dB"
+    );
+}
+
 fn run_targeted_example(root: &Path, name: &str) -> Result<[BTreeMap<String, String>; 2]> {
     let text = run(root, &["skill", "--reference", "targeted-edits"]);
     let script = marked_block(&text, &format!("<!-- run: {name} -->"), "sh")?;
