@@ -142,6 +142,31 @@ fn clicks_choose_and_arm_strips_and_toggle_their_flags() {
 }
 
 #[test]
+fn clicking_any_mixer_strip_opens_its_inspector() {
+    let handle = session();
+    execute(&handle, "track add", &["Bass"]);
+    execute(&handle, "track insert add", &["t2", "eq"]);
+    execute(&handle, "return add", &["Room", "--effect", "reverb"]);
+    let mut ui = mixer(&handle);
+    assert!(ui.query_by_label("Return effects").is_none());
+
+    let room = control(&ui, "Room", 0);
+    click(&mut ui, room, 1);
+    ui.get_by_label("Return effects");
+    ui.get_by_label("1. Reverb");
+
+    let bass = control(&ui, "Bass", 0);
+    click(&mut ui, bass, 1);
+    ui.get_by_label_contains("Track effects");
+    ui.get_by_label("1. EQ");
+
+    let master = control(&ui, "Output", 0);
+    click(&mut ui, master, 1);
+    ui.get_by_label("Master effects");
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+}
+
+#[test]
 fn only_consecutive_primary_clicks_on_a_control_can_reset_it() {
     let handle = session();
     execute(&handle, "track volume", &["t1", "-10"]);
