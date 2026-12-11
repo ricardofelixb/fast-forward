@@ -38,6 +38,20 @@ fn measures_a_kick_tail_after_leading_silence_and_a_loud_attack() {
 }
 
 #[test]
+fn measures_a_note_after_a_quiet_hiss_lead_in() {
+    let mut seed = 1;
+    let mut samples: Vec<_> = (0..120_000)
+        .map(|_| {
+            // About -70 dBFS RMS, with occasional peaks above -60 dBFS.
+            let hiss = (0..4).map(|_| noise_sample(&mut seed)).sum::<f32>() * 0.00055;
+            [hiss; 2]
+        })
+        .collect();
+    samples.extend(tone(48_000, 55.0, 1.0, |_| 0.5));
+    close(&samples, 48_000, 55.0, 5.0);
+}
+
+#[test]
 fn measures_low_high_and_detuned_notes() {
     let detuned = 110.0 * 2.0_f64.powf(24.0 / 1200.0);
     for hz in [27.5, 32.703, detuned, 1046.502] {
@@ -52,14 +66,16 @@ fn prefers_the_longer_run_over_a_louder_periodic_hit() {
     close(&samples, 48_000, 55.0, 10.0);
 }
 
+fn noise_sample(seed: &mut u32) -> f32 {
+    *seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+    *seed as f32 / u32::MAX as f32 - 0.5
+}
+
 #[test]
 fn rejects_nonperiodic_and_short_sounds() {
-    let mut seed = 1_u32;
+    let mut seed = 1;
     let noise: Vec<_> = (0..24_000)
-        .map(|_| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            [0.5 * (seed as f32 / u32::MAX as f32 - 0.5); 2]
-        })
+        .map(|_| [0.5 * noise_sample(&mut seed); 2])
         .collect();
     let mut short = tone(48_000, 220.0, 0.05, |_| 0.7);
     short.resize(24_000, [0.0; 2]);
