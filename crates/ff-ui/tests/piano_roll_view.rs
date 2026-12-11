@@ -1,9 +1,16 @@
-//! Geometry in roll-local coordinates.
+//! Geometry and paint in the piano roll.
 #![forbid(unsafe_code)]
 
-use egui::pos2;
+#[path = "fixtures/roll.rs"]
+mod roll;
+
+use egui::{Key, Modifiers, Rect, Shape, Stroke, StrokeKind, pos2};
 use ff_core::{Clip, Note};
-use ff_ui::piano_roll::view::{Hit, View, cursor_range, playhead};
+use ff_ui::{
+    Palette,
+    piano_roll::view::{Hit, View, cursor_range, playhead},
+};
+use roll::{execute, focus_roll, frame, notes_painted, session};
 
 #[test]
 fn clip_cursor_range_stops_before_a_neighbor_and_loop_repeats() {
@@ -85,4 +92,89 @@ fn snap_and_hit_share_the_drawn_geometry() {
     );
     assert_eq!(view.center(&notes, 240.0), 60);
     assert_eq!(view.center(&[], 240.0), 60);
+}
+
+#[test]
+fn song_scale_changes_grid_rows_and_marks_only_off_scale_notes() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    for (pitch, start) in [("A#3", "0.5"), ("D4", "1.5"), ("D#4", "2.5")] {
+        execute(
+            &handle,
+            "note add",
+            &["t1", pitch, start, "0.5", "--vel", "127"],
+        );
+    }
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    let palette = Palette::default();
+    let visuals = palette.visuals();
+    let rows = |ui: &egui_kittest::Harness<'_, _>| {
+        let [b_flat, d, d_sharp]: [Rect; 3] =
+            notes_painted(ui).collect::<Vec<_>>().try_into().unwrap();
+        [b_flat, d, d_sharp].map(|note| {
+            ui.output()
+                .shapes
+                .iter()
+                .find_map(|clipped| match &clipped.shape {
+                    Shape::Rect(row)
+                        if row.rect.width().to_bits() == clipped.clip_rect.width().to_bits()
+                            && row.rect.left() < note.left()
+                            && row.rect.y_range() == note.y_range() =>
+                    {
+                        Some(row.fill)
+                    }
+                    _ => None,
+                })
+                .expect("there is a grid row behind the note")
+        })
+    };
+    let plain = [
+        visuals.faint_bg_color,
+        visuals.panel_fill,
+        visuals.faint_bg_color,
+    ];
+    assert_eq!(rows(&ui), plain);
+
+    execute(&handle, "scale set", &["D", "minor"]);
+    ui.step();
+    assert_eq!(
+        rows(&ui),
+        [
+            visuals.panel_fill,
+            visuals.panel_fill,
+            visuals.faint_bg_color
+        ]
+    );
+    let [b_flat, d, d_sharp]: [Rect; 3] =
+        notes_painted(&ui).collect::<Vec<_>>().try_into().unwrap();
+    let yellow = Stroke::new(2.0, visuals.warn_fg_color);
+    let has_warning = |ui: &egui_kittest::Harness<'_, _>, note: Rect| {
+        ui.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, Shape::Rect(rect) if note.contains_rect(rect.rect)
+                && rect.stroke == yellow && rect.stroke_kind == StrokeKind::Inside)
+        })
+    };
+    assert!(has_warning(&ui, d_sharp));
+    assert!(!has_warning(&ui, b_flat) && !has_warning(&ui, d));
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::LineSegment { points: [a, b], stroke }
+            if a.y.to_bits() == d.top().to_bits() && b.y.to_bits() == a.y.to_bits()
+                && a.x < d.left() && b.x > d.right() && stroke.color == palette.accent())
+    }));
+
+    ui.key_press_modifiers(Modifiers::CTRL, Key::A);
+    ui.step();
+    let selected = Stroke::new(1.0, visuals.text_color());
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::Rect(rect) if rect.rect == d_sharp
+            && rect.fill == palette.track_colour("t1") && rect.stroke == selected)
+    }));
+    assert!(has_warning(&ui, d_sharp.shrink(1.0)));
+
+    execute(&handle, "kit new", &["key-rack"]);
+    execute(&handle, "track patch", &["t1", "key-rack"]);
+    ui.step();
+    assert_eq!(rows(&ui), plain);
+    assert!(notes_painted(&ui).all(|note| !has_warning(&ui, note)));
 }
