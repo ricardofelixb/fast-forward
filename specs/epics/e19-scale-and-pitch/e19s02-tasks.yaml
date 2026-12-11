@@ -1,25 +1,25 @@
 story_id: e19s02
 title: "Flag off-scale notes and fix them on request"
 spec: e19s02-scale-check-fix.md
-status: failing
+status: passing
 bcps: 6
 verify: "cargo nextest run -p ff-core --locked --test scale --test undo && cargo nextest run -p ff-cli --locked --test scale_fix && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-fix && test -s target/shots/scale-fix-dark.png && test -s target/shots/scale-fix-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
 tasks:
   - id: 1
     description: "Implement nearest legal MIDI pitch with an explicit tie rule and one staged edit per track/ID selection; protect history on validation failures."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [notes]}
     verify: "cargo nextest run -p ff-core --locked --test scale --test undo"
   - id: 2
     description: "Ship read-only check and explicit whole-track or selected-note fix, including deterministic replies, bulk rollback and live undo. Show the result in the prompt and inspect both scale-fix pictures."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [cli]}
     verify: "cargo nextest run -p ff-cli --locked --test scale_fix && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-fix && test -s target/shots/scale-fix-dark.png && test -s target/shots/scale-fix-light.png"
   - id: 3
     description: "Document check/fix in the command outline, seed example notes, and review command/help snapshots."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill]}
     verify: "cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

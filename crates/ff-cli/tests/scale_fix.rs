@@ -84,15 +84,7 @@ fn check_and_fix_agree_on_disk_and_live() {
                 .any(|line| line.contains("n2") && line.contains("D#3"))
         );
         assert!(text.lines().any(|line| line == "t2: no off-scale notes"));
-        for command in ["check", "fix"] {
-            for track in ["t3", "t4"] {
-                let error = error(&["scale", command, track]);
-                assert_eq!(error["code"], "not_pitched");
-                if track == "t4" {
-                    assert!(error["hint"].as_str().unwrap().contains("scale detect"));
-                }
-            }
-        }
+        assert_unpitched_tracks_are_refused(error);
         assert_eq!(success(&["state", "--json"]), state);
         assert_eq!(
             json(&["scale", "fix", "t1", "n2"]),
@@ -119,6 +111,15 @@ fn check_and_fix_agree_on_disk_and_live() {
             json(&["scale", "check", "t1"])["tracks"][0]["off_scale"],
             json!([])
         );
+    }
+}
+
+fn assert_unpitched_tracks_are_refused(error: impl Fn(&[&str]) -> Value) {
+    for command in ["check", "fix"] {
+        assert_eq!(error(&["scale", command, "t3"])["code"], "not_pitched");
+        let audio = error(&["scale", command, "t4"]);
+        assert_eq!(audio["code"], "not_pitched");
+        assert_eq!(audio["hint"], "Use fast-forward scale detect for audio.");
     }
 }
 

@@ -105,8 +105,8 @@ fn snapping_uses_distance_first_then_the_requested_tie_direction() {
         mode: Mode::MinorPentatonic,
     };
     let edges = Scale {
-        root: Root::D,
-        mode: Mode::MajorPentatonic,
+        root: Root::FSharp,
+        mode: Mode::Major,
     };
     // E sits halfway between E-flat and F in C minor pentatonic.
     assert_eq!(pentatonic.snap(64, Round::Down), 63);
@@ -116,7 +116,7 @@ fn snapping_uses_distance_first_then_the_requested_tie_direction() {
         assert_eq!(harmonic.snap(67, round), 68);
         assert_eq!(pentatonic.snap(62, round), 63);
         assert_eq!(pentatonic.snap(61, round), 60);
-        assert_eq!(edges.snap(0, round), 2);
+        assert_eq!(edges.snap(0, round), 1);
         assert_eq!(edges.snap(127, round), 126);
     }
 }

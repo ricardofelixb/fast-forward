@@ -201,6 +201,9 @@ impl Scale {
     }
 
     /// Snaps a MIDI pitch to the nearest scale degree, using `round` only for ties.
+    ///
+    /// # Panics
+    /// May panic if `midi` is outside the MIDI range (0–127).
     #[expect(
         clippy::trivially_copy_pass_by_ref,
         reason = "the scale API specifies a borrowed receiver"

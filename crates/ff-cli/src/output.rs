@@ -181,18 +181,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio measure" => audio_measured(&serde_json::from_value(data)?),
         "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
         "audio compare" => audio_comparison(&serde_json::from_value(data)?),
-        "audio buffer" => {
-            let audio: AudioStatus = serde_json::from_value(data)?;
-            let frames = audio
-                .buffer
-                .context("the new stream did not report a buffer size")?;
-            writeln!(
-                io::stdout().lock(),
-                "Output buffer: {frames} frames at {} Hz.",
-                audio.rate
-            )?;
-            Ok(())
-        }
+        "audio buffer" => audio_buffer(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
         "generate" if data["clip"].is_string() => audio_import(&data),
         "generate" => {
@@ -260,6 +249,18 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         }
         _ => edited(&data),
     }
+}
+
+fn audio_buffer(audio: &AudioStatus) -> Result<()> {
+    let frames = audio
+        .buffer
+        .context("the new stream did not report a buffer size")?;
+    writeln!(
+        io::stdout().lock(),
+        "Output buffer: {frames} frames at {} Hz.",
+        audio.rate
+    )?;
+    Ok(())
 }
 
 fn write_warnings(data: &mut Value) -> io::Result<()> {
