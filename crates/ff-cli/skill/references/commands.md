@@ -173,7 +173,6 @@ Mix section by section with `overview --json`; it renders the mix once and each 
 @ render
 
 ## Keyboard and capture
-Choose an input and a track before recording. Turn on the click if you need a timing guide. Use `count-in on` for four clicks before a take from stop, or `count-in off` to start immediately.
 @ midi list
 @ midi connect
 @ midi rescan
@@ -193,7 +192,6 @@ Choose an input and a track before recording. Turn on the click if you need a ti
 @ record
 
 ## App
-Launcher and controller commands need no session. `launcher install` registers `.ffp` songs. Its JSON includes the `mime` package path. Both launcher commands list missing cache tools in `missing_tools`. Check keyboard access with `controller status`; run `controller setup` once if denied, or add `--print` to copy the udev rule without installing it.
 @ launcher install
 @ launcher remove
 @ controller setup

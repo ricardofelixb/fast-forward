@@ -1241,6 +1241,23 @@ fn input_channel_label(channel: Option<NonZeroU16>) -> String {
     channel.map_or_else(String::new, |channel| format!("input {channel}"))
 }
 
+#[derive(Deserialize)]
+struct EffectLabel {
+    id: String,
+    #[serde(default)]
+    bypassed: bool,
+}
+
+impl EffectLabel {
+    fn text(self) -> String {
+        if self.bypassed {
+            format!("{} (bypassed)", self.id)
+        } else {
+            self.id
+        }
+    }
+}
+
 fn mixer(data: Value) -> Result<()> {
     #[derive(Deserialize)]
     struct TrackStrip {
@@ -1251,12 +1268,6 @@ fn mixer(data: Value) -> Result<()> {
         muted: bool,
         soloed: bool,
         sends: Vec<Send>,
-    }
-    #[derive(Deserialize)]
-    struct EffectLabel {
-        id: String,
-        #[serde(default)]
-        bypassed: bool,
     }
     #[derive(Deserialize)]
     struct ReturnStrip {
@@ -1285,15 +1296,6 @@ fn mixer(data: Value) -> Result<()> {
         tracks,
         returns,
     } = serde_json::from_value(data)?;
-    let labels = |effects: Vec<EffectLabel>| {
-        effects.into_iter().map(|effect| {
-            if effect.bypassed {
-                format!("{} (bypassed)", effect.id)
-            } else {
-                effect.id
-            }
-        })
-    };
     let limiter = if master.limiter {
         "limiter on"
     } else {
@@ -1305,7 +1307,10 @@ fn mixer(data: Value) -> Result<()> {
         format!("{:.1} dB", master.volume_db),
         String::new(),
         String::new(),
-        labels(master.effects)
+        master
+            .effects
+            .into_iter()
+            .map(EffectLabel::text)
             .chain([limiter.into()])
             .collect::<Vec<_>>()
             .join(", "),
@@ -1333,7 +1338,12 @@ fn mixer(data: Value) -> Result<()> {
         ]
     });
     let returns = returns.into_iter().map(|ret| {
-        let effects = labels(ret.effects).collect::<Vec<_>>().join(", ");
+        let effects = ret
+            .effects
+            .into_iter()
+            .map(EffectLabel::text)
+            .collect::<Vec<_>>()
+            .join(", ");
         [
             ret.id,
             ret.name,
