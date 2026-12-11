@@ -416,6 +416,87 @@ fn left_edge_drags_preview_then_trim() {
 }
 
 #[test]
+fn corner_handles_preview_and_commit_one_fade_each() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 32_000).to_str().unwrap()],
+    );
+    let mut ui = frame(&handle);
+    click(&mut ui, audio_rect(&ui).center());
+    press(&mut ui, Modifiers::NONE, Key::I);
+    let clip = audio_rect(&ui);
+    let fade = |side: &str| {
+        let project = handle.snapshot();
+        let audio = project.clip("c1").unwrap().1.audio().unwrap();
+        if side == "in" {
+            audio.fade_in()
+        } else {
+            audio.fade_out()
+        }
+        .to_bits()
+    };
+    let depth = handle.status().undo_depth;
+    for (index, (side, movement, modifiers, expected)) in [
+        ("in", 0.25, Modifiers::ALT, 2.0_f64),
+        ("out", -0.9, Modifiers::NONE, 6.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let from = ui
+            .get_by_label(&format!("Fade {side} handle"))
+            .rect()
+            .center();
+        let to = from + vec2(clip.width() * movement, 0.0);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        ui.event(Event::PointerMoved(from));
+        ui.step();
+        assert_eq!(
+            ui.output().platform_output.cursor_icon,
+            egui::CursorIcon::ResizeHorizontal
+        );
+        ui.input_mut().modifiers = modifiers;
+        ui.event(button(from, true));
+        ui.step();
+        ui.event(Event::PointerMoved(to));
+        ui.step();
+        assert_eq!(fade(side), 0.0_f64.to_bits());
+        assert_eq!(handle.status().undo_depth, depth + index);
+        ui.event(button(to, false));
+        ui.step();
+        ui.input_mut().modifiers = Modifiers::NONE;
+        ui.step();
+        assert_eq!(fade(side), expected.to_bits());
+        assert_eq!(handle.status().undo_depth, depth + index + 1);
+    }
+    for label in [
+        "Fade in",
+        "2 beats",
+        "Fade out",
+        "6 beats",
+        "Curve",
+        "equal_power",
+        "Crossfade",
+        "0 beats",
+    ] {
+        ui.get_by_label(label);
+    }
+    assert_audio_span(&handle, 0.0, 8.0, 0.0);
+    execute(&handle, "undo", &[]);
+    assert_eq!(fade("out"), 0.0_f64.to_bits());
+    assert_eq!(fade("in"), 2.0_f64.to_bits());
+    execute(&handle, "undo", &[]);
+    assert_eq!(fade("in"), 0.0_f64.to_bits());
+}
+
+#[test]
 fn ctrl_wheel_over_audio_zooms_without_editing_gain() {
     let (dir, handle) = saved_session();
     execute(
