@@ -150,6 +150,38 @@ pub(crate) fn missing_audio(
     files
 }
 
+pub(crate) fn render_pool(
+    project: &Project,
+    directory: Option<&Path>,
+    rate: u32,
+    required_file: Option<&str>,
+) -> Result<AudioPool, CommandError> {
+    let mut cache = AudioCache::default();
+    cache.set_project_directory(directory);
+    let pool = cache.sync(project, rate);
+    let missing = missing_audio(project, |file| {
+        required_file.is_some_and(|required| file != required) || pool.get(file).is_some()
+    });
+    if missing.is_empty() {
+        return Ok(pool);
+    }
+    let files = missing
+        .into_iter()
+        .map(|(file, ids)| {
+            format!(
+                "{file} ({})",
+                ids.into_iter().collect::<Vec<_>>().join(", ")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(CommandError::new(
+        "missing_audio",
+        format!("missing audio: {files}."),
+        "Put the files back or import them again; fast-forward audio list shows every file.",
+    ))
+}
+
 fn file_metadata(path: &Path) -> Option<fs::Metadata> {
     fs::metadata(path).ok().filter(fs::Metadata::is_file)
 }
@@ -182,7 +214,10 @@ impl AudioCache {
     }
 
     pub(crate) fn set_project_path(&mut self, path: Option<&Path>) {
-        let folder = path.and_then(Path::parent);
+        self.set_project_directory(path.and_then(Path::parent));
+    }
+
+    fn set_project_directory(&mut self, folder: Option<&Path>) {
         if folder != self.folder.as_deref() {
             self.entries.clear();
             self.folder = folder.map(Path::to_owned);

@@ -3,9 +3,17 @@ use std::path::{Component, Path};
 use serde::{Deserialize, Deserializer, Serialize, de};
 
 use super::{Note, Project, Track};
-use crate::{CommandError, Pitch, Ticks, registry::CLIP_LOOPS};
+use crate::{CLIP_LOOPS, CLIP_PITCH_CENTS, CommandError, Pitch, Ticks};
 
 pub(super) const INVALID_CLIP: &str = "clip has an invalid start, length, or loop count";
+
+fn note_clip(id: &str) -> CommandError {
+    CommandError::new(
+        "note_clip",
+        format!("{id} is a note clip; it has no audio."),
+        "Use the ID of an audio clip.",
+    )
+}
 
 /// A window of notes or audio that plays one or more times on a track.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -121,8 +129,16 @@ impl AudioClip {
         self.gain_db = db;
     }
 
-    pub(super) fn set_pitch(&mut self, cents: i32) {
+    pub(super) fn set_pitch(&mut self, cents: i32) -> Result<(), CommandError> {
+        if !CLIP_PITCH_CENTS.contains(&cents) {
+            return Err(CommandError::new(
+                "pitch_out_of_range",
+                format!("pitch {cents} cents is outside the one-octave limit."),
+                "Reduce the current shift with fast-forward audio pitch, then try again.",
+            ));
+        }
         self.pitch_cents = cents;
+        Ok(())
     }
 
     /// Returns the path relative to the project folder.
@@ -241,14 +257,16 @@ impl Clip {
         self.audio.as_ref()
     }
 
+    /// Returns the audio reference or reports that this is a note clip.
+    ///
+    /// # Errors
+    /// Returns `note_clip` for a clip without audio.
+    pub fn require_audio(&self) -> Result<&AudioClip, CommandError> {
+        self.audio().ok_or_else(|| note_clip(&self.id))
+    }
+
     pub(super) fn audio_mut(&mut self) -> Result<&mut AudioClip, CommandError> {
-        self.audio.as_mut().ok_or_else(|| {
-            CommandError::new(
-                "note_clip",
-                format!("{} is a note clip; it has no audio.", self.id),
-                "Use the ID of an audio clip.",
-            )
-        })
+        self.audio.as_mut().ok_or_else(|| note_clip(&self.id))
     }
 
     pub(super) fn set_fade(

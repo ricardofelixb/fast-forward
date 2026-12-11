@@ -1,5 +1,30 @@
-use ff_core::{Clip, Project};
-use ff_dsp::{AudioPool, Chroma, KeyEstimate, Pcm, SAMPLE_RATE, chroma, estimate_key, frames};
+use ff_core::{Clip, Mode, Project, Root, Scale};
+use ff_dsp::{
+    AudioPool, Chroma, KeyEstimate, MIN_KEY_CONFIDENCE, Pcm, SAMPLE_RATE, chroma, estimate_key,
+    frames,
+};
+
+pub(crate) fn estimated_scale(root: u8, minor: bool) -> Scale {
+    Scale {
+        root: Root::from_pitch_class(root),
+        mode: if minor { Mode::Minor } else { Mode::Major },
+    }
+}
+
+pub(crate) fn confident_scale(estimate: Option<&KeyEstimate>) -> Option<Scale> {
+    estimate
+        .filter(|key| key.confidence >= MIN_KEY_CONFIDENCE)
+        .map(|key| estimated_scale(key.root, key.minor))
+}
+
+pub(crate) fn tuning_cents(chroma: &Chroma) -> i8 {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "tuning is rounded in [-50, 50)"
+    )]
+    let cents = chroma.tuning_cents as i8;
+    cents
+}
 
 pub(crate) fn clip_frames<'a>(pcm: &'a Pcm, clip: &Clip, seconds_per_beat: f64) -> &'a [[f32; 2]] {
     let Some(audio) = clip.audio() else {

@@ -6,11 +6,16 @@ use std::{
     path::Path,
 };
 
-use ff_core::{Command, CommandError, Project, Ticks};
+use ff_core::{Command, CommandError, Project, Scale, Ticks};
+use ff_dsp::SAMPLE_RATE;
 
-use super::{Source, read};
+use super::{
+    Source,
+    analysis::{audio_key, confident_scale, tuning_cents},
+    read, render_pool,
+};
 
-/// Validates an audio import or sample assignment and stores its source. Other commands are unchanged.
+/// Prepares imports and sample assignments, or resolves a clip's pitch for scale match.
 ///
 /// # Errors
 /// Returns an error if the project is unsaved, the clip cannot be placed, or the audio cannot be read or stored.
@@ -19,6 +24,10 @@ pub fn prepare_for_project(
     project_dir: Option<&Path>,
     project: &Project,
 ) -> Result<(), CommandError> {
+    if let Command::ScaleMatch { clip, resolved } = command {
+        *resolved = Some(match_clip(project, project_dir, clip)?);
+        return Ok(());
+    }
     if let Command::SampleSet { patch, block, file } = command {
         project.check_sampler(patch, block)?;
         if !file.starts_with("factory:") {
@@ -58,6 +67,36 @@ pub fn prepare_for_project(
     *length = Some(duration);
     *seconds = Some(source_seconds);
     Ok(())
+}
+
+fn match_clip(
+    project: &Project,
+    directory: Option<&Path>,
+    id: &str,
+) -> Result<(Scale, i32), CommandError> {
+    let target = project.require_scale()?;
+    let (_, clip) = project.clip(id)?;
+    let audio = clip.require_audio()?;
+    let pool = render_pool(project, directory, SAMPLE_RATE, Some(audio.file()))?;
+    let unknown_key = || {
+        CommandError::new(
+            "unknown_key",
+            format!("could not detect a reliable key for {id}."),
+            "Try a clip with a clearer tonic or set its pitch with fast-forward audio pitch.",
+        )
+    };
+    let (estimate, chroma) = audio_key(&pool, project, &[clip]).ok_or_else(unknown_key)?;
+    let detected = confident_scale(Some(&estimate)).ok_or_else(unknown_key)?;
+    let tuning = i32::from(tuning_cents(&chroma));
+    let interval = i32::from(target.root.pitch_class()) - i32::from(detected.root.pitch_class());
+    // Wrap to [-6, 5], so a tritone always goes down.
+    let semitones = (interval + 6).rem_euclid(12) - 6;
+    let delta = if semitones == 0 && tuning.abs() <= 5 {
+        0
+    } else {
+        100 * semitones - tuning
+    };
+    Ok((detected, audio.pitch_cents() + delta))
 }
 
 fn audio_folder(dir: Option<&Path>) -> Result<&Path, CommandError> {

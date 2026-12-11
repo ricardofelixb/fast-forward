@@ -7,7 +7,7 @@ verify: "cargo nextest run -p ff-cli --locked --test scale_match && cargo nextes
 tasks:
   - id: 1
     description: "Resolve scale match on the staged project, correct the current shift, reject weak keys and out-of-range results, and test disk/live/batch/undo."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [analysis]}
     verify: "cargo nextest run -p ff-cli --locked --test scale_match"

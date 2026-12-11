@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use self::plugin_target::Target;
-pub use self::scale::scale_summary;
+pub use self::scale::{scale_match_summary, scale_summary};
 
 pub use ff_dsp::{Comparison, Louder, Measurement};
 
@@ -626,7 +626,7 @@ fn audio_scale(file: &Path) -> Result<Value> {
     let mut report = scale::key_fields(estimate.as_ref());
     report["file"] = json!(media::file_name(file));
     report["seconds"] = json!(pcm.seconds());
-    report["tuning_cents"] = json!(chroma.as_ref().map(scale::tuning_cents));
+    report["tuning_cents"] = json!(chroma.as_ref().map(media::analysis::tuning_cents));
     if let Some(chroma) = chroma {
         report["chroma"] = json!(chroma.bins);
     }
@@ -766,29 +766,12 @@ fn render_wav(
 }
 
 fn render_pool(project: &Project, path: Option<&Path>, rate: u32) -> Result<AudioPool> {
-    let mut cache = media::AudioCache::default();
-    cache.set_project_path(path);
-    let pool = cache.sync(project, rate);
-    let missing = media::missing_audio(project, |file| pool.get(file).is_some());
-    if missing.is_empty() {
-        return Ok(pool);
-    }
-    let files = missing
-        .into_iter()
-        .map(|(file, ids)| {
-            format!(
-                "{file} ({})",
-                ids.into_iter().collect::<Vec<_>>().join(", ")
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    Err(CommandError::new(
-        "missing_audio",
-        format!("missing audio: {files}."),
-        "Put the files back or import them again; fast-forward audio list shows every file.",
-    )
-    .into())
+    Ok(media::render_pool(
+        project,
+        path.and_then(Path::parent),
+        rate,
+        None,
+    )?)
 }
 
 pub(crate) fn clip_list(

@@ -214,6 +214,14 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "scale check" => scale_checked(&data),
         "scale detect" | "scale report" => scale_summary(&data),
         "scale fix" => scale_fixed(&data),
+        "scale match" => {
+            writeln!(
+                io::stdout().lock(),
+                "{}",
+                ff_engine::query::scale_match_summary(&data)
+            )?;
+            Ok(())
+        }
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
         "note list" => list_notes(&serde_json::from_value::<Vec<Note>>(data["notes"].take())?),

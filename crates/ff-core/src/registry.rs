@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
-    EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Round, Ticks,
+    EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Round, Scale, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
     },
@@ -760,6 +760,10 @@ commands! {
         target: String => param("target", ParamType::TrackOrClip, true, None, Positional, "Track or clip ID"),
     } => "scale detect", Query, "Detect the musical key of a track or clip", "fast-forward scale detect c1 --json";
     ScaleReport => "scale report", Query, "Detect keys across the song and compare them with its scale", "fast-forward scale report --json";
+    ScaleMatch {
+        clip: String => CLIP,
+        ; resolved: (Scale, i32)
+    } => "scale match", Edit, "Match an audio clip's tonic and tuning to the song root", "fast-forward scale match c3";
     ScaleFix {
         track: String => TRACK,
         note: Option<Vec<String>> => param("note", NoteId, false, None, Rest, "Fix only these note IDs"),
@@ -1515,6 +1519,7 @@ impl Command {
             | Self::ScaleCheck { .. }
             | Self::ScaleDetect { .. }
             | Self::ScaleReport
+            | Self::ScaleMatch { .. }
             | Self::ScaleFix { .. }
             | Self::NoteRemove { .. }
             | Self::NoteQuantize { .. }

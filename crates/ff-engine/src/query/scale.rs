@@ -2,19 +2,17 @@ mod summary;
 
 use std::path::Path;
 
-pub use summary::scale_summary;
+pub use summary::{scale_match_summary, scale_summary};
 
 use anyhow::Result;
-use ff_core::{
-    Clip, CommandError, Mode, Note, Project, Root, Round, Scale, Track, TrackKind, pitch_name,
-};
-use ff_dsp::{
-    AudioPool, Chroma, KeyEstimate, MIN_KEY_CONFIDENCE, SAMPLE_RATE, chroma, estimate_key,
-};
+use ff_core::{Clip, CommandError, Note, Project, Round, Scale, Track, TrackKind, pitch_name};
+use ff_dsp::{AudioPool, Chroma, KeyEstimate, SAMPLE_RATE, chroma, estimate_key};
 use serde_json::{Value, json};
 
 use super::render_pool;
-use crate::media::analysis::{audio_frames, audio_key, note_bins};
+use crate::media::analysis::{
+    audio_frames, audio_key, confident_scale, estimated_scale, note_bins, tuning_cents,
+};
 
 pub(super) fn check(project: &Project, track: Option<&str>) -> Result<Value, CommandError> {
     let scale = project.require_scale()?;
@@ -240,19 +238,6 @@ fn key_row(
     row
 }
 
-fn estimated_scale(root: u8, minor: bool) -> Scale {
-    Scale {
-        root: Root::from_pitch_class(root),
-        mode: if minor { Mode::Minor } else { Mode::Major },
-    }
-}
-
-fn confident_scale(estimate: Option<&KeyEstimate>) -> Option<Scale> {
-    estimate
-        .filter(|key| key.confidence >= MIN_KEY_CONFIDENCE)
-        .map(|key| estimated_scale(key.root, key.minor))
-}
-
 pub(super) fn key_fields(estimate: Option<&KeyEstimate>) -> Value {
     let key = confident_scale(estimate);
     let alternatives: Vec<_> = estimate.into_iter().flat_map(|key| &key.alternatives)
@@ -263,13 +248,4 @@ pub(super) fn key_fields(estimate: Option<&KeyEstimate>) -> Value {
         "name": key.map(|key| key.to_string()),
         "confidence": estimate.map_or(0.0, |key| key.confidence), "alternatives": alternatives,
     })
-}
-
-pub(super) fn tuning_cents(chroma: &Chroma) -> i8 {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "tuning is rounded in [-50, 50)"
-    )]
-    let cents = chroma.tuning_cents as i8;
-    cents
 }

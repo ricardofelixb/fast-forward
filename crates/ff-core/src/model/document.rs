@@ -15,7 +15,7 @@ use super::{
     split_param_target,
 };
 use crate::{
-    Command, Pitch, Round, Scale, Ticks, patch::parse_kind, pitch_name, registry::check_range,
+    Command, Pitch, Root, Round, Scale, Ticks, patch::parse_kind, pitch_name, registry::check_range,
 };
 
 use super::timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay};
@@ -105,6 +105,23 @@ pub enum Outcome {
         #[serde(serialize_with = "scale_reply")]
         scale: Option<Scale>,
     },
+    /// An audio clip was compared with the song root and shifted if needed.
+    ScaleMatch {
+        /// The audio clip's ID.
+        clip: String,
+        /// The detected key before applying the shift.
+        detected: Scale,
+        /// The song's spelled root.
+        target_root: Root,
+        /// The song root and mode, for display alongside the detected key.
+        target_scale: String,
+        /// The relative change in cents.
+        delta_cents: i32,
+        /// The resulting absolute clip pitch in cents.
+        pitch_cents: i32,
+        /// True if the clip needed no correction.
+        already_matched: bool,
+    },
     /// Off-scale notes were snapped on one track.
     ScaleFix {
         /// The edited track's ID.
@@ -126,6 +143,18 @@ pub enum Outcome {
         /// Number of edits applied.
         applied: usize,
     },
+}
+
+impl Outcome {
+    fn changes_project(&self) -> bool {
+        !matches!(
+            self,
+            Self::ScaleMatch {
+                already_matched: true,
+                ..
+            }
+        )
+    }
 }
 
 /// A note's change in pitch after a scale fix.
@@ -351,16 +380,17 @@ impl Document {
         let command = cmd.spec().name;
         let mut staged = self.stage_edit();
         prepare(EditPhase::Command(&mut staged, &mut cmd))?;
-        if let Some(outcome) = staged.apply(cmd, LaneResponse::Include)? {
+        let Some(outcome) = staged.apply(cmd, LaneResponse::Include)? else {
+            return Ok(Outcome::Changed { command });
+        };
+        if outcome.changes_project() {
             prepare(EditPhase::Commit {
                 before: &self.project,
                 after: &staged,
             })?;
             self.commit_edit(staged, gesture);
-            Ok(outcome)
-        } else {
-            Ok(Outcome::Changed { command })
         }
+        Ok(outcome)
     }
 
     /// Applies all commands as one undo step. An empty batch is a no-op.
@@ -418,7 +448,7 @@ impl Document {
             let outcome = prepare(EditPhase::Command(&mut staged, &mut cmd))
                 .and_then(|()| staged.apply(cmd, LaneResponse::Skip))
                 .map_err(|error| error.at_line(line, name))?;
-            changed |= outcome.is_some();
+            changed |= outcome.as_ref().is_some_and(Outcome::changes_project);
             applied += 1;
         }
         if changed {
@@ -662,7 +692,7 @@ impl Project {
             } => {
                 self.clip_mut(&clip)?
                     .audio_mut()?
-                    .set_pitch(semitones * 100 + cents);
+                    .set_pitch(semitones * 100 + cents)?;
                 changed
             }
             Command::AudioFade {
@@ -716,6 +746,31 @@ impl Project {
                 self.require_scale()?;
                 self.scale = None;
                 Outcome::Scale { scale: None }
+            }
+            Command::ScaleMatch {
+                clip,
+                resolved: Some((detected, pitch_cents)),
+            } => {
+                let target = self.require_scale()?;
+                let audio = self.clip_mut(&clip)?.audio_mut()?;
+                let prior = audio.pitch_cents();
+                audio.set_pitch(pitch_cents)?;
+                Outcome::ScaleMatch {
+                    clip,
+                    detected,
+                    target_root: target.root,
+                    target_scale: target.to_string(),
+                    delta_cents: pitch_cents - prior,
+                    pitch_cents,
+                    already_matched: pitch_cents == prior,
+                }
+            }
+            Command::ScaleMatch { .. } => {
+                return Err(CommandError::new(
+                    "invalid_command",
+                    "scale match requires an analysis of the clip's audio.",
+                    "Run fast-forward scale match with an audio clip ID.",
+                ));
             }
             Command::ScaleFix { track, note, round } => {
                 self.fix_scale(track, note.as_deref().unwrap_or_default(), round)?
