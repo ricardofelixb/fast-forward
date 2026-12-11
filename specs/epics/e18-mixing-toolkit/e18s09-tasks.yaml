@@ -1,25 +1,25 @@
 story_id: e18s09
 title: "Automate EQ band frequency and gain"
 spec: e18s09-eq-automation.md
-status: failing
+status: passing
 bcps: 7
 verify: "cargo nextest run --locked -p ff-core --test automation_targets && cargo nextest run --locked -p ff-dsp --test automation_eq --test eq --test track_inserts && cargo nextest run --locked -p ff-engine --test live_automation --test live_effects --test realtime && cargo nextest run --locked -p ff-cli --test automation_eq --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
   - id: 1
     description: Resolve and list `iN.bandK.frequency` and `iN.bandK.gain` targets for EQ inserts, with unresolved lanes for removed inserts or pass bands.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [model, automation]}
     verify: "cargo nextest run --locked -p ff-core --test automation_targets"
   - id: 2
     description: Update an automated band's section coefficients every 32 frames while keeping filter state, prepare EQ lanes off the audio thread and hand them over in live changes.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [dsp, realtime, eq]}
     verify: "cargo nextest run --locked -p ff-dsp --test automation_eq --test eq --test track_inserts && cargo nextest run --locked -p ff-engine --test live_automation --test live_effects --test realtime"
   - id: 3
     description: CLI sweep test on an audio track and the commands.md Automation clause.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, skill]}
     verify: "cargo nextest run --locked -p ff-cli --test automation_eq --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

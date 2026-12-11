@@ -5,7 +5,10 @@ use ff_core::{CommandError, DetectorSource, Insert, InsertEffect, Project, Track
 
 use crate::{
     Compressor, CompressorSettings,
-    automation::{AutomationFrame, ParamLane, prepare_params},
+    automation::{
+        AutomationFrame, EqLane, ParamLane, eq_values, prepare_eq_lanes, prepare_params,
+        song_block_end,
+    },
     clap_effect::{ClapSlot, PrepareEffect},
     effects::Stereo,
     eq::{EqBand, EqError, EqSettings, Equalizer, frequency_ceiling},
@@ -32,6 +35,8 @@ enum Processor {
 #[derive(Debug)]
 struct EqProcessor {
     settings: EqSettings,
+    lanes: Box<[EqLane]>,
+    last_update: Option<AutomationFrame>,
     // Only new EQs allocate a history ring. A prepared edit for an existing EQ
     // takes ownership of the running processor when the callback installs it.
     dsp: Option<Box<Equalizer>>,
@@ -147,10 +152,21 @@ impl InsertChain {
         }
     }
 
-    pub(crate) fn reset_params(&mut self) {
+    pub(crate) fn replace_eq_lanes(&mut self, id: u64, lanes: &mut Box<[EqLane]>) {
+        if let Some(slot) = self.0.iter_mut().find(|slot| slot.id == id)
+            && let Processor::Eq(eq) = &mut slot.processor
+        {
+            mem::swap(&mut eq.lanes, lanes);
+            eq.last_update = None;
+        }
+    }
+
+    pub(crate) fn reset_automation(&mut self) {
         for slot in &mut self.0 {
-            if let Processor::Clap(clap) = &mut slot.processor {
-                clap.reset_params();
+            match &mut slot.processor {
+                Processor::Clap(clap) => clap.reset_params(),
+                Processor::Eq(eq) => eq.last_update = None,
+                _ => {}
             }
         }
     }
@@ -283,6 +299,8 @@ impl Processor {
                 };
                 Self::Eq(Box::new(EqProcessor {
                     settings,
+                    lanes: prepare_eq_lanes(track, insert),
+                    last_update: None,
                     dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(&settings))),
                 }))
             }
@@ -327,13 +345,25 @@ impl Processor {
                 };
                 dsp.process(frame, key)
             }
-            Self::Eq(eq) => eq
-                .dsp
-                .as_mut()
-                .expect("installed EQ owns its processor")
-                .process(frame),
+            Self::Eq(eq) => eq.process(frame, automation),
             Self::Clap(clap) => return clap.process(frame, time, Some(automation)),
             Self::Unavailable => frame,
         })
+    }
+}
+
+impl EqProcessor {
+    fn process(&mut self, frame: Stereo, time: AutomationFrame) -> Stereo {
+        let dsp = self.dsp.as_mut().expect("installed EQ owns its processor");
+        if self.last_update.is_none_or(|last| {
+            !self.lanes.is_empty()
+                && (time.project_frame < last.project_frame
+                    || time.project_frame >= song_block_end(last.project_frame)
+                    || time.frames_per_beat.to_bits() != last.frames_per_beat.to_bits())
+        }) {
+            dsp.automate(eq_values(&self.lanes, time));
+            self.last_update = Some(time);
+        }
+        dsp.process(frame)
     }
 }

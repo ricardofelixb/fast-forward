@@ -206,6 +206,115 @@ fn send_targets_follow_returns_and_keep_lanes_after_removal() {
 }
 
 #[test]
+fn eq_band_targets_follow_insert_order_and_keep_unresolved_lanes() {
+    let mut doc = song("pad");
+    for line in [
+        "track add mix --audio",
+        "return add verb",
+        "track insert add t2 eq",
+        "track insert add t2 compressor",
+        "track insert add t2 eq",
+        "track insert move t2 i3 1",
+    ] {
+        edit(&mut doc, line);
+    }
+    let targets = |doc: &Document| {
+        let project = doc.project();
+        project
+            .automation_targets(project.track("t2").expect("audio track"))
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>()
+    };
+    let mut expected = vec!["volume".to_owned(), "send.r1".to_owned()];
+    for insert in ["i3", "i1"] {
+        for band in 1..=8 {
+            expected.push(format!("{insert}.band{band}.frequency"));
+            expected.push(format!("{insert}.band{band}.gain"));
+        }
+    }
+    assert_eq!(targets(&doc), expected);
+
+    edit(
+        &mut doc,
+        "track insert eq t2 i1 1 --frequency-hz 40 --gain-db -6",
+    );
+    let resolve = |doc: &Document, target| {
+        doc.project()
+            .resolve_automation_target(doc.project().track("t2").expect("audio track"), target)
+    };
+    for (target, expected) in [
+        (
+            "i1.band1.frequency",
+            ("Hz", 20.0, 20_000.0, AutomationScale::Exponential, 40.0),
+        ),
+        (
+            "i1.band1.gain",
+            ("dB", -24.0, 24.0, AutomationScale::Linear, -6.0),
+        ),
+    ] {
+        let control = resolve(&doc, target).unwrap();
+        assert_eq!(
+            (
+                control.unit,
+                control.min,
+                control.max,
+                control.scale,
+                control.base
+            ),
+            expected
+        );
+        assert!(!control.stepped);
+    }
+    for target in [
+        "i1.band0.frequency",
+        "i1.band9.frequency",
+        "i2.band1.frequency",
+    ] {
+        let error = doc
+            .execute(command(&format!("automation set t2 {target} 0 40")).unwrap())
+            .unwrap_err();
+        assert_eq!(error.code(), "unknown_target", "{target}");
+    }
+
+    edit(&mut doc, "automation set t2 i1.band1.frequency 0 40");
+    edit(&mut doc, "automation set t2 i1.band1.gain 0 -12");
+    let lanes = doc.project().tracks()[1].automation().to_vec();
+    edit(&mut doc, "track insert eq t2 i1 1 --shape high_pass");
+    expected.retain(|target| target != "i1.band1.gain");
+    assert_eq!(targets(&doc), expected);
+    assert!(resolve(&doc, "i1.band1.gain").is_none());
+    assert!(resolve(&doc, "i1.band1.frequency").is_some());
+    edit(&mut doc, "track insert remove t2 i1");
+    assert!(resolve(&doc, "i1.band1.frequency").is_none());
+    assert_eq!(doc.project().tracks()[1].automation(), lanes);
+}
+
+#[test]
+fn saved_eq_lanes_keep_their_range_when_the_insert_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = song("pad");
+    edit(&mut doc, "track insert add t1 eq");
+    edit(&mut doc, "automation set t1 i1.band1.frequency 0 20");
+    edit(&mut doc, "track insert remove t1 i1");
+    doc.project().save(&path).unwrap();
+    let project = Project::load(&path).unwrap();
+    assert_eq!(
+        project.tracks()[0].automation(),
+        doc.project().tracks()[0].automation()
+    );
+
+    let mut input: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    input["tracks"][0]["automation"][0]["points"][0]["value"] = serde_json::json!(-1.0);
+    std::fs::write(&path, input.to_string()).unwrap();
+    assert!(matches!(
+        Project::load(&path),
+        Err(ff_core::FileError::Automation(_))
+    ));
+}
+
+#[test]
 fn a_filter_named_send_keeps_its_cutoff_target() {
     let mut doc = song("pad");
     for line in [

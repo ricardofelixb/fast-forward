@@ -83,6 +83,54 @@ fn seeking_before_a_clip_matches_the_same_render_range() {
 }
 
 #[test]
+fn live_eq_lane_edit_matches_the_offline_sweep() {
+    let mut doc = song();
+    edit(&mut doc, "patch new", &["sine"]);
+    edit(&mut doc, "block add", &["sine", "osc"]);
+    edit(&mut doc, "block set", &["sine", "osc1.wave", "sine"]);
+    edit(&mut doc, "cable add", &["sine", "osc1.out", "out.in"]);
+    edit(&mut doc, "track patch", &["t1", "sine"]);
+    edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
+    edit(&mut doc, "track insert add", &["t1", "eq"]);
+    edit(
+        &mut doc,
+        "track insert eq",
+        &[
+            "t1",
+            "i1",
+            "1",
+            "--shape",
+            "high_pass",
+            "--slope",
+            "24",
+            "--frequency-hz",
+            "40",
+        ],
+    );
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    let target = "i1.band1.frequency";
+    edit(&mut doc, "automation set", &["t1", target, "0", "40"]);
+    edit(&mut doc, "automation set", &["t1", target, "6", "4000"]);
+    input.update(doc.project());
+    input.transport(TransportCommand::Play);
+
+    let frames = 8 * FRAMES_PER_BEAT;
+    let mut render = Render::range(
+        doc.project(),
+        Ticks::ZERO,
+        Some(beat(8.0)),
+        Some(0.0),
+        SAMPLE_RATE,
+    );
+    let mut expected = vec![0.0; frames * 2];
+    assert_eq!(render.read(&mut expected), frames);
+    let live = run(&mut engine, frames + LOOKAHEAD);
+    assert_eq!(live[LOOKAHEAD * 2..], expected);
+    assert!(peak(&expected[..FRAMES_PER_BEAT * 2]) > 0.01);
+    assert!(peak(&expected[7 * FRAMES_PER_BEAT * 2..]) < 0.001);
+}
+
+#[test]
 fn each_loop_pass_uses_the_same_part_of_the_fade() {
     let mut doc = song();
     edit(&mut doc, "note add", &["t1", "C4", "4", "1"]);

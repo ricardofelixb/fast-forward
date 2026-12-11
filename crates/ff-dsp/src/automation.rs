@@ -1,7 +1,12 @@
 use std::{mem, ops::Range, sync::Arc};
 
 use ff_clap::{AUTOMATION_EVENTS, BLOCK_FRAMES, ParamEdge};
-use ff_core::{AutomationScale, Block, BlockKind, Lane, Track, split_param_target};
+use ff_core::{
+    AutomationScale, Block, BlockKind, EqControl, Insert, InsertEffect, Lane, Track,
+    split_eq_target, split_param_target,
+};
+
+use crate::eq::EqValues;
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AutomationFrame {
@@ -128,6 +133,63 @@ pub(crate) fn prepare_params(track: &Track, insert: Option<&str>) -> Option<Arc<
         })
         .collect();
     (!lanes.is_empty()).then_some(lanes)
+}
+
+#[derive(Debug)]
+pub(crate) struct EqLane {
+    band: usize,
+    control: EqControl,
+    lane: Lane,
+}
+
+pub(crate) fn enabled_eq_lanes<'a>(
+    track: &'a Track,
+    insert: &'a Insert,
+) -> impl Iterator<Item = (usize, EqControl, &'a Lane)> {
+    let lanes = if matches!(insert.effect(), InsertEffect::Eq { .. }) {
+        track.automation()
+    } else {
+        &[]
+    };
+    lanes
+        .iter()
+        .filter(|lane| lane.enabled())
+        .filter_map(move |lane| {
+            let (id, band, control) = split_eq_target(lane.target())?;
+            // A gain lane is ignored by pass sections, but may still drive the
+            // outgoing peak or shelf during a shape edit's crossfade.
+            (id == insert.id()).then_some((band, control, lane))
+        })
+}
+
+pub(crate) fn prepare_eq_lanes(track: &Track, insert: &Insert) -> Box<[EqLane]> {
+    enabled_eq_lanes(track, insert)
+        .map(|(band, control, lane)| EqLane {
+            band,
+            control,
+            lane: lane.clone(),
+        })
+        .collect()
+}
+
+pub(crate) fn eq_values(lanes: &[EqLane], time: AutomationFrame) -> EqValues {
+    let mut values = EqValues::default();
+    for EqLane {
+        band,
+        control,
+        lane,
+    } in lanes
+    {
+        let (value, scale) = match control {
+            EqControl::Frequency => (
+                &mut values[*band].frequency_hz,
+                AutomationScale::Exponential,
+            ),
+            EqControl::Gain => (&mut values[*band].gain_db, AutomationScale::Linear),
+        };
+        *value = Some(value_at_frame(lane, time, scale));
+    }
+    values
 }
 
 impl ParamLane {

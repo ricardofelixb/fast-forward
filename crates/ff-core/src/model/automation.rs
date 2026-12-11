@@ -3,7 +3,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::value::RawValue;
 
-use super::{FileError, Project, Track, TrackKind};
+use super::{
+    EQ_BAND_COUNT, EqBand, FileError, InsertEffect, Project, Track, TrackKind,
+    inserts::{EQ_FREQUENCY_HZ, EQ_GAIN_DB},
+};
 use crate::{
     Block, BlockKind, BlockParamType, CatalogPayload, CommandError, Patch, Ticks,
     registry::{VOLUME, id_number},
@@ -90,6 +93,68 @@ fn filter_cutoff_target(base: Option<f64>) -> Option<AutomationTarget> {
     })
 }
 
+/// An automatable control on a built-in EQ band.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EqControl {
+    /// Centre, midpoint or corner frequency in Hz.
+    Frequency,
+    /// Boost or cut in dB, unavailable on pass filters.
+    Gain,
+}
+
+impl EqControl {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Frequency => "frequency",
+            Self::Gain => "gain",
+        }
+    }
+
+    fn resolve(self, band: EqBand) -> Option<AutomationTarget> {
+        let base = match self {
+            Self::Frequency => band.frequency_hz,
+            Self::Gain if !band.kind.shape().is_pass() => band.gain_db,
+            Self::Gain => return None,
+        };
+        Some(self.target(Some(base)))
+    }
+
+    fn target(self, base: Option<f64>) -> AutomationTarget {
+        let (unit, range, scale, default) = match self {
+            Self::Frequency => ("Hz", EQ_FREQUENCY_HZ, AutomationScale::Exponential, 20.0),
+            Self::Gain => ("dB", EQ_GAIN_DB, AutomationScale::Linear, 0.0),
+        };
+        AutomationTarget {
+            unit,
+            min: *range.start(),
+            max: *range.end(),
+            scale,
+            base: base.unwrap_or(default),
+            stepped: false,
+        }
+    }
+}
+
+/// Splits an EQ automation target into its insert ID, zero-based band and control.
+pub fn split_eq_target(target: &str) -> Option<(&str, usize, EqControl)> {
+    let (insert, suffix) = target.split_once(".band")?;
+    id_number(insert, 'i')?;
+    let (band, control) = suffix.split_once('.')?;
+    if !band.bytes().all(|byte| byte.is_ascii_digit()) || band.starts_with('0') {
+        return None;
+    }
+    let band = band.parse::<u8>().ok()?;
+    if !(1..=EQ_BAND_COUNT).contains(&band) {
+        return None;
+    }
+    let control = match control {
+        "frequency" => EqControl::Frequency,
+        "gain" => EqControl::Gain,
+        _ => return None,
+    };
+    Some((insert, usize::from(band - 1), control))
+}
+
 impl Project {
     /// Resolves a target against a track's current patch or mixer settings.
     pub fn resolve_automation_target(
@@ -118,6 +183,13 @@ impl Project {
                 .param()?;
             return param.resolve(track, target);
         }
+        if let Some((id, band, control)) = split_eq_target(target) {
+            let insert = track.inserts().iter().find(|insert| insert.id() == id)?;
+            let InsertEffect::Eq { bands } = insert.effect() else {
+                return None;
+            };
+            return control.resolve(bands[band]);
+        }
         let id = target.strip_suffix(".cutoff")?;
         let block = self
             .automation_patch(track)?
@@ -127,7 +199,7 @@ impl Project {
         filter_cutoff_target(Some(block.value("cutoff")?.as_f64()?))
     }
 
-    /// Lists volume, patch controls in block order, sends in return order, and resolved parameter lanes.
+    /// Lists volume, patch controls, sends, EQ controls in insert and band order, and resolved parameter lanes.
     pub fn automation_targets<'a>(
         &'a self,
         track: &'a Track,
@@ -138,6 +210,21 @@ impl Project {
                 .iter()
                 .filter(|block| block.kind() == BlockKind::Filter)
                 .map(|block| format!("{}.cutoff", block.id()))
+        });
+        let eq_bands = track.inserts().iter().flat_map(|insert| {
+            let bands = match insert.effect() {
+                InsertEffect::Eq { bands } => bands.as_slice(),
+                _ => &[],
+            };
+            bands.iter().enumerate().flat_map(move |(index, &band)| {
+                [EqControl::Frequency, EqControl::Gain]
+                    .into_iter()
+                    .filter_map(move |control| {
+                        let target = control.resolve(band)?;
+                        let name = format!("{}.band{}.{}", insert.id(), index + 1, control.name());
+                        Some((name, target))
+                    })
+            })
         });
         std::iter::once(String::from("volume"))
             .chain(cutoffs)
@@ -150,6 +237,7 @@ impl Project {
                 self.resolve_automation_target(track, &target)
                     .map(|control| (target, control))
             })
+            .chain(eq_bands)
             .chain(track.automation().iter().filter_map(|lane| {
                 Some((
                     lane.target.clone(),
@@ -539,6 +627,9 @@ impl Project {
                     return Err(invalid("has an unexpected parameter descriptor"));
                 }
                 self.resolve_automation_target(track, lane.target())
+                    .or_else(|| {
+                        split_eq_target(lane.target()).map(|(_, _, control)| control.target(None))
+                    })
                     .or_else(|| {
                         // A missing filter does not change the units of a saved cutoff lane.
                         Block::check_id(lane.target().strip_suffix(".cutoff")?).ok()?;
