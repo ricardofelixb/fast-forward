@@ -96,7 +96,7 @@ fn live_eq_lane_edit_matches_the_offline_sweep() {
             "1",
             "--shape",
             "high_pass",
-            "--slope-db",
+            "--slope",
             "24",
             "--frequency-hz",
             "40",

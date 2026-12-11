@@ -68,7 +68,7 @@ fn high_pass(doc: &mut Document) {
             "1",
             "--shape",
             "high_pass",
-            "--slope-db",
+            "--slope",
             "24",
             "--frequency-hz",
             "40",
