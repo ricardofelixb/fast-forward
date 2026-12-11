@@ -69,6 +69,55 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
 }
 
 #[test]
+fn four_band_eq_files_keep_their_bands_and_save_as_eight() {
+    let fixture = include_str!("fixtures/four-band-eq.ffp");
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("eq.ffp");
+    fs::write(&path, fixture).unwrap();
+    let project = Project::load(&path).unwrap();
+    project.save(&path).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let original: Value = serde_json::from_str(fixture).unwrap();
+    let bands = saved["tracks"][0]["inserts"][0]["bands"]
+        .as_array()
+        .unwrap();
+    assert_eq!(saved["format_version"], 2);
+    assert_eq!(bands.len(), 8);
+    assert_eq!(
+        bands[..4],
+        *original["tracks"][0]["inserts"][0]["bands"]
+            .as_array()
+            .unwrap()
+    );
+    assert_eq!(
+        bands[4..],
+        [
+            json!({"kind":"peak", "q":1.0, "frequency_hz":1280.0, "gain_db":0.0}),
+            json!({"kind":"peak", "q":1.0, "frequency_hz":2560.0, "gain_db":0.0}),
+            json!({"kind":"peak", "q":1.0, "frequency_hz":5120.0, "gain_db":0.0}),
+            json!({"kind":"high_shelf", "frequency_hz":10000.0, "gain_db":0.0}),
+        ]
+    );
+    assert_eq!(Project::load(&path).unwrap(), project);
+}
+
+#[test]
+fn eq_files_reject_other_band_counts() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("eq.ffp");
+    for count in [3, 9] {
+        let mut input: Value =
+            serde_json::from_str(include_str!("fixtures/four-band-eq.ffp")).unwrap();
+        let bands = input["tracks"][0]["inserts"][0]["bands"]
+            .as_array_mut()
+            .unwrap();
+        bands.resize(count, bands[0].clone());
+        fs::write(&path, input.to_string()).unwrap();
+        assert!(matches!(Project::load(&path), Err(FileError::Json(_))));
+    }
+}
+
+#[test]
 fn a_pre_growth_project_keeps_its_shadowing_patch() {
     // Model a catalog addition with today's pad and a frozen local graph.
     let original = include_bytes!("fixtures/pre-growth.ffp");

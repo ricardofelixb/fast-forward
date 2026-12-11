@@ -1,0 +1,39 @@
+{
+  "format": "fast-forward",
+  "format_version": 2,
+  "name": "Four-band EQ",
+  "tempo": 124.0,
+  "loop": { "on": false, "start": 0.0, "end": 16.0 },
+  "master": { "volume_db": 0.0, "limiter": true, "limiter_gain_db": 0.0 },
+  "tracks": [
+    {
+      "id": "t1",
+      "name": "Lead",
+      "kind": "notes",
+      "volume_db": 0.0,
+      "muted": false,
+      "pan": 0.0,
+      "soloed": false,
+      "sends": [],
+      "automation": [],
+      "inserts": [
+        {
+          "id": "i1",
+          "bypassed": false,
+          "kind": "eq",
+          "bands": [
+            { "kind": "low_shelf", "frequency_hz": 180.0, "gain_db": -9.0 },
+            { "kind": "high_shelf", "frequency_hz": 5000.0, "gain_db": 2.0 },
+            { "kind": "peak", "q": 1.0, "frequency_hz": 1500.0, "gain_db": 0.0 },
+            { "kind": "high_shelf", "frequency_hz": 3000.0, "gain_db": 0.0 }
+          ]
+        }
+      ],
+      "patch": "init",
+      "clips": []
+    }
+  ],
+  "returns": [],
+  "patches": [],
+  "next_id": { "track": 2, "note": 1, "clip": 1, "return": 1, "insert": 2 }
+}
