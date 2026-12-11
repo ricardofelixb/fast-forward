@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core --test automation_targets && carg
 tasks:
   - id: 1
     description: Resolve and list `iN.bandK.frequency` and `iN.bandK.gain` targets for EQ inserts, with unresolved lanes for removed inserts or pass bands.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [model, automation]}
     verify: "cargo nextest run --locked -p ff-core --test automation_targets"
