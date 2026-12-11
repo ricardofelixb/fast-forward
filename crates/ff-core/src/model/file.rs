@@ -291,6 +291,13 @@ fn validate_clip_kind(clip: &Clip, kind: TrackKind) -> Result<(), FileError> {
     if !CLIP_GAIN.contains(&audio.gain_db()) {
         return Err(invalid("has audio gain outside -60 to 12 dB"));
     }
+    // A resize can leave the saved fades longer than the current pass.
+    if [audio.fade_in(), audio.fade_out(), audio.crossfade()]
+        .into_iter()
+        .any(|beats| !beats.is_finite() || beats < 0.0)
+    {
+        return Err(invalid("has an invalid audio fade length"));
+    }
     Ok(())
 }
 

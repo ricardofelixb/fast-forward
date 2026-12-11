@@ -320,8 +320,11 @@ fn seed_audio_for_example(dir: &Path, command: &str) {
     };
     fs::create_dir(dir.join(folder)).expect("fixture folder can be created");
     copy_tone(&dir.join(folder).join(file));
-    if matches!(command, "audio offset" | "audio gain") {
-        for start in ["0", "4", "8"] {
+    if matches!(
+        command,
+        "audio offset" | "audio gain" | "audio fade" | "audio crossfade"
+    ) {
+        for start in ["0", "4", "8", "12"] {
             edit(
                 dir,
                 &[
@@ -332,6 +335,8 @@ fn seed_audio_for_example(dir: &Path, command: &str) {
                     "t2",
                     "--start",
                     start,
+                    "--length",
+                    "4",
                 ],
             );
         }
@@ -399,7 +404,8 @@ fn each_registry_example_runs_against_a_fixture() {
                     edit(dir, &["track", "plugin", "t1", "ff.fixture"]);
                 }
             }
-            "audio compare" | "audio info" | "audio import" | "audio offset" | "audio gain" => {
+            "audio compare" | "audio info" | "audio import" | "audio offset" | "audio gain"
+            | "audio fade" | "audio crossfade" => {
                 seed_audio_for_example(dir, spec.name);
             }
             "audio measure" | "audio tempo" => copy_tone(&dir.join("take.wav")),

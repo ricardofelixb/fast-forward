@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
-    EqShape, InsertKind, Pitch, Ticks,
+    EqShape, FadeCurve, InsertKind, Pitch, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
     },
@@ -328,6 +328,11 @@ const RETURN: ParamSpec = param(
     "Return ID",
 );
 const CLIP: ParamSpec = param("clip", ClipId, true, None, Positional, "Clip ID");
+const FADE_BEATS: ParamType = Float {
+    min: 0.0,
+    max: None,
+    unit: "beats",
+};
 const CLIP_TRACK: ParamSpec = param(
     "track",
     TrackId,
@@ -627,6 +632,18 @@ commands! {
         clip: String => CLIP,
         db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
     } => "audio gain", Edit, "Set the gain of an audio clip", "fast-forward audio gain c4 -4.5";
+    AudioFade {
+        clip: String => CLIP,
+        #[serde(rename = "in")]
+        fade_in: Option<f64> => param("in", FADE_BEATS, false, None, Flag("BEATS"), "Fade in on the first pass; zero removes it"),
+        #[serde(rename = "out")]
+        fade_out: Option<f64> => param("out", FADE_BEATS, false, None, Flag("BEATS"), "Fade out on the last pass; zero removes it"),
+        curve: Option<FadeCurve> => param("curve", ParamType::OneOf { values: &["linear", "equal_power", "exponential"] }, false, None, Flag("CURVE"), "Fade curve; new clips use equal_power"),
+    } => "audio fade", Edit, "Set an audio clip's fade in, fade out and curve", "fast-forward audio fade c4 --in 0.5 --out 2 --curve equal_power";
+    AudioCrossfade {
+        clip: String => CLIP,
+        beats: f64 => param("beats", FADE_BEATS, true, None, Positional, "Crossfade length in beats; zero removes it"),
+    } => "audio crossfade", Edit, "Crossfade an audio clip with the clip ending where it starts", "fast-forward audio crossfade c5 1";
     AudioList => "audio list", Query, "List audio files used by the project", "fast-forward audio list --json";
     PatchList {
         category: Option<String> => param("category", Text, false, None, Flag("CATEGORY"), "Match a catalog category"),
@@ -1347,6 +1364,12 @@ impl Command {
             Self::InsertEq { band, .. } if !(1..=EQ_BAND_COUNT).contains(band) => Err(self
                 .spec()
                 .arg_error(&format!("band must be from 1 to {EQ_BAND_COUNT}"))),
+            Self::AudioFade {
+                fade_in: None,
+                fade_out: None,
+                curve: None,
+                ..
+            } => Err(self.spec().arg_error("pass --in, --out or --curve")),
             Self::InsertEq {
                 shape: None,
                 frequency_hz: None,
@@ -1386,6 +1409,8 @@ impl Command {
             | Self::AudioCompare { .. }
             | Self::AudioBuffer { .. }
             | Self::AudioOffset { .. }
+            | Self::AudioFade { .. }
+            | Self::AudioCrossfade { .. }
             | Self::AudioList
             | Self::PatchList { .. }
             | Self::PatchShow { .. }

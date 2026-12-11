@@ -115,6 +115,53 @@ fn live_plays_and_seeks_a_repeated_flac_in_phase_with_the_render() {
 }
 
 #[test]
+fn a_live_fade_edit_matches_the_offline_joint_without_callback_allocation() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = song(&path);
+    for (name, args) in [
+        ("clip copy", &["c1", "6"][..]),
+        ("clip loop", &["c2", "1"]),
+        ("audio offset", &["c2", "0.125"]),
+    ] {
+        doc.execute(command(name, args)).unwrap();
+    }
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
+    input.transport(TransportCommand::Play);
+    let cursor = 5 * BEAT + BEAT / 2;
+    let hard = offline(&doc, &path, "48000");
+    drop(play(&mut engine, cursor));
+    for (name, args) in [
+        ("audio fade", &["c1", "--out", "0.5"][..]),
+        ("audio fade", &["c2", "--in", "0.25", "--out", "0.5"]),
+        ("audio crossfade", &["c2", "0.5"]),
+    ] {
+        doc.execute(command(name, args)).unwrap();
+    }
+    input.update(doc.project());
+    let expected = offline(&doc, &path, "48000");
+    assert!(
+        (hard.frames[6 * BEAT][0] - expected.frames[6 * BEAT][0]).abs() > 0.01,
+        "the crossfade changes the joint"
+    );
+    let mut live = vec![[0.0; 2]; expected.frames.len() - cursor + LOOKAHEAD];
+    let count = allocation_counter::measure(|| engine.process(live.as_flattened_mut()));
+    assert_eq!(count.count_total, 0, "allocation in crossfade callback");
+    assert_eq!(count.count_current, 0, "free in crossfade callback");
+    assert_same_audio(&live[LOOKAHEAD..], &expected.frames[cursor..]);
+
+    input.transport(TransportCommand::Seek("5.875".parse().unwrap()));
+    let seek_frame = 47 * BEAT / 8;
+    let jump = play(&mut engine, 256 + LOOKAHEAD);
+    assert_eq!(jump[LOOKAHEAD], [0.0; 2]);
+    assert_same_audio(
+        &jump[LOOKAHEAD + 64..],
+        &expected.frames[seek_frame + 64..seek_frame + 256],
+    );
+}
+
+#[test]
 fn live_sampler_plays_the_replacement_on_the_next_note_and_reports_missing_media() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");

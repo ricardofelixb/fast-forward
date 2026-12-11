@@ -158,6 +158,59 @@ fn clip_offset_and_gain_reject_invalid_edits_without_touching_history() {
 }
 
 #[test]
+fn fade_edits_validate_lengths_and_undo_independently() {
+    let mut doc = document_with_audio();
+    let initial = doc.project().clone();
+    let error = edit(&mut doc, "audio fade", &["c2", "--in", "3", "--out", "2"]).unwrap_err();
+    assert_eq!(error.code(), "invalid_fade");
+    assert!(error.message().contains("4 beats"));
+    assert!(edit(&mut doc, "audio fade", &["c2", "--in", "-1"]).is_err());
+    let error = edit(&mut doc, "audio crossfade", &["c2", "5"]).unwrap_err();
+    assert_eq!(error.code(), "invalid_fade");
+    assert!(error.message().contains("4 beats"));
+    assert!(edit(&mut doc, "audio fade", &["c2"]).is_err());
+    assert_eq!(
+        edit(&mut doc, "audio fade", &["c1", "--in", "1"])
+            .unwrap_err()
+            .code(),
+        "note_clip"
+    );
+    assert_eq!(doc.project(), &initial);
+    assert_eq!(doc.history_depths(), (0, 0));
+
+    edit(&mut doc, "clip loop", &["c2", "2"]).unwrap();
+    let looped = doc.project().clone();
+    edit(
+        &mut doc,
+        "audio fade",
+        &["c2", "--in", "4", "--out", "3", "--curve", "linear"],
+    )
+    .unwrap();
+    let faded = doc.project().clone();
+    let mut expected = audio_value();
+    expected["fade_in"] = json!(4.0);
+    expected["fade_out"] = json!(3.0);
+    expected["curve"] = json!("linear");
+    assert_eq!(json!(doc.project().clip("c2").unwrap().1.audio()), expected);
+    edit(&mut doc, "audio crossfade", &["c2", "4"]).unwrap();
+    expected["crossfade"] = json!(4.0);
+    assert_eq!(json!(doc.project().clip("c2").unwrap().1.audio()), expected);
+
+    // Shortening the clip doesn't clear the saved values or make the file unloadable.
+    edit(&mut doc, "clip length", &["c2", "1"]).unwrap();
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    doc.project().save(&path).unwrap();
+    let loaded = Project::load(&path).unwrap();
+    assert_eq!(json!(loaded.clip("c2").unwrap().1.audio()), expected);
+    doc.undo().unwrap();
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &faded);
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &looped);
+}
+
+#[test]
 fn audio_import_checks_track_kind_and_overlap_before_editing() {
     let mut doc = document_with_audio();
     let before = doc.project().clone();

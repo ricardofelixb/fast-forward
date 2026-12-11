@@ -603,11 +603,24 @@ impl Project {
                 )?
             }
             Command::AudioOffset { clip, seconds } => {
-                self.audio_clip_mut(&clip)?.set_offset(seconds)?;
+                self.clip_mut(&clip)?.audio_mut()?.set_offset(seconds)?;
                 changed
             }
             Command::AudioGain { clip, db } => {
-                self.audio_clip_mut(&clip)?.set_gain(db);
+                self.clip_mut(&clip)?.audio_mut()?.set_gain(db);
+                changed
+            }
+            Command::AudioFade {
+                clip,
+                fade_in,
+                fade_out,
+                curve,
+            } => {
+                self.clip_mut(&clip)?.set_fade(fade_in, fade_out, curve)?;
+                changed
+            }
+            Command::AudioCrossfade { clip, beats } => {
+                self.clip_mut(&clip)?.set_crossfade(beats)?;
                 changed
             }
             Command::ClipRemove { clip } => {
@@ -1115,18 +1128,9 @@ impl Project {
         })
     }
 
-    fn audio_clip_mut(&mut self, id: &str) -> Result<&mut AudioClip, CommandError> {
+    fn clip_mut(&mut self, id: &str) -> Result<&mut Clip, CommandError> {
         let (track, clip) = self.clip_index(id)?;
-        Arc::make_mut(&mut self.tracks[track]).clips[clip]
-            .audio
-            .as_mut()
-            .ok_or_else(|| {
-                CommandError::new(
-                    "note_clip",
-                    format!("{id} is a note clip; it has no audio."),
-                    "Use the ID of an audio clip.",
-                )
-            })
+        Ok(&mut Arc::make_mut(&mut self.tracks[track]).clips[clip])
     }
 
     fn insert_clip(

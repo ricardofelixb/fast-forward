@@ -1241,11 +1241,40 @@ fn list_clips(data: Value) -> Result<()> {
         loops: u32,
         notes: usize,
         file: Option<String>,
+        fade_in: Option<f64>,
+        fade_out: Option<f64>,
+        curve: Option<String>,
+        crossfade: Option<f64>,
+        #[serde(default)]
+        crossfade_active: bool,
     }
     let clips: Vec<ClipRow> = serde_json::from_value(data)?;
     rows(
         io::stdout().lock(),
         clips.into_iter().map(|clip| {
+            let mut fades = [
+                ("fade in", clip.fade_in),
+                ("fade out", clip.fade_out),
+                ("crossfade", clip.crossfade),
+            ]
+            .into_iter()
+            .filter_map(|(label, beats)| {
+                let beats = beats.filter(|&value| value > 0.0)?;
+                let status = if label == "crossfade" && !clip.crossfade_active {
+                    " inactive"
+                } else {
+                    ""
+                };
+                Some(format!("{label} {beats}b{status}"))
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+            if !fades.is_empty()
+                && let Some(curve) = clip.curve
+            {
+                fades.push_str(" / ");
+                fades.push_str(&curve);
+            }
             [
                 clip.id,
                 clip.track,
@@ -1262,6 +1291,7 @@ fn list_clips(data: Value) -> Result<()> {
                             .unwrap_or(file)
                     },
                 ),
+                fades,
             ]
         }),
     )

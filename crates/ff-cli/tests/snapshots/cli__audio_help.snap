@@ -14,15 +14,17 @@ audio commands
 Usage: fast-forward audio [OPTIONS] <COMMAND>
 
 Commands:
-  info     Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
-  measure  Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file
-  tempo    Estimate an audio file's steady tempo and first onset
-  compare  Compare two audio files in beat windows at the project tempo
-  buffer   Reopen the live audio output and remember the buffer size
-  import   Import an audio file as a clip
-  offset   Set where an audio clip starts in its source file
-  gain     Set the gain of an audio clip
-  list     List audio files used by the project
+  info       Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
+  measure    Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file
+  tempo      Estimate an audio file's steady tempo and first onset
+  compare    Compare two audio files in beat windows at the project tempo
+  buffer     Reopen the live audio output and remember the buffer size
+  import     Import an audio file as a clip
+  offset     Set where an audio clip starts in its source file
+  gain       Set the gain of an audio clip
+  fade       Set an audio clip's fade in, fade out and curve
+  crossfade  Crossfade an audio clip with the clip ending where it starts
+  list       List audio files used by the project
 
 Options:
   -p, --project <FILE>  Edit a project file
@@ -38,6 +40,8 @@ Examples:
   fast-forward audio import ~/samples/loop.wav --track t2 --start 8
   fast-forward audio offset c4 0.35
   fast-forward audio gain c4 -4.5
+  fast-forward audio fade c4 --in 0.5 --out 2 --curve equal_power
+  fast-forward audio crossfade c5 1
   fast-forward audio list --json
 
 ----- stderr -----

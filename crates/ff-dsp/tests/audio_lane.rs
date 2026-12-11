@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use ff_core::{Project, Ticks};
+use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{AudioPool, Mixer, Pcm, Render, SAMPLE_RATE, render};
 use serde_json::json;
 
@@ -87,6 +87,101 @@ fn each_pass_restarts_at_offset_and_cuts_at_the_clip_end() {
     assert!(silent(&out[84_000..]));
 }
 
+fn constant_pair() -> AudioPool {
+    let mut pool = AudioPool::default();
+    for (file, sample) in [
+        ("audio/ramp.wav", [0.5, 0.0]),
+        ("audio/second.wav", [0.0, 0.5]),
+    ] {
+        pool.insert(
+            file.into(),
+            Arc::new(Pcm {
+                rate: SAMPLE_RATE,
+                frames: vec![sample; 96_000].into_boxed_slice(),
+            }),
+        );
+    }
+    pool
+}
+
+#[test]
+fn clip_fades_follow_the_curve_and_only_shape_the_first_and_last_pass() {
+    let pool = constant_pair();
+    for (curve, midpoint) in [
+        ("linear", 0.5),
+        ("equal_power", std::f32::consts::FRAC_1_SQRT_2),
+        ("exponential", (10.0_f32.powf(1.5) - 1.0) / 999.0),
+    ] {
+        let mut project = json!(song(4.0, 3, 0.0, 0.0, 0.0, false));
+        let audio = &mut project["tracks"][0]["clips"][0]["audio"];
+        audio["fade_in"] = json!(2.0);
+        audio["fade_out"] = json!(2.0);
+        audio["curve"] = json!(curve);
+        let out = playback(&serde_json::from_value(project).unwrap(), &pool);
+        near(out[48_000][0], 0.0);
+        near(out[72_000][0], 0.5 * midpoint);
+        for middle in [120_000, 168_000, 216_000, 264_000] {
+            near(out[middle][0], 0.5);
+        }
+        near(out[312_000][0], 0.5 * midpoint);
+        near(out[335_999][0], 0.0);
+    }
+}
+
+fn joint(crossfade: f64, offset: f64) -> Project {
+    let mut project = json!(song(2.0, 1, 0.0, 0.0, 0.0, false));
+    project["next_id"]["clip"] = json!(3);
+    project["tracks"][0]["clips"]
+        .as_array_mut()
+        .expect("clip array")
+        .push(json!({
+            "id":"c2","start":4,"length":2,"loops":1,"notes":[],
+            "audio":{"file":"audio/second.wav","seconds":2,"offset":offset,"gain_db":0,
+                     "crossfade":crossfade}
+        }));
+    if crossfade > 0.0 {
+        let clips = &mut project["tracks"][0]["clips"];
+        clips[0]["audio"]["fade_out"] = json!(2);
+        clips[0]["audio"]["curve"] = json!("linear");
+        clips[1]["audio"]["fade_in"] = json!(2);
+    }
+    serde_json::from_value(project).expect("valid joint")
+}
+
+#[test]
+fn crossfade_reads_both_sources_across_the_joint_and_leaves_gaps_alone() {
+    let pool = constant_pair();
+    let hard = playback(&joint(0.0, 0.25), &pool);
+    near(hard[95_935][0], 0.5);
+    near(hard[95_967][0], 0.25);
+    assert!(silent(&hard[95_999..96_001]));
+    near(hard[96_032][1], 0.25);
+    near(hard[96_064][1], 0.5);
+
+    let project = joint(1.0, 0.25);
+    let out = playback(&project, &pool);
+    near(out[83_999][0], 0.5);
+    for frame in &out[84_000..108_000] {
+        let power = frame[0].powi(2) + frame[1].powi(2);
+        assert!((10.0 * (power / 0.25).log10()).abs() < 0.5);
+    }
+    near(out[96_000][0], 0.5 * std::f32::consts::FRAC_1_SQRT_2);
+    near(out[96_000][1], out[96_000][0]);
+    assert!(out[102_000][0] > 0.1, "the earlier clip reads past its end");
+    near(out[108_000][1], 0.5);
+
+    let out = playback(&joint(1.0, 0.0), &pool);
+    near(out[90_000][1], 0.0);
+    near(out[96_000][1], 0.5 * std::f32::consts::FRAC_1_SQRT_2);
+
+    let mut doc = Document::new(project);
+    doc.execute(Command::parse_text("clip move", &["c1", "1"]).unwrap())
+        .unwrap();
+    let out = playback(doc.project(), &pool);
+    assert!(silent(&out[72_000..96_000]));
+    near(out[120_000][1], 0.5 * std::f32::consts::FRAC_1_SQRT_2);
+}
+
 #[test]
 fn track_gain_and_mute_apply_to_audio() {
     let pool = ramp();
@@ -98,12 +193,12 @@ fn track_gain_and_mute_apply_to_audio() {
 
 #[test]
 fn empty_pool_preserves_note_render_and_is_silent_on_live_audio_tracks() {
-    let mut doc = ff_core::Document::new(Project::new("notes"));
+    let mut doc = Document::new(Project::new("notes"));
     for (command, args) in [
         ("track add", &["lead"][..]),
         ("note add", &["t1", "C4", "0", "1"][..]),
     ] {
-        doc.execute(ff_core::Command::parse_text(command, args).expect("valid command"))
+        doc.execute(Command::parse_text(command, args).expect("valid command"))
             .expect("edit notes");
     }
     let pool = AudioPool::default();

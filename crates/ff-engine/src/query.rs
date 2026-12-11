@@ -768,7 +768,7 @@ pub(crate) fn clip_list(
         .filter(|item| track.is_none_or(|id| id == item.id()))
         .flat_map(|track| {
             let missing = &missing;
-            track.clips().iter().map(move |clip| {
+            track.clips().iter().enumerate().map(move |(index, clip)| {
                 let mut row = json!({
                     "id": clip.id(), "track": track.id(), "start": clip.start().beats(),
                     "length": clip.length().beats(), "loops": clip.loops(),
@@ -779,6 +779,11 @@ pub(crate) fn clip_list(
                     row["offset"] = json!(audio.offset());
                     row["gain_db"] = json!(audio.gain_db());
                     row["missing"] = json!(missing(audio.file()));
+                    row["fade_in"] = json!(audio.fade_in());
+                    row["fade_out"] = json!(audio.fade_out());
+                    row["curve"] = json!(audio.curve());
+                    row["crossfade"] = json!(audio.crossfade());
+                    row["crossfade_active"] = json!(track.crossfade_beats(index) > 0.0);
                 }
                 row
             })
