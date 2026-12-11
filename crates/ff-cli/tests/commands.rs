@@ -386,8 +386,13 @@ fn seed_inserts_for_example(dir: &Path, command: &str) {
     }
 }
 
-fn seed_scale_for_example(dir: &Path, command: &str) {
-    if matches!(command, "scale detect" | "scale report") {
+fn seed_pitch_for_example(dir: &Path, command: &str) {
+    if command == "tune set" {
+        edit(dir, &["kit", "new", "beats"]);
+        edit(dir, &["kit", "pad", "set", "beats", "C2", "factory:init"]);
+        edit(dir, &["track", "patch", "t1", "beats"]);
+        edit(dir, &["scale", "set", "D", "minor"]);
+    } else if matches!(command, "scale detect" | "scale report") {
         edit(dir, &["scale", "set", "C", "major"]);
     } else if command == "scale match" {
         edit(dir, &["scale", "set", "D", "minor"]);
@@ -429,7 +434,7 @@ fn each_registry_example_runs_against_a_fixture() {
             edit(dir, &["return", "add", "verb", "--effect", "reverb"]);
         }
         seed_inserts_for_example(dir, spec.name);
-        seed_scale_for_example(dir, spec.name);
+        seed_pitch_for_example(dir, spec.name);
         match spec.name {
             "track plugin" | "plugin param list" | "plugin param get" | "plugin param set" => {
                 fs::create_dir(dir.join("system")).unwrap();

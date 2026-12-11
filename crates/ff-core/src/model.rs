@@ -22,7 +22,9 @@ pub use automation::{
 };
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, Clip, FadeCurve};
-pub use document::{CommandError, Document, EditPhase, GestureId, Outcome};
+pub use document::{
+    CommandError, Document, EditPhase, GestureId, Outcome, PreparedTune, TuneSetting,
+};
 pub use file::FileError;
 pub use inserts::{
     CompressorSettings, DetectorSource, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape, Insert,

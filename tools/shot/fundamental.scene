@@ -1,5 +1,13 @@
-ff track add Lead --patch factory:init
+ff kit new beats
+ff kit pad set beats C2 factory:init
+ff track add Lead --patch beats
+ff scale set D minor
 key colon
-type tune detect t1
+type tune detect t1 --pad C2
+key Return
+expect has foreground
+key Escape
+key colon
+type tune set t1 --pad C2 --to root
 key Return
 expect has foreground

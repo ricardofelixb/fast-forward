@@ -766,6 +766,12 @@ commands! {
         target: String => param("target", ParamType::TrackOrClip, true, None, Positional, "Audio clip or native instrument track ID"),
         pad: Option<Pitch> => param("pad", ParamType::Pitch, false, None, Flag("NOTE"), "Required for kits: pad receive note or MIDI pitch"),
     } => "tune detect", Query, "Measure the settled pitch of a clip, pad or native instrument", "fast-forward tune detect c3 --json";
+    TuneSet {
+        target: String => param("target", ParamType::TrackOrClip, true, None, Positional, "Audio clip or kit/sampler track ID"),
+        pad: Option<Pitch> => param("pad", ParamType::Pitch, false, None, Flag("NOTE"), "Required for kits: pad receive note or MIDI pitch"),
+        to: String => param("to", Text, false, Some("root"), Flag("PITCH"), "Nearest song root octave, or an exact note name or MIDI pitch"),
+        ; resolved: crate::PreparedTune
+    } => "tune set", Edit, "Tune a clip, kit pad or sampler to a measured pitch target", "fast-forward tune set t1 --pad C2 --to root";
     ScaleReport => "scale report", Query, "Detect keys across the song and compare them with its scale", "fast-forward scale report --json";
     ScaleMatch {
         clip: String => CLIP,
@@ -1527,6 +1533,7 @@ impl Command {
             | Self::ScaleCheck { .. }
             | Self::ScaleDetect { .. }
             | Self::TuneDetect { .. }
+            | Self::TuneSet { .. }
             | Self::ScaleReport
             | Self::ScaleMatch { .. }
             | Self::ScaleFix { .. }

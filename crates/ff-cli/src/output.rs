@@ -184,7 +184,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "audio measure" => audio_measured(&serde_json::from_value(data)?),
         "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
         "audio scale" => audio_scale(&data),
-        "audio fundamental" | "tune detect" => fundamental(&data),
+        "audio fundamental" | "tune detect" | "tune set" => pitch_result(command, &data),
         "audio compare" => audio_comparison(&serde_json::from_value(data)?),
         "audio buffer" => audio_buffer(&serde_json::from_value(data)?),
         "audio import" => audio_import(&data),
@@ -258,11 +258,11 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
     }
 }
 
-fn fundamental(data: &Value) -> Result<()> {
+fn pitch_result(command: &str, data: &Value) -> Result<()> {
     writeln!(
         io::stdout().lock(),
         "{}",
-        ff_engine::query::fundamental_summary(data)
+        ff_engine::query::pitch_summary(command, data)
     )?;
     Ok(())
 }

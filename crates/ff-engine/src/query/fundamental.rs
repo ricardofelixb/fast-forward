@@ -20,7 +20,7 @@ pub(super) fn detect(
     pad: Option<Pitch>,
 ) -> Result<Value, CommandError> {
     let target = Target::resolve(project, id, pad)?;
-    let mut reply = reading(target.measure(project, path)?);
+    let mut reply = reading(target.measure(project, path.and_then(Path::parent))?);
     reply["target"] = json!(id);
     if let Target::Instrument { pad, pitch, .. } = target {
         reply["probe_note"] = json!(pitch_name(pitch.midi()));
@@ -31,9 +31,17 @@ pub(super) fn detect(
     Ok(reply)
 }
 
-/// Formats a file or project pitch reading for the CLI and prompt overlay.
+/// Formats a pitch reading or tune edit for the CLI and prompt overlay.
 #[must_use]
-pub fn fundamental_summary(reply: &Value) -> String {
+pub fn pitch_summary(command: &str, reply: &Value) -> String {
+    if command == "tune set" {
+        tune_summary(reply)
+    } else {
+        fundamental_summary(reply)
+    }
+}
+
+fn fundamental_summary(reply: &Value) -> String {
     let source = reply["target"]
         .as_str()
         .or_else(|| reply["file"].as_str())
@@ -54,6 +62,32 @@ pub fn fundamental_summary(reply: &Value) -> String {
         }
         _ => format!("{source}: no settled pitch, confidence {confidence:.2}"),
     }
+}
+
+fn tune_summary(reply: &Value) -> String {
+    let target = reply["target"].as_str().unwrap_or("Sound");
+    let source = if let Some(pad) = reply["pad"].as_str() {
+        format!("{target} (pad {pad})")
+    } else {
+        target.to_owned()
+    };
+    let hz = reply["from_hz"].as_f64().unwrap_or_default();
+    let note = reply["to_note"].as_str().unwrap_or("?");
+    if reply["already_tuned"].as_bool() == Some(true) {
+        return format!("{source}: {hz:.2} Hz (already tuned to {note})");
+    }
+    let delta = reply["delta_cents"].as_i64().unwrap_or_default();
+    let setting = if let Some(cents) = reply["pitch_cents"].as_i64() {
+        format!("clip pitch {cents:+} cents")
+    } else if let Some(pitch) = reply["pad_pitch"]
+        .as_u64()
+        .and_then(|value| u8::try_from(value).ok())
+    {
+        format!("pad pitch {}", pitch_name(pitch))
+    } else {
+        format!("sampler key {}", reply["sampler_key"])
+    };
+    format!("{source}: {hz:.2} Hz → {note} ({delta:+} cents; {setting})")
 }
 
 fn reading(estimate: Option<Fundamental>) -> Value {

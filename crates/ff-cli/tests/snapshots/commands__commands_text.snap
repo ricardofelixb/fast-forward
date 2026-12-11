@@ -169,5 +169,6 @@ fast-forward track solo <track> [on|off]   Set or toggle track solo
 fast-forward track list   List tracks and their assigned sounds in JSON
 fast-forward track arm <track>   Play MIDI on this track
 fast-forward tune detect <target> [--pad NOTE]   Measure the settled pitch of a clip, pad or native instrument
+fast-forward tune set <target> [--pad NOTE] [--to PITCH]   Tune a clip, kit pad or sampler to a measured pitch target
 
 ----- stderr -----

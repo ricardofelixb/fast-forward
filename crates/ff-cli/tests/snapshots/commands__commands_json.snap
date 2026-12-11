@@ -5383,6 +5383,50 @@ exit_code: 0
       ],
       "summary": "Measure the settled pitch of a clip, pad or native instrument",
       "undoable": false
+    },
+    {
+      "example": "fast-forward tune set t1 --pad C2 --to root",
+      "group": "tune",
+      "kind": "edit",
+      "name": "tune set",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Audio clip or kit/sampler track ID",
+          "max": null,
+          "min": null,
+          "name": "target",
+          "required": true,
+          "type": "track_or_clip",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Required for kits: pad receive note or MIDI pitch",
+          "max": null,
+          "min": null,
+          "name": "pad",
+          "required": false,
+          "type": "pitch",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "root",
+          "help": "Nearest song root octave, or an exact note name or MIDI pitch",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Tune a clip, kit pad or sampler to a measured pitch target",
+      "undoable": true
     }
   ]
 }

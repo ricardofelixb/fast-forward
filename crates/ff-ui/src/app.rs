@@ -2022,8 +2022,8 @@ impl App {
                         format!("Added clip {clip} ({file}, {seconds:.2} s) to {track}.");
                 } else if matches!(name, "audio scale" | "scale detect" | "scale report") {
                     self.show_key_output(name, &value);
-                } else if matches!(name, "audio fundamental" | "tune detect") {
-                    self.show_command_text(ff_engine::query::fundamental_summary(&value));
+                } else if matches!(name, "audio fundamental" | "tune detect" | "tune set") {
+                    self.show_command_text(ff_engine::query::pitch_summary(name, &value));
                 } else if name == "scale fix" {
                     self.show_command_output(&value);
                 } else if name == "scale match" {
