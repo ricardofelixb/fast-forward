@@ -7,7 +7,7 @@ verify: "cargo nextest run -p ff-dsp --locked --test fundamental --test hum_pitc
 tasks:
   - id: 1
     description: "Extract reusable YIN math and measure stable low tails in bounded offline windows without changing live hum or kit auditions."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [dsp]}
     verify: "cargo nextest run -p ff-dsp --locked --test fundamental --test hum_pitch --test hum_notes --test factory_kit"
