@@ -1,7 +1,7 @@
 story_id: e18s04
 title: "Window EQ editor with pass shapes and the track spectrum"
 spec: e18s04-eq-editor-spectrum.md
-status: failing
+status: passing
 bcps: 6
 verify: "cargo nextest run --locked -p ff-dsp --test eq && cargo nextest run --locked -p ff-ui -E 'binary(track_effects) | binary(patch_nudge) | binary(patch_panel)' && bash tools/shot.sh track-effects && test -s target/shots/track-effects-dark.png && test -s target/shots/track-effects-light.png"
 tasks:
@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-ui -E 'binary(track_effects) | binary(patch_nudge) | binary(patch_panel)'"
   - id: 3
     description: Extend tools/shot/track-effects.scene with a high-pass band and check both theme pictures.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [ui, shots]}
     verify: "bash tools/shot.sh track-effects && test -s target/shots/track-effects-dark.png && test -s target/shots/track-effects-light.png"
