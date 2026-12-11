@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-dsp --test audio_lane && cargo nextest run --locked -p ff-engine --test audio_playback --test realtime"
   - id: 3
     description: Report fades and crossfade_active in clip list, text output, and the two `@` entries in commands.md.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, skill]}
     verify: "cargo nextest run --locked -p ff-cli --test audio_fades --test clips --test commands && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

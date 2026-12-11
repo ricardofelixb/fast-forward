@@ -41,9 +41,7 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ clip length
 @ clip loop
 @ clip remove
-
 ## Notes
-
 @ note add
 @ note set
 @ note copy
@@ -140,13 +138,15 @@ Use automation when a mix or sound setting should change over the course of the 
 @ automation clear
 
 ## Audio files
-
+`audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`.
 @ audio info
 @ audio tempo
 @ audio import
 @ audio list
 @ audio offset
 @ audio gain
+@ audio fade
+@ audio crossfade
 @ generate
 @ generate models
 

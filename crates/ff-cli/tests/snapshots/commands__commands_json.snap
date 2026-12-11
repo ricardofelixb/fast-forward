@@ -1071,6 +1071,98 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward audio fade c4 --in 0.5 --out 2 --curve equal_power",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio fade",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Fade in on the first pass; zero removes it",
+          "max": null,
+          "min": 0.0,
+          "name": "in",
+          "required": false,
+          "type": "float",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Fade out on the last pass; zero removes it",
+          "max": null,
+          "min": 0.0,
+          "name": "out",
+          "required": false,
+          "type": "float",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Fade curve; new clips use equal_power",
+          "max": null,
+          "min": null,
+          "name": "curve",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "linear",
+            "equal_power",
+            "exponential"
+          ]
+        }
+      ],
+      "summary": "Set an audio clip's fade in, fade out and curve",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward audio crossfade c5 1",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio crossfade",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Crossfade length in beats; zero removes it",
+          "max": null,
+          "min": 0.0,
+          "name": "beats",
+          "required": true,
+          "type": "float",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Crossfade an audio clip with the clip ending where it starts",
+      "undoable": true
+    },
+    {
       "example": "fast-forward audio list --json",
       "group": "audio",
       "kind": "query",
