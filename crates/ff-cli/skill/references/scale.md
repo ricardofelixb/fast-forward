@@ -6,7 +6,7 @@ For several pitches, use `audio scale` on a WAV before importing it, `scale dete
 
 - Key detection ranks major and minor keys. Confidence is the lead over keys with a different set of notes, not a probability or proof of the tonic. D minor and F major are relative keys: same notes, different home notes. Check the alternatives and listen for where the phrase resolves. In a report, `same` matches the song key; `relative` shares its notes; `near` differs by one degree; `clash` differs by more. `unknown` (`root: null`) means no reliable key; don't transpose on a guess. For a one-shot, `hz: null` means there was no settled pitch to tune.
 - Pick the intended key with `fast-forward scale set D minor`. This changes the scale, not the music. Read `fast-forward scale check --json` for off-scale stored notes and suggested pitches. Keep a blue or passing note if the tension and resolution are intentional. Use `fast-forward scale fix t3 n2` to change only that ID, or `fast-forward scale fix t3` to snap the whole track. Ties go down unless you pass `--round up`. Check again after editing.
-- To snap a whole song in one live undo step, use `fast-forward batch` with one track-wide fix per flagged track. Review exceptions before you do this. For example, pipe in these lines if both `t3` and `t5` need every off-scale note snapped:
+- To snap a whole song in one live undo step, use `fast-forward batch` from the shell with one track-wide fix per flagged track. Review exceptions before you do this. For example, pipe in these lines if both `t3` and `t5` need every off-scale note snapped:
 
 ```jsonl
 {"cmd":"scale fix","args":{"track":"t3"}}
@@ -18,13 +18,13 @@ For several pitches, use `audio scale` on a WAV before importing it, `scale dete
 
 ## In the window
 
-In the command prompt, leave out `fast-forward` and `-p song.ffp`. Type `scale set D minor`, `scale check t3`, `scale fix t3 n2`, `audio pitch c2 1 --cents -15`, `scale match c2`, `scale report`, `tune set c1 --to root` or `tune detect c1` as you would on the CLI. For a kit pad, type `tune set t3 --pad C2 --to root`. File and key queries use the same names: `audio scale e-minor.wav`, `scale detect c2`, `audio fundamental kick.wav`.
+In the command prompt, leave out `fast-forward` and `-p song.ffp`. Type `scale set D minor`, `scale check t3`, `scale fix t3 n2` (or `scale fix t3` for the whole track), `audio pitch c2 1 --cents -15`, `scale match c2`, `scale report`, `tune set c1 --to root` or `tune detect c1`. For a kit pad, type `tune set t3 --pad C2 --to root`. File and key queries use the same names: `audio scale e-minor.wav`, `scale detect c2`, `audio fundamental kick.wav`. Use a full path if the window was started from another folder.
 
 In the piano roll, Ctrl+K snaps only the selected notes and leaves the changed notes selected. With nothing selected, it snaps the entire track, even notes in other clips. Ties go down. On an audio clip, use the clip panel's **Pitch** control to nudge by a semitone or click the value to enter an exact shift with signed cents. If an edit sounds worse, `fast-forward undo` (or `undo` in the prompt) reverts the last live edit. Separate `-p` calls don't share undo history.
 
 ## Worked example: keep the passing note and match an E minor loop
 
-Use a fresh scratch folder with `e-minor.wav`: four one-second chords (E minor, A minor, B minor, E minor) at 48 kHz, played 15 cents sharp. Start with the default two empty tracks. The bass is `t3` with note clip `c1`; the import adds `t4` and audio clip `c2`. In another song, get IDs from the command replies or `track list`, `clip list` and `note list`.
+Use a fresh scratch folder with `e-minor.wav`: four one-second chords at 48 kHz, played 15 cents sharp. The test uses MIDI notes 52/59/67, 57/60/64, 59/62/66, then 52/59/67 again (E minor, A minor, B minor, E minor). Use sustained tones with clear pitches. Start with the default two empty tracks. The bass is `t3` with note clip `c1`; the import adds `t4` and audio clip `c2`. In another song, get IDs from the command replies or `track list`, `clip list` and `note list`.
 
 The first check flags `n2` (D#2) and `n3` (G#2). Fix `n2` and keep `n3` as a passing note from G2 to A2. The second check should flag only `n3`. The imported loop starts in E minor and clashes with D minor. Try the manual shift of +85 cents first; together with the file's +15 cents, it sounds in F minor. Then match the root: expect a relative change of about −300 cents from there, and a final clip setting near −215 cents. Check `clip list` for that setting and `scale report` for `same` (D minor) on `c2`.
 
@@ -50,4 +50,20 @@ fast-forward -p song.ffp audio pitch c2 1 --cents -15
 fast-forward -p song.ffp scale match c2 --json
 fast-forward -p song.ffp clip list --json
 fast-forward -p song.ffp scale report --json
+```
+
+## Worked example: tune a kick to the song root
+
+Use `kick.wav` in a fresh scratch folder. Pick a dry one-shot with a settled tail, not a noise hit. This example uses a 0.65-second mono WAV at 48 kHz: a 20 ms attack at 390 Hz followed by a decaying 55 Hz tone. Measure the source before importing it. The tail should read A1, near 55 Hz, even though the attack is higher. In the new song the import creates `t3` and `c1`.
+
+With D minor set, `root` chooses D2, the closest D to A1. Expect about +500 cents of clip shift. Measure the clip again: it should read D2 (about 73.4 Hz), within 5 cents. The original WAV stays unchanged.
+
+<!-- run: tune-kick -->
+```sh
+fast-forward audio fundamental kick.wav --json
+fast-forward project new kick.ffp
+fast-forward -p kick.ffp scale set D minor
+fast-forward -p kick.ffp audio import kick.wav
+fast-forward -p kick.ffp tune set c1 --to root --json
+fast-forward -p kick.ffp tune detect c1 --json
 ```

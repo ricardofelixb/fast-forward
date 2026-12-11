@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
   - id: 2
     description: "Run both marked recipes from the binary against deterministic WAVs and verify the loop, the intentionally retained note and the measured kick."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [examples]}
     verify: "cargo nextest run -p ff-cli --locked -E 'test(skill_scale_)'"
