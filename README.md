@@ -120,9 +120,11 @@ check the input peak, or see whether Hum to MIDI is listening. Expand **Details*
 device, sample rate, buffer size and callback errors. If output is silent, Settings shows why.
 Press Esc to close.
 
-Run `fast-forward launcher install` to add Fast Forward to your Omarchy app launcher. Press Super+Space,
-search for Fast Forward, and press Enter to open it. If you move the binary you installed from, run the
-install command again from its new location. Run `fast-forward launcher remove` to remove the entry and its icon.
+Run `fast-forward launcher install` to add Fast Forward to your Omarchy app launcher and open `.ffp`
+songs from the file manager. Press Super+Space, search for Fast Forward, and press Enter to open it.
+If you move the binary, run the install command again from its new location. Run
+`fast-forward launcher remove` to remove the entry, icon, and song file type. Both commands report
+if a desktop or MIME cache tool is missing.
 
 | Keys | Action |
 | --- | --- |
