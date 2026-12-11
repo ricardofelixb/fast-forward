@@ -1,0 +1,23 @@
+---
+source: crates/ff-cli/tests/automation_targets.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - automation
+    - list
+    - t1
+    - "--target"
+    - send.r1
+    - "--at"
+    - "4"
+---
+success: true
+exit_code: 0
+----- stdout -----
+t1  MIDI  send.r1 = -30.0 dB
+  0.000  -60.0 dB
+  8.000  0.0 dB
+
+----- stderr -----

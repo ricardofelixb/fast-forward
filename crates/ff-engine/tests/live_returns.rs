@@ -55,6 +55,29 @@ fn two_sends_to_one_delay_match_offline_after_live_lookahead() {
 }
 
 #[test]
+fn an_automated_send_matches_offline_and_follows_its_return_when_remapped() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
+    let dry = render(doc.project(), Some(0.0));
+    edit(&mut doc, "return add", &["unused"]);
+    edit(&mut doc, "return add", &["echo", "--effect", "delay"]);
+    edit(&mut doc, "automation set", &["t1", "send.r2", "0", "-60"]);
+    edit(&mut doc, "automation set", &["t1", "send.r2", "8", "0"]);
+    let wet = render(doc.project(), Some(0.0));
+    assert_ne!(wet, dry);
+    let (mut engine, mut input) = play(&doc);
+    let split = 24_000;
+    let latency = usize::from(LOOKAHEAD);
+    assert_eq!(
+        &run(&mut engine, split + latency)[latency * 2..],
+        &wet[..split * 2]
+    );
+    edit(&mut doc, "return remove", &["r1"]);
+    input.update(doc.project());
+    assert_eq!(run(&mut engine, wet.len() / 2 - split), wet[split * 2..]);
+}
+
+#[test]
 fn send_and_return_gain_edits_fade_over_ten_ms() {
     let mut doc = song();
     edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
@@ -67,6 +90,26 @@ fn send_and_return_gain_edits_fade_over_ten_ms() {
     let half = 0.501_187_2;
     let cases = [
         ("send set", &["t1", "r1", "0"][..], [0.0; 2], [1.0; 2]),
+        ("send set", &["t1", "r1", "-6"], [1.0; 2], [half; 2]),
+        (
+            "automation set",
+            &["t1", "send.r1", "0", "0"],
+            [half; 2],
+            [1.0; 2],
+        ),
+        (
+            "automation set",
+            &["t1", "send.r1", "0", "-6"],
+            [1.0; 2],
+            [half; 2],
+        ),
+        ("send set", &["t1", "r1", "0"], [half; 2], [half; 2]),
+        (
+            "automation enable",
+            &["t1", "send.r1", "off"],
+            [half; 2],
+            [1.0; 2],
+        ),
         ("send set", &["t1", "r1", "-6"], [1.0; 2], [half; 2]),
         ("return volume", &["r1", "-6"], [half; 2], [half * half; 2]),
         (

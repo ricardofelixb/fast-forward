@@ -155,6 +155,81 @@ fn discovery_follows_the_tracks_patch_and_block_order() {
 }
 
 #[test]
+fn send_targets_follow_returns_and_keep_lanes_after_removal() {
+    let mut doc = song("pad");
+    for line in [
+        "track add drums --audio",
+        "return add verb",
+        "return add echo",
+        "send set t2 r1 -12",
+    ] {
+        edit(&mut doc, line);
+    }
+    let project = doc.project();
+    let track = project.track("t2").unwrap();
+    let targets: Vec<_> = project.automation_targets(track).collect();
+    assert_eq!(
+        targets
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["volume", "send.r1", "send.r2"]
+    );
+    let volume = targets[0].1;
+    for ((_, control), base) in targets[1..].iter().zip([-12.0, -60.0]) {
+        assert_eq!(*control, ff_core::AutomationTarget { base, ..volume });
+    }
+    let notes = project.track("t1").unwrap();
+    assert!(project.automation_targets(notes).map(|(name, _)| name).eq([
+        "volume",
+        "filter1.cutoff",
+        "send.r1",
+        "send.r2",
+    ]));
+
+    edit(&mut doc, "automation set t2 send.r2 0 -60");
+    let lanes = doc.project().tracks()[1].automation().to_vec();
+    edit(&mut doc, "return remove r2");
+    let project = doc.project();
+    let track = project.track("t2").unwrap();
+    assert_eq!(track.automation(), lanes);
+    assert!(
+        project
+            .resolve_automation_target(track, "send.r2")
+            .is_none()
+    );
+    let error = doc
+        .execute(command("automation set t2 send.r3 0 0").unwrap())
+        .unwrap_err();
+    assert_eq!(error.code(), "unknown_target");
+    assert!(error.hint().contains("fast-forward automation targets t2"));
+}
+
+#[test]
+fn a_filter_named_send_keeps_its_cutoff_target() {
+    let mut doc = song("pad");
+    for line in [
+        "patch new custom --from pad",
+        "block add custom filter --id send",
+        "track patch t1 custom",
+        "return add echo",
+    ] {
+        edit(&mut doc, line);
+    }
+    let project = doc.project();
+    let track = project.track("t1").unwrap();
+    let targets: Vec<_> = project
+        .automation_targets(track)
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        targets,
+        ["volume", "filter1.cutoff", "send.cutoff", "send.r1"]
+    );
+    edit(&mut doc, "automation set t1 send.cutoff 0 200");
+}
+
+#[test]
 fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
     let mut doc = song("pad");
     let before = doc.project().clone();

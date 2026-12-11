@@ -1,0 +1,30 @@
+# Show the send lane and its dB readout at the playhead.
+ff track add Lead
+ff track add Bass
+ff clip add t1 0 8
+ff note add t1 C4 0 1
+ff note add t1 E4 2 1
+ff note add t1 G4 4 2
+ff note add t1 E4 6 1
+ff clip loop c1 4
+ff clip add t2 0 8
+ff note add t2 C2 0 3
+ff note add t2 G2 4 3
+ff clip loop c2 4
+ff track volume t2 -12
+ff return add Echo --effect delay
+ff automation set t1 send.r1 0 -60
+ff automation set t1 send.r1 12 -30
+ff automation set t1 send.r1 20 0
+ff automation set t1 send.r1 28 -30
+ff automation set t1 send.r1 32 -60
+ff track arm t1
+key Tab
+key ctrl+equal
+key Right
+key Right
+key e
+key v
+key v
+expect has red 60
+expect has muted 60

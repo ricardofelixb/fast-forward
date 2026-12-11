@@ -2,6 +2,7 @@
 
 use std::{path::Path, process::Command};
 
+use insta_cmd::assert_cmd_snapshot;
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -119,6 +120,68 @@ fn cutoff_list_reports_exponential_values_or_unresolved_status() {
     );
     run(dir, "track patch t1 pad");
     assert_eq!(list("automation list t1")["status"], "off");
+}
+
+#[test]
+fn send_discovery_and_list_follow_return_removal() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    run(dir, "return add verb");
+    assert_eq!(
+        query(dir, "automation targets t1")["targets"][2],
+        json!({"target": "send.r1", "unit": "dB", "min": -60.0, "max": 6.0,
+               "scale": "linear", "base": -60.0, "stepped": false, "automated": false})
+    );
+    run(dir, "automation set t1 send.r1 0 -60");
+    run(dir, "automation set t1 send.r1 8 0");
+    run(dir, "send set t1 r1 -12");
+    let lane = || {
+        query(dir, "automation list t1 --target send.r1 --at 4")["tracks"][0]["lanes"][0].clone()
+    };
+    let active = lane();
+    assert_eq!(active["value"], -30.0);
+    assert_eq!(active["base"], -12.0);
+    assert_cmd_snapshot!(
+        "send_list_at",
+        Command::new(env!("CARGO_BIN_EXE_ff"))
+            .current_dir(dir)
+            .args([
+                "-p",
+                "song.ffp",
+                "automation",
+                "list",
+                "t1",
+                "--target",
+                "send.r1",
+                "--at",
+                "4"
+            ])
+    );
+    run(dir, "return remove r1");
+    let missing = lane();
+    assert_eq!(missing["status"], "unresolved");
+    assert_eq!(missing["points"], active["points"]);
+}
+
+#[test]
+fn measure_return_hears_the_automated_send_rise() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    for args in [
+        "project new song.ffp",
+        "note add t1 C4 0 8",
+        "return add verb --effect drive",
+        "return effect set r1 drive1.amount 0",
+        "automation set t1 send.r1 0 -60",
+        "automation set t1 send.r1 8 0",
+    ] {
+        run(dir, args);
+    }
+    let early = query(dir, "measure --return r1 --from 0 --to 1");
+    let late = query(dir, "measure --return r1 --from 7 --to 8");
+    let rise = late["peak_dbfs"].as_f64().unwrap() - early["peak_dbfs"].as_f64().unwrap();
+    assert!(rise > 40.0, "return peak rose by only {rise} dB");
 }
 
 #[test]

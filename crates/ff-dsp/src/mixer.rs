@@ -23,7 +23,7 @@ use crate::{
     meter::Peak,
     ramp::Ramp,
     returns::{ReturnMixer, active_blocks, return_gains},
-    strip::{Sends, automated_gain, base_gain, pan_gains, send_gains, volume_lane},
+    strip::{Sends, automated_gain, base_gain, pan_gains, volume_lane},
     voice::{NoteOn, Origin, end_beat},
 };
 
@@ -292,7 +292,7 @@ enum Change {
     Inserts(usize, InsertEdit),
     Patch(usize, Instrument),
     Layout(Layout),
-    Sends(usize, Box<[f32]>),
+    Sends(usize, Sends),
     ReturnGain(usize, Stereo),
     ReturnBlock(usize, usize, [f64; 4]),
     Returns(ReturnLayout),
@@ -820,7 +820,9 @@ impl Mixer {
             return None;
         }
         let index = match change.0 {
-            Change::Returns(layout) => return Some(self.change_return_layout(layout)),
+            Change::Returns(layout) => {
+                return Some(self.change_return_layout(layout, project_frame));
+            }
             Change::ReturnGain(index, gain) => {
                 if let Some(ret) = self.returns.get_mut(index).and_then(Option::as_mut) {
                     ret.set_gain(gain, self.fade_frames);
@@ -848,7 +850,7 @@ impl Mixer {
         self.change_track(index, change.0, project_frame, frame_at)
     }
 
-    fn change_return_layout(&mut self, mut layout: ReturnLayout) -> Retired {
+    fn change_return_layout(&mut self, mut layout: ReturnLayout, project_frame: usize) -> Retired {
         for (slot, &previous) in layout.slots.iter_mut().zip(&layout.previous) {
             if let Some(previous) = previous {
                 let old = &mut self.returns[previous];
@@ -861,9 +863,18 @@ impl Mixer {
                 }
             }
         }
+        let time = AutomationFrame {
+            project_frame,
+            frames_per_beat: self.frames_per_beat,
+        };
         for (track, sends) in self.tracks.iter_mut().zip(&mut layout.sends) {
             if let Some(track) = track {
-                sends.remap(&track.sends, &layout.previous, self.fade_frames);
+                sends.remap(
+                    &track.sends,
+                    layout.previous.iter().copied(),
+                    time,
+                    self.fade_frames,
+                );
                 mem::swap(&mut track.sends, sends);
             }
         }
@@ -906,13 +917,16 @@ impl Mixer {
                     _data: Change::Params(index, insert, Some(lanes)),
                 });
             }
-            Change::Sends(_, target) => {
-                return track
-                    .sends
-                    .set(target, self.fade_frames)
-                    .map(|old| Retired {
-                        _data: Change::Sends(index, old),
-                    });
+            Change::Sends(_, mut sends) => {
+                let time = AutomationFrame {
+                    project_frame,
+                    frames_per_beat: self.frames_per_beat,
+                };
+                sends.remap(&track.sends, (0..).map(Some), time, self.fade_frames);
+                mem::swap(&mut track.sends, &mut sends);
+                return Some(Retired {
+                    _data: Change::Sends(index, sends),
+                });
             }
             Change::Block(_, block, values) => {
                 if let Instrument::Plain(graph) = &mut track.instrument {
@@ -976,18 +990,6 @@ impl Mixer {
             _ => unreachable!("only track edits reach this method"),
         }
         None
-    }
-
-    /// Takes one completed send fade's target for destruction on the session thread.
-    pub fn retired_return(&mut self) -> Option<Retired> {
-        self.tracks
-            .iter_mut()
-            .enumerate()
-            .find_map(|(index, track)| {
-                track.as_mut()?.sends.retired().map(|target| Retired {
-                    _data: Change::Sends(index, target),
-                })
-            })
     }
 
     /// Takes one faded instrument, if present, for destruction on the session thread.
@@ -1204,7 +1206,7 @@ pub fn live_changes(
                     TrackMixer::compile(after, track, rate, None, [0.0; 2], pool, Schedule::Live);
                 mixer.inserts = InsertChain::compile(after, track, rate);
                 // The return layout edit, if any, remaps from these slots.
-                mixer.sends = Sends::new(send_gains(track, before.returns()));
+                mixer.sends = Sends::new(track, before.returns(), track);
                 mixer.init_live(after, track);
                 Some(Box::new(mixer))
             })
@@ -1225,7 +1227,7 @@ pub fn live_changes(
                 .collect(),
         }));
     }
-    let returns_changed = return_changes(before, after, rate, &mut send);
+    let returns_changed = return_changes(before, after, &previous, rate, &mut send);
     let strip_changed = strips_changed(before, after, &previous);
     for (index, (track, old)) in after.tracks().iter().zip(previous).enumerate() {
         let Some(old) = old.map(|i| &before.tracks()[i]) else {
@@ -1239,8 +1241,15 @@ pub fn live_changes(
         if lane_changed(old, track) {
             send(Change::Lane(index, prepared_lane(track)));
         }
-        if !returns_changed && track.sends() != old.sends() {
-            send(Change::Sends(index, send_gains(track, after.returns())));
+        if !returns_changed
+            && !after.returns().is_empty()
+            && !Arc::ptr_eq(track, old)
+            && (track.sends() != old.sends() || track.automation() != old.automation())
+        {
+            let sends = Sends::new(track, after.returns(), old);
+            if sends.changed() {
+                send(Change::Sends(index, sends));
+            }
         }
         if !tracks_changed && inserts_changed(track, old) {
             send(Change::Inserts(
@@ -1469,6 +1478,7 @@ fn same_return_effects(before: &[ReturnEffect], after: &[ReturnEffect]) -> bool 
 fn return_changes(
     before: &Project,
     after: &Project,
+    previous_tracks: &[Option<usize>],
     rate: u32,
     mut send: impl FnMut(Change),
 ) -> bool {
@@ -1507,7 +1517,11 @@ fn return_changes(
             sends: after
                 .tracks()
                 .iter()
-                .map(|track| Sends::for_layout(send_gains(track, after.returns())))
+                .zip(previous_tracks)
+                .map(|(track, previous)| {
+                    let old = previous.map_or(track, |i| &before.tracks()[i]);
+                    Sends::new(track, after.returns(), old)
+                })
                 .collect(),
         }));
     }
