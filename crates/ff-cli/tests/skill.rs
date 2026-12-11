@@ -21,6 +21,8 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 use tempfile::tempdir;
 
+#[path = "support/kick.rs"]
+mod kick;
 #[path = "support/live/server.rs"]
 mod server;
 #[path = "support/tones.rs"]
@@ -980,6 +982,32 @@ fn skill_scale_fixes_one_bass_note_and_matches_the_loop() {
             after["tuning_cents"].as_i64().unwrap().abs() <= 5,
             "{after}"
         );
+    })
+    .unwrap();
+}
+
+#[test]
+fn skill_scale_tunes_the_kick_to_the_nearest_root() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "scale"]);
+    kick::write_kick_wav(&root.join("kick.wav"));
+
+    run_example_checked(root, &text, "tune-kick", |replies| {
+        let reply = |line: &str| -> Value { serde_json::from_str(&replies[line]).unwrap() };
+        let before = reply("fast-forward audio fundamental kick.wav --json");
+        assert_eq!(before["note"], "A1");
+        assert!(before["cents"].as_f64().unwrap().abs() <= 10.0, "{before}");
+        let tuned = reply("fast-forward -p kick.ffp tune set c1 --to root --json");
+        assert_eq!(tuned["target"], "c1");
+        assert_eq!(tuned["to_note"], "D2");
+        assert!(
+            (tuned["pitch_cents"].as_i64().unwrap() - 500).abs() <= 5,
+            "{tuned}"
+        );
+        let after = reply("fast-forward -p kick.ffp tune detect c1 --json");
+        assert_eq!(after["note"], "D2");
+        assert!(after["cents"].as_f64().unwrap().abs() <= 5.0, "{after}");
     })
     .unwrap();
 }
