@@ -69,15 +69,12 @@ impl<'a> ClipPainter<'a> {
     pub(super) fn draw(&self, track: &Track, index: usize, clip: &Clip, preview: Option<FadeEdit>) {
         let audio = clip.audio();
         let sound = audio.map(|audio| Waveform::load(audio, self.state.status, self.state.handle));
-        if matches!(sound, Some(Waveform::Missing)) {
-            self.draw_missing(clip);
-            return;
-        }
+        let missing = matches!(sound, Some(Waveform::Missing));
         let seconds_per_beat = 60.0 / self.state.project.tempo();
         let notes = clip.notes();
         let mut note_preview = None;
-        let [fade_in, fade_out] = Fade::for_clip(track, index, clip, preview);
-        for (rect, start, pass) in self.view.clip_passes(clip, self.block) {
+        let ([fade_in, fade_out], overridden) = Fade::for_clip(track, index, clip, preview);
+        for (visible, (rect, start, pass)) in self.view.clip_passes(clip, self.block).enumerate() {
             let (strip, body) = rect.split_top_bottom_at_y(self.strip_bottom.min(rect.bottom()));
             let first = pass == 0;
             let last = pass + 1 == clip.loops();
@@ -87,9 +84,15 @@ impl<'a> ClipPainter<'a> {
             } else {
                 self.strips[pass]
             };
-            self.painter.rect_filled(strip, 0, self.strips[pass]);
+            if missing {
+                self.draw_missing(rect, visible == 0);
+            } else {
+                self.painter.rect_filled(strip, 0, self.strips[pass]);
+            }
             if body.is_positive() {
-                self.painter.rect_filled(body, 0, self.bodies[pass]);
+                if !missing {
+                    self.painter.rect_filled(body, 0, self.bodies[pass]);
+                }
                 if let Some((audio, sound)) = audio.zip(sound.as_ref()) {
                     let painter = self.painter.with_clip_rect(body);
                     let beat_at = |x| self.view.beat_at(x - self.block.left());
@@ -111,6 +114,11 @@ impl<'a> ClipPainter<'a> {
                     for fade in pass_fades.into_iter().flatten() {
                         self.draw_fade(&painter, body, fade);
                     }
+                    if let Some(fade) =
+                        overridden.filter(|fade| if fade.rising { first } else { last })
+                    {
+                        self.draw_fade(&painter, body, fade);
+                    }
                 } else if body.width() >= 8.0 && !notes.is_empty() {
                     note_preview
                         .get_or_insert_with(|| NotePreview::new(notes))
@@ -123,6 +131,9 @@ impl<'a> ClipPainter<'a> {
                             ink,
                         );
                 }
+            }
+            if missing {
+                continue;
             }
             // Check for a full strip, not a galley height rounded on a different grid.
             if first && self.strip_bottom <= rect.bottom() && strip.width() > 8.0 {
@@ -213,26 +224,24 @@ impl<'a> ClipPainter<'a> {
         }
     }
 
-    fn draw_missing(&self, clip: &Clip) {
+    fn draw_missing(&self, rect: Rect, first_visible: bool) {
         let ink = if self.dimmed {
             self.state.palette.muted
         } else {
             self.state.palette.red
         };
-        for (index, (rect, _, pass)) in self.view.clip_passes(clip, self.block).enumerate() {
-            let painter = self.painter.with_clip_rect(rect);
-            hatch(&painter, rect, ink);
-            if index == 0 {
-                painter.text(
-                    rect.left_center(),
-                    Align2::LEFT_CENTER,
-                    "missing",
-                    self.font.clone(),
-                    ink,
-                );
-            } else if pass > 0 {
-                self.divider(&painter, rect);
-            }
+        let painter = self.painter.with_clip_rect(rect);
+        hatch(&painter, rect, ink);
+        if first_visible {
+            painter.text(
+                rect.left_center(),
+                Align2::LEFT_CENTER,
+                "missing",
+                self.font.clone(),
+                ink,
+            );
+        } else {
+            self.divider(&painter, rect);
         }
     }
 }
@@ -252,9 +261,9 @@ impl Fade {
         index: usize,
         clip: &Clip,
         preview: Option<FadeEdit>,
-    ) -> [Option<Self>; 2] {
+    ) -> ([Option<Self>; 2], Option<Self>) {
         let Some(audio) = clip.audio() else {
-            return [None; 2];
+            return ([None; 2], None);
         };
         let [fade_in, fade_out] = preview.map_or_else(
             || [audio.fade_in(), audio.fade_out()],
@@ -263,25 +272,34 @@ impl Fade {
         let start = clip.start().beats();
         let end = clip.end().beats();
         let length = clip.length().beats();
-        let incoming = Self::joint(track, index, true).or_else(|| {
+        let [authored_in, authored_out] = [
             (fade_in > 0.0).then(|| Self {
                 start,
                 end: start + fade_in.min(length),
                 curve: audio.curve(),
                 rising: true,
                 joint: false,
-            })
-        });
-        let outgoing = Self::joint(track, index + 1, false).or_else(|| {
+            }),
             (fade_out > 0.0).then(|| Self {
                 start: end - fade_out.min(length),
                 end,
                 curve: audio.curve(),
                 rising: false,
                 joint: false,
-            })
+            }),
+        ];
+        let incoming = Self::joint(track, index, true);
+        let outgoing = Self::joint(track, index + 1, false);
+        // Let the handle show the stored fade without replacing the audible joint.
+        let overridden = preview.and_then(|edit| match edit.side {
+            FadeSide::In if incoming.is_some() => authored_in,
+            FadeSide::Out if outgoing.is_some() => authored_out,
+            _ => None,
         });
-        [incoming, outgoing]
+        (
+            [incoming.or(authored_in), outgoing.or(authored_out)],
+            overridden,
+        )
     }
 
     fn joint(track: &Track, index: usize, rising: bool) -> Option<Self> {

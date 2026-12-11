@@ -106,10 +106,10 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 generation,
             );
             for (label, value) in [
-                ("Fade in", format!("{} beats", audio.fade_in())),
-                ("Fade out", format!("{} beats", audio.fade_out())),
+                ("Fade in", beat_length(audio.fade_in())),
+                ("Fade out", beat_length(audio.fade_out())),
                 ("Curve", curve_name(audio.curve()).to_owned()),
-                ("Crossfade", format!("{} beats", audio.crossfade())),
+                ("Crossfade", beat_length(audio.crossfade())),
             ] {
                 ui.label(label);
                 ui.allocate_space(egui::Vec2::ZERO);
@@ -119,6 +119,15 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
             gain.or(offset)
         })
         .inner
+}
+
+fn beat_length(beats: f64) -> String {
+    let unit = if (beats - 1.0).abs() < f64::EPSILON {
+        "beat"
+    } else {
+        "beats"
+    };
+    format!("{beats} {unit}")
 }
 
 fn control(

@@ -57,14 +57,18 @@ impl FadeSide {
         let (current, other) = self.lengths(clip.audio()?);
         let limit = clip.length().beats() - if clip.loops() == 1 { other } else { 0.0 };
         let delta = if self == Self::In { delta } else { -delta };
-        let beats = (((current + delta) / step).round() * step).clamp(0.0, limit.max(0.0));
+        let beats = if delta.abs() < f64::EPSILON {
+            current
+        } else {
+            (((current + delta) / step).round() * step).clamp(0.0, limit.max(0.0))
+        };
         Some(FadeEdit { side: self, beats })
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FadeEdit {
-    side: FadeSide,
+    pub(super) side: FadeSide,
     beats: f64,
 }
 
