@@ -1,0 +1,23 @@
+---
+source: crates/ff-cli/tests/automation_eq.rs
+info:
+  program: ff
+  args:
+    - "-p"
+    - song.ffp
+    - automation
+    - list
+    - t1
+    - "--target"
+    - i1.band1.frequency
+    - "--at"
+    - "16"
+---
+success: true
+exit_code: 0
+----- stdout -----
+t1  full  i1.band1.frequency = 2000.0 Hz
+  0.000  40.0 Hz
+  16.000  2000.0 Hz
+
+----- stderr -----

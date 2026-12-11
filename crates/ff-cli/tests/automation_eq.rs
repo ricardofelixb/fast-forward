@@ -1,4 +1,5 @@
 //! Sweep a built-in EQ on a saved audio track.
+#![forbid(unsafe_code)]
 
 use std::{f64::consts::TAU, path::Path, process::Command};
 

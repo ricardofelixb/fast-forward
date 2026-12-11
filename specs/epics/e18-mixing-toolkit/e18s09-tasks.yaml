@@ -1,7 +1,7 @@
 story_id: e18s09
 title: "Automate EQ band frequency and gain"
 spec: e18s09-eq-automation.md
-status: failing
+status: passing
 bcps: 7
 verify: "cargo nextest run --locked -p ff-core --test automation_targets && cargo nextest run --locked -p ff-dsp --test automation_eq --test eq --test track_inserts && cargo nextest run --locked -p ff-engine --test live_automation --test live_effects --test realtime && cargo nextest run --locked -p ff-cli --test automation_eq --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run --locked -p ff-dsp --test automation_eq --test eq --test track_inserts && cargo nextest run --locked -p ff-engine --test live_automation --test live_effects --test realtime"
   - id: 3
     description: CLI sweep test on an audio track and the commands.md Automation clause.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, skill]}
     verify: "cargo nextest run --locked -p ff-cli --test automation_eq --test automation_targets && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
