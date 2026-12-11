@@ -1246,7 +1246,7 @@ pub fn live_changes(
     pools: (&AudioPool, &AudioPool),
 ) -> Vec<LiveChange> {
     let (old_pool, pool) = pools;
-    let seconds_per_beat = 60.0 / after.tempo();
+    let tempo = after.tempo();
     let retimed = before.tempo().to_bits() != after.tempo().to_bits();
     let mut changes = Vec::new();
     let mut send = |message| changes.push(LiveChange(message));
@@ -1316,10 +1316,10 @@ pub fn live_changes(
         }
         param_changes((before, old), (after, track), index, &mut send);
         if track.kind() == TrackKind::Audio {
-            if retimed || track.clips() != old.clips() || pool.changed(old_pool, track) {
+            if retimed || track.clips() != old.clips() || pool.changed(old_pool, track, tempo) {
                 send(Change::Audio(
                     index,
-                    Box::new(AudioLane::new(track, seconds_per_beat, rate, None, pool)),
+                    Box::new(AudioLane::new(track, tempo, rate, None, pool)),
                 ));
             }
             continue;

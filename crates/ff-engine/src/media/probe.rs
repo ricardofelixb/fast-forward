@@ -1,13 +1,11 @@
 //! Resolve and measure the dry sound a tuning target actually plays.
 
-use std::{path::Path, sync::Arc};
+use std::path::Path;
 
 use ff_core::{AudioClip, Clip, CommandError, Pad, Patch, Pitch, Project, TrackKind};
-use ff_dsp::{
-    AudioPool, Audition, Fundamental, SAMPLE_RATE, estimate_fundamental, frames, shift_pitch,
-};
+use ff_dsp::{Audition, ClipTransform, Fundamental, SAMPLE_RATE, estimate_fundamental, frames};
 
-use super::{AudioCache, analysis::audio_frames};
+use super::{AudioCache, analysis::clip_frames};
 
 pub(crate) enum Target<'a> {
     Clip(&'a Clip, &'a AudioClip),
@@ -104,16 +102,10 @@ impl<'a> Target<'a> {
                         "Restore the file in the project folder or import it again.",
                     )
                 })?;
-                let mut pool = AudioPool::default();
-                let cents = audio.pitch_cents();
-                if cents != 0 {
-                    pool.insert_shifted(file.to_owned(), cents, Arc::new(shift_pitch(&pcm, cents)));
-                }
-                pool.insert(file.to_owned(), pcm);
-                Ok(estimate_fundamental(
-                    audio_frames(&pool, project, clip),
-                    rate,
-                ))
+                let tempo = project.tempo();
+                let prepared = ClipTransform::for_clip(audio, tempo).map(|key| key.prepare(&pcm));
+                let samples = clip_frames(prepared.as_ref().unwrap_or(&pcm), clip, tempo);
+                Ok(estimate_fundamental(samples, rate))
             }
             Self::Instrument { patch, pitch, .. } => {
                 let pool = cache.preview(std::iter::once(*patch), rate)?;

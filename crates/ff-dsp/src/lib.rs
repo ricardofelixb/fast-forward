@@ -31,7 +31,7 @@ mod tempo;
 mod voice;
 
 use audio::AudioLane;
-pub use audio::{AudioPool, Pcm, fade_gain};
+pub use audio::{AudioPool, ClipTransform, Pcm, fade_gain};
 use automation::AutomationFrame;
 pub use clap_effect::PrepareEffect;
 pub use clash::{BandClash, ClashRange, ClashReading, Louder};
@@ -380,7 +380,7 @@ impl TrackMixer {
     ) -> Self {
         let seconds_per_beat = 60.0 / project.tempo();
         if track.kind() == TrackKind::Audio {
-            Self::audio(track, seconds_per_beat, rate, end, gain, pool)
+            Self::audio(track, project.tempo(), rate, end, gain, pool)
         } else {
             let instrument = Instrument::compile(project, track, rate, pool);
             Self::notes(
@@ -480,14 +480,14 @@ impl TrackMixer {
 
     fn audio(
         track: &Track,
-        seconds_per_beat: f64,
+        tempo: f64,
         rate: u32,
         cutoff: Option<f64>,
         gain: Stereo,
         pool: &AudioPool,
     ) -> Self {
         let last_end = track.clips().last().map(|clip| {
-            let end = clip.end().beats() * seconds_per_beat;
+            let end = clip.end().beats() * (60.0 / tempo);
             cutoff.map_or(end, |cutoff| end.min(cutoff))
         });
         Self {
@@ -502,13 +502,7 @@ impl TrackMixer {
             last_end,
             auto_end: last_end.map_or(0, |end| frames(end, rate)),
             live: None,
-            audio: Some(Box::new(AudioLane::new(
-                track,
-                seconds_per_beat,
-                rate,
-                cutoff,
-                pool,
-            ))),
+            audio: Some(Box::new(AudioLane::new(track, tempo, rate, cutoff, pool))),
             inserts: InsertChain::default(),
             routed: true,
         }

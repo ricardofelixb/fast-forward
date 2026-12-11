@@ -75,6 +75,8 @@ pub struct AudioClip {
     seconds: f64,
     offset: f64,
     gain_db: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_tempo: Option<f64>,
     #[serde(default, skip_serializing_if = "is_zero_cents")]
     pitch_cents: i32,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -88,7 +90,7 @@ pub struct AudioClip {
 }
 
 impl AudioClip {
-    pub(super) fn imported(file: String, seconds: f64) -> Result<Self, CommandError> {
+    pub(super) fn imported(file: String, seconds: f64, tempo: f64) -> Result<Self, CommandError> {
         if !valid_audio_path(&file) || file.contains('\\') || !seconds.is_finite() || seconds <= 0.0
         {
             return Err(CommandError::new(
@@ -102,6 +104,7 @@ impl AudioClip {
             seconds,
             offset: 0.0,
             gain_db: 0.0,
+            source_tempo: Some(tempo),
             pitch_cents: 0,
             fade_in: 0.0,
             fade_out: 0.0,
@@ -123,6 +126,10 @@ impl AudioClip {
         }
         self.offset = seconds;
         Ok(())
+    }
+
+    pub(super) fn set_source_tempo(&mut self, tempo: Option<f64>) {
+        self.source_tempo = tempo;
     }
 
     pub(super) fn set_gain(&mut self, db: f64) {
@@ -159,6 +166,17 @@ impl AudioClip {
     /// Returns the clip gain in decibels.
     pub fn gain_db(&self) -> f64 {
         self.gain_db
+    }
+
+    /// Returns the source BPM, or `None` for playback at native speed.
+    pub fn source_tempo(&self) -> Option<f64> {
+        self.source_tempo
+    }
+
+    /// Returns the ratio of playback duration to source duration.
+    pub fn duration_scale(&self, project_tempo: f64) -> f64 {
+        self.source_tempo
+            .map_or(1.0, |source| source / project_tempo)
     }
 
     /// Returns the pitch shift in cents.
