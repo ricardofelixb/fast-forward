@@ -169,6 +169,73 @@ fn search_edit_and_cycle_plugin_parameter_lanes() {
 }
 
 #[test]
+fn search_includes_insert_parameters_after_the_instrument_and_edits_the_insert() {
+    if !plugin::in_fixture(
+        "search_includes_insert_parameters_after_the_instrument_and_edits_the_insert",
+    ) {
+        return;
+    }
+    let handle = session();
+    execute(&handle, "track plugin", &["t1", "ff.fixture"]);
+    execute(
+        &handle,
+        "track insert add",
+        &["t1", "clap", "--plugin", "ff.effect"],
+    );
+    let mut ui = frame(&handle);
+    key(&mut ui, Key::Tab);
+    key(&mut ui, Key::E);
+    press(&mut ui, Key::V, Modifiers::SHIFT);
+    ui.run();
+    let level = ui.get_by_label("Amp/Level").rect();
+    let feedback = ui.get_by_label("Fixture Effect · Feedback").rect();
+    let mix = ui.get_by_label("Fixture Effect · Mix").rect();
+    assert!(level.top() < feedback.top() && feedback.top() < mix.top());
+    ui.event(Event::Text("feed".into()));
+    ui.step();
+    ui.get_by_label("Fixture Effect · Feedback");
+    assert!(ui.query_by_label("Fixture Effect · Mix").is_none());
+    key(&mut ui, Key::Enter);
+    ui.run();
+    assert!(readout(&ui, "Fixture Effect · Feedback "));
+    assert!(
+        handle
+            .snapshot()
+            .track("t1")
+            .unwrap()
+            .automation()
+            .is_empty()
+    );
+
+    let row = ui.get_by_label_contains("t1 ").rect();
+    let click = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Path(path)
+                if path.points.len() == 2
+                    && clipped.clip_rect.y_range() == row.y_range()
+                    && (path.points[0].y - path.points[1].y).abs() < 0.1 =>
+            {
+                Some(path.points[0].lerp(path.points[1], 0.5))
+            }
+            _ => None,
+        })
+        .expect("default Feedback envelope");
+    let depth = handle.status().undo_depth;
+    ui.event(Event::PointerMoved(click));
+    button(&mut ui, click, true, Modifiers::NONE);
+    button(&mut ui, click, false, Modifiers::NONE);
+    let project = handle.snapshot();
+    let lanes = project.track("t1").unwrap().automation();
+    assert_eq!(lanes.len(), 1);
+    assert_eq!(lanes[0].target(), "i1.param:1");
+    assert_eq!(lanes[0].points().len(), 1);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+}
+
+#[test]
 fn insert_parameter_readout_keeps_precision_and_falls_back_after_clear() {
     if !plugin::in_fixture("insert_parameter_readout_keeps_precision_and_falls_back_after_clear") {
         return;
