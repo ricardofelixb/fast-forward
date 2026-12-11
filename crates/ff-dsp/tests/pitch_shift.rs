@@ -30,6 +30,38 @@ fn rms(frames: &[[f32; 2]]) -> f64 {
         .sqrt()
 }
 
+// The peak marks the arrival of an impulse even when it has sinc side lobes.
+fn pulse_peak(frames: &[[f32; 2]], region: std::ops::Range<usize>) -> usize {
+    region.start
+        + frames[region]
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a[0].abs().total_cmp(&b[0].abs()))
+            .expect("the pulse search region is nonempty")
+            .0
+}
+
+#[test]
+fn keeps_click_onsets_on_the_input_grid() {
+    let period = RATE as usize / 2;
+    let mut input = Pcm {
+        rate: RATE,
+        frames: vec![[0.0; 2]; 8 * period].into_boxed_slice(),
+    };
+    for start in (0..input.frames.len()).step_by(period) {
+        input.frames[start + period / 2] = [0.9; 2];
+    }
+    let shifted = shift_pitch(&input, 500);
+    for start in (0..input.frames.len()).step_by(period) {
+        let peak = pulse_peak(&shifted.frames, start..start + period);
+        let expected = start + period / 2;
+        assert!(
+            peak.abs_diff(expected) <= RATE as usize / 200,
+            "click at {expected}: output peak at {peak}"
+        );
+    }
+}
+
 fn assert_pitch(pcm: &Pcm, start: usize, expected: f64) {
     let detector = PitchDetector::new(pcm.rate).expect("test rate is supported");
     let mono: Vec<_> = pcm.frames[start..start + detector.window_frames()]
