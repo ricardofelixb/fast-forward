@@ -42,3 +42,37 @@ fast-forward -p song.ffp measure --track t1 --from 0 --to 4 --tail 0 --json
 fast-forward -p song.ffp measure --track t1 --from 28 --to 32 --tail 0 --json
 fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json
 ```
+
+## Volume rides by section density
+
+Where `overview` shows more tracks entering, ride sustained parts like pads or chords down 1 to 3 dB at the section boundary. Bring them back up when the section thins. In sparse sections, try riding the lead or full mix up 1 dB instead of turning others down. Set a point just before each boundary so the lane doesn't drift across the whole previous section.
+
+Here the pad and lead play for all 12 bars. A counter-melody enters on beat 16 and leaves on beat 32. Give it room by pulling the pad down 3 dB in the middle, and lift the lead 1 dB in the outer sections. Compare each section's `mix.rms_dbfs` in the two overview replies. The difference between the loudest and quietest sections should shrink without making their contrast disappear.
+
+<!-- file: ride-notes.jsonl -->
+```jsonl
+{"cmd":"note add","args":{"track":"t1","pitch":"C2","start":0,"length":48}}
+{"cmd":"note add","args":{"track":"t1","pitch":"G3","start":0,"length":48}}
+{"cmd":"note add","args":{"track":"t3","pitch":"E4","start":0,"length":48}}
+{"cmd":"note add","args":{"track":"t4","pitch":"G4","start":16,"length":15.5}}
+```
+
+<!-- run: ride-by-density -->
+```sh
+fast-forward project new song.ffp
+fast-forward -p song.ffp track patch t1 factory:pad
+fast-forward -p song.ffp track add Lead --patch factory:lead
+fast-forward -p song.ffp track add Counter --patch factory:lead
+fast-forward -p song.ffp track volume t3 -3
+fast-forward -p song.ffp batch < ride-notes.jsonl
+fast-forward -p song.ffp overview --to 48 --json
+fast-forward -p song.ffp automation set t1 volume 15.5 0
+fast-forward -p song.ffp automation set t1 volume 16 -3
+fast-forward -p song.ffp automation set t1 volume 31.5 -3
+fast-forward -p song.ffp automation set t1 volume 32 0
+fast-forward -p song.ffp automation set t3 volume 15.5 -2
+fast-forward -p song.ffp automation set t3 volume 16 -3
+fast-forward -p song.ffp automation set t3 volume 31.5 -3
+fast-forward -p song.ffp automation set t3 volume 32 -2
+fast-forward -p song.ffp overview --from 0 --to 48 --json
+```
