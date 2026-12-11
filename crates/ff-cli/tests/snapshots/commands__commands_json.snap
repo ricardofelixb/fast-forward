@@ -557,6 +557,83 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward spectrum --track t1 --from 0 --to 16 --json",
+      "group": "",
+      "kind": "query",
+      "name": "spectrum",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Measure one track even if muted; defaults to the mix",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Measure one kit pad by MIDI number, note name or label; requires --track",
+          "max": null,
+          "min": null,
+          "name": "pad",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Measure one return fed by audible tracks, without the master",
+          "max": null,
+          "min": null,
+          "name": "return",
+          "required": false,
+          "type": "return_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "First beat to keep; defaults to zero",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "End beat before the tail; defaults to the last note end",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Override the automatic release tail",
+          "max": null,
+          "min": 0.0,
+          "name": "tail",
+          "required": false,
+          "type": "float",
+          "unit": "seconds",
+          "values": null
+        }
+      ],
+      "summary": "Read 1/3-octave band levels",
+      "undoable": false
+    },
+    {
       "example": "fast-forward render out.wav",
       "group": "",
       "kind": "session",

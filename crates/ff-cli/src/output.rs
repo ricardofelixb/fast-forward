@@ -14,8 +14,8 @@ use ff_engine::{
     media::AudioInfo,
     midi::MidiPortStatus,
     query::{
-        AudioMeasureReport, Comparison, MeasureReport, Measurement, TempoReport, WavReport,
-        command_catalog,
+        AudioMeasureReport, Comparison, MeasureReport, Measurement, SpectrumReport, TempoReport,
+        WavReport, command_catalog,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -172,6 +172,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         }
         "patch show" => patches::show(data, json),
         "measure" => measured(&serde_json::from_value(data)?, json),
+        "spectrum" => spectrum(&serde_json::from_value(data)?, json),
         "render" => rendered(&serde_json::from_value(data)?, json),
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
@@ -1344,6 +1345,24 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     let scope = (report.scope.starts_with('r') || report.scope.contains(" pad "))
         .then(|| ["scope".into(), report.scope.escape_debug().to_string()]);
     measurement_rows(out, scope, &report.measurement)
+}
+
+fn spectrum(report: &SpectrumReport, json: bool) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        return write_json(out, report);
+    }
+    let level = |db: Option<f64>, unit| db.map_or_else(|| "-".into(), |v| format!("{v:.1} {unit}"));
+    for band in &report.reading.bands {
+        writeln!(
+            out,
+            "{:>5} Hz  {}  {}",
+            band.hz,
+            level(band.level_db, "dBFS"),
+            level(band.relative_db, "dB"),
+        )?;
+    }
+    Ok(())
 }
 
 fn audio_measured(report: &AudioMeasureReport) -> Result<()> {

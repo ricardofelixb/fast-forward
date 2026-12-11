@@ -14,8 +14,8 @@ use ff_core::{
     Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
-    AudioPool, MeterReading, Render, SAMPLE_RATE, StripLevel, TempoEstimate, compare_windows,
-    estimate_tempo,
+    AudioPool, MeterReading, Render, SAMPLE_RATE, SpectrumReading, StripLevel, TempoEstimate,
+    compare_windows, estimate_tempo,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -43,6 +43,20 @@ pub struct MeasureReport {
     /// Measured levels and brightness.
     #[serde(flatten)]
     pub measurement: Measurement,
+}
+
+/// Third-octave levels for the requested range and mix, track, kit pad or return.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct SpectrumReport {
+    /// Track ID, return ID, `mix`, or track ID with the kit pad's note and label.
+    pub scope: String,
+    /// Start in beats.
+    pub from: f64,
+    /// End in beats.
+    pub to: f64,
+    /// Band levels and the full-band reference.
+    #[serde(flatten)]
+    pub reading: SpectrumReading,
 }
 
 /// Audio measurement at a file's native sample rate.
@@ -234,6 +248,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::KitExport { .. }
             | Command::PatchExport { .. }
             | Command::Measure { .. }
+            | Command::Spectrum { .. }
             | Command::Render { .. }
     )
 }
@@ -316,7 +331,21 @@ pub fn execute(
         )?,
         Command::KitList => kit_list(project)?,
         Command::KitShow { kit } => kit_show(project, kit)?,
+        other => return render_query(project, path, other),
+    })
+}
+
+fn render_query(project: &Project, path: Option<&Path>, command: &Command) -> Result<Value> {
+    Ok(match command {
         Command::Measure {
+            track,
+            pad,
+            ret,
+            from,
+            to,
+            tail,
+        }
+        | Command::Spectrum {
             track,
             pad,
             ret,
@@ -325,14 +354,30 @@ pub fn execute(
             tail,
         } => {
             command.validate()?;
-            json!(measure(
+            let (render, scope) = scoped_render(
                 project,
                 path,
                 (track.as_deref(), pad.as_deref(), ret.as_deref()),
                 from.unwrap_or(Ticks::ZERO),
                 *to,
-                *tail
-            )?)
+                *tail,
+            )?;
+            let (from, to) = render.beat_range();
+            if matches!(command, Command::Spectrum { .. }) {
+                json!(SpectrumReport {
+                    scope,
+                    from,
+                    to,
+                    reading: render.try_spectrum()?,
+                })
+            } else {
+                json!(MeasureReport {
+                    scope,
+                    from,
+                    to,
+                    measurement: render.try_measure()?,
+                })
+            }
         }
         Command::Render {
             file,
@@ -533,14 +578,14 @@ fn audio_compare(a: &Path, b: &Path, tempo: f64, window: f64, from: f64) -> Resu
     }))
 }
 
-fn measure(
+fn scoped_render(
     project: &Project,
     path: Option<&Path>,
     (track, pad, ret): (Option<&str>, Option<&str>, Option<&str>),
     from: Ticks,
     to: Option<Ticks>,
     tail: Option<f64>,
-) -> Result<MeasureReport> {
+) -> Result<(Render, String)> {
     let pool = render_pool(project, path, SAMPLE_RATE)?;
     let (render, scope) = match (track, pad, ret) {
         (Some(id), Some(selector), None) => {
@@ -569,13 +614,7 @@ fn measure(
             track.unwrap_or("mix").into(),
         ),
     };
-    let (from, to) = render.beat_range();
-    Ok(MeasureReport {
-        scope,
-        from,
-        to,
-        measurement: render.prepare_plugins()?.try_measure()?,
-    })
+    Ok((render.prepare_plugins()?, scope))
 }
 
 fn render_wav(

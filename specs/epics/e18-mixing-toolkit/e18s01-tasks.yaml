@@ -19,13 +19,13 @@ tasks:
     verify: "cargo nextest run --locked -p ff-dsp --test spectrum"
   - id: 3
     description: Register the `spectrum` query with measure's scope parameters, share scope selection with `fn measure` in crates/ff-engine/src/query.rs, route it through `sound_query`, and print text and JSON.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, measurement]}
     verify: "cargo nextest run --locked -p ff-cli --test spectrum --test commands"
   - id: 4
     description: Add `@ spectrum` and its usage clause to commands.md's Listening section within the 200-line budget.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [skill]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

@@ -151,8 +151,7 @@ Use automation when a mix or sound setting should change over the course of the 
 @ generate models
 
 ## Listening, measuring and export
-
-Play a passage, compare the sound before and after edits, or write a mix to audio. `measure --json` and `audio measure --json` report stereo width as `side_to_mid_db` beside the band levels; see [Sound and mix](sound-and-mix.md) for how to read it.
+Play a passage, compare the sound before and after edits, or write a mix to audio. Use `spectrum` instead of `measure` to pinpoint frequencies in 1/3-octave bands. `measure --json` and `audio measure --json` report stereo width as `side_to_mid_db` beside the band levels; see [Sound and mix](sound-and-mix.md) for how to read it.
 
 @ play
 @ seek
@@ -162,6 +161,7 @@ Play a passage, compare the sound before and after edits, or write a mix to audi
 @ stop
 @ meters
 @ measure
+@ spectrum
 @ audio measure
 @ audio compare
 @ render

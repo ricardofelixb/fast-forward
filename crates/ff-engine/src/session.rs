@@ -1445,7 +1445,10 @@ impl SessionHandle {
                     result: Ok(query::meters(&self.meters())),
                 };
             }
-            if matches!(command, Command::Render { .. } | Command::Measure { .. }) {
+            if matches!(
+                command,
+                Command::Render { .. } | Command::Measure { .. } | Command::Spectrum { .. }
+            ) {
                 return self.sound_query(command, generation);
             }
             if query::handles(command) {

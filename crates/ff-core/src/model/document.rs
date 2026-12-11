@@ -1029,6 +1029,7 @@ impl Project {
             | Command::ProjectNew { .. }
             | Command::Render { .. }
             | Command::Measure { .. }
+            | Command::Spectrum { .. }
             | Command::Undo
             | Command::Redo
             | Command::Save { .. }

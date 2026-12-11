@@ -405,6 +405,30 @@ const CLIP_LOOPS_TYPE: ParamType = Integer {
     max: *CLIP_LOOPS.end() as i64,
 };
 
+const MEASURE_TRACK: ParamSpec = param(
+    "track",
+    TrackId,
+    false,
+    None,
+    Flag("T"),
+    "Measure one track even if muted; defaults to the mix",
+);
+const MEASURE_PAD: ParamSpec = param(
+    "pad",
+    Text,
+    false,
+    None,
+    Flag("PAD"),
+    "Measure one kit pad by MIDI number, note name or label; requires --track",
+);
+const MEASURE_RETURN: ParamSpec = param(
+    "return",
+    ParamType::ReturnId,
+    false,
+    None,
+    Flag("R"),
+    "Measure one return fed by audible tracks, without the master",
+);
 const AUDIO_FROM: ParamSpec = param(
     "from",
     Beats,
@@ -936,14 +960,23 @@ commands! {
     ProjectNew { file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the new project") }
         => "project new", Session, "Create a project", "fast-forward project new fresh.ffp";
     Measure {
-        track: Option<String> => param("track", TrackId, false, None, Flag("T"), "Measure one track even if muted; defaults to the mix"),
-        pad: Option<String> => param("pad", Text, false, None, Flag("PAD"), "Measure one kit pad by MIDI number, note name or label; requires --track"),
+        track: Option<String> => MEASURE_TRACK,
+        pad: Option<String> => MEASURE_PAD,
         #[serde(rename = "return")]
-        ret: Option<String> => param("return", ParamType::ReturnId, false, None, Flag("R"), "Measure one return fed by audible tracks, without the master"),
+        ret: Option<String> => MEASURE_RETURN,
         from: Option<Ticks> => AUDIO_FROM,
         to: Option<Ticks> => AUDIO_TO,
         tail: Option<f64> => AUDIO_TAIL,
     } => "measure", Query, "Measure levels and brightness", "fast-forward measure --track t1";
+    Spectrum {
+        track: Option<String> => MEASURE_TRACK,
+        pad: Option<String> => MEASURE_PAD,
+        #[serde(rename = "return")]
+        ret: Option<String> => MEASURE_RETURN,
+        from: Option<Ticks> => AUDIO_FROM,
+        to: Option<Ticks> => AUDIO_TO,
+        tail: Option<f64> => AUDIO_TAIL,
+    } => "spectrum", Query, "Read 1/3-octave band levels", "fast-forward spectrum --track t1 --from 0 --to 16 --json";
     Render {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
         from: Option<Ticks> => AUDIO_FROM,
@@ -1214,12 +1247,22 @@ impl Command {
                 track: Some(_),
                 ret: Some(_),
                 ..
+            }
+            | Self::Spectrum {
+                track: Some(_),
+                ret: Some(_),
+                ..
             } => Err(CommandError::new(
                 "cli_error",
                 "--track and --return cannot be used together.",
                 "Pass only one scope, or omit both to measure the mix.",
             )),
             Self::Measure {
+                track: None,
+                pad: Some(_),
+                ..
+            }
+            | Self::Spectrum {
                 track: None,
                 pad: Some(_),
                 ..
@@ -1231,7 +1274,8 @@ impl Command {
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
-            | Self::Measure { from, to, .. } => check_range(*from, *to),
+            | Self::Measure { from, to, .. }
+            | Self::Spectrum { from, to, .. } => check_range(*from, *to),
             Self::TrackAdd { audio, patch, .. } => check_track_add(*audio, patch.is_some()),
             Self::AutomationSet { beat, .. } | Self::AutomationRemove { beat, .. } => {
                 check_song_beats(Some(*beat))
