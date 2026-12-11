@@ -10,8 +10,11 @@ mod home;
 )]
 mod roll;
 
-use egui::{Key, Modifiers};
-use egui_kittest::{Harness, kittest::Queryable};
+use egui::{Key, Modifiers, Role};
+use egui_kittest::{
+    Harness,
+    kittest::{By, Queryable},
+};
 use ff_core::Ticks;
 use ff_engine::SessionHandle;
 use ff_ui::App;
@@ -86,6 +89,51 @@ fn audio_bindings_do_not_intercept_note_track_shortcuts() {
             ff_ui::shortcut_commands().any(|command| command == name),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn fade_shortcuts_prefill_only_for_audio_clips() {
+    let dir = tempfile::tempdir().unwrap();
+    let handle = session();
+    execute(
+        &handle,
+        "save",
+        &[dir.path().join("song.ffp").to_str().unwrap()],
+    );
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::Tab, Modifiers::NONE);
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+        press(&mut ui, Key::F, modifiers);
+        assert!(ui.query(By::new().role(Role::TextInput)).is_none());
+    }
+
+    press(&mut ui, Key::A, Modifiers::SHIFT);
+    execute(
+        &handle,
+        "audio import",
+        &[
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../ff-engine/tests/fixtures/tone-stereo.flac"
+            ),
+            "--track",
+            "t2",
+        ],
+    );
+    for (modifiers, command, text) in [
+        (
+            Modifiers::NONE,
+            "audio fade",
+            "audio fade c2 --in 0 --out 0 --curve equal_power",
+        ),
+        (Modifiers::SHIFT, "audio crossfade", "audio crossfade c2 0"),
+    ] {
+        press(&mut ui, Key::F, modifiers);
+        ui.get(By::new().role(Role::TextInput).value(text));
+        press(&mut ui, Key::Escape, Modifiers::NONE);
+        assert!(ff_ui::shortcut_commands().any(|name| name == command));
     }
 }
 
