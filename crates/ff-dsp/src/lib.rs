@@ -23,6 +23,7 @@ mod pitch;
 mod ramp;
 mod render;
 mod returns;
+mod shift;
 pub(crate) mod spectrum;
 mod strip;
 mod tempo;
@@ -57,6 +58,7 @@ pub use mixer::{Audition, LiveChange, PreparedHosted, Retired, live_changes, ope
 pub use pitch::{PitchDetector, PitchEstimate};
 pub use render::{BarLevels, Render, render};
 use returns::ReturnMixer;
+pub use shift::{MAX_SHIFT_CENTS, shift_pitch};
 pub use spectrum::{BandLevel, SpectrumReading};
 use std::sync::Arc;
 use strip::{Sends, apply_volume, automated_gain, volume_lane};

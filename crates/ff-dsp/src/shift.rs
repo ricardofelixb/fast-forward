@@ -1,0 +1,270 @@
+use std::{f32::consts::TAU, ops::Range, sync::Arc};
+
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex32};
+use rubato::{
+    Async, FixedAsync, Resampler, SincInterpolationParameters, WindowFunction,
+    audioadapter_buffers::direct::InterleavedSlice,
+};
+
+use crate::{Pcm, effects::Stereo, spectrum::hann};
+
+/// Largest supported transposition in either direction, in cents.
+pub const MAX_SHIFT_CENTS: i32 = 1200;
+
+/// Transposes stereo PCM offline without changing its rate or frame count.
+/// Zero cents copies the input bits. Larger shifts are clamped to an octave;
+/// callers that reject out-of-range shifts must validate before calling.
+#[must_use]
+pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
+    if cents == 0 || pcm.frames.is_empty() {
+        return pcm.clone();
+    }
+    let cents = f64::from(cents.clamp(-MAX_SHIFT_CENTS, MAX_SHIFT_CENTS));
+    let ratio = 2.0_f64.powf(cents / f64::from(MAX_SHIFT_CENTS));
+    let pitched = resample(&pcm.frames, ratio.recip());
+    let window = match pcm.rate {
+        44_100 | 48_000 => 4096,
+        96_000 => 8192,
+        rate => usize::try_from((u64::from(rate) * 85).div_ceil(1000))
+            .expect("85 ms at any u32 sample rate fits in usize")
+            .next_power_of_two()
+            .max(8),
+    };
+    Pcm {
+        rate: pcm.rate,
+        frames: Vocoder::new(window).stretch(&pitched, pcm.frames.len(), ratio),
+    }
+}
+
+fn resample(input: &[Stereo], ratio: f64) -> Vec<Stereo> {
+    let params =
+        SincInterpolationParameters::new(128, WindowFunction::BlackmanHarris).f_cutoff(0.95);
+    let mut sinc = Async::new_sinc(ratio, 1.0, &params, 1024, 2, FixedAsync::Input)
+        .expect("the clamped pitch ratio is positive and the sinc configuration is valid");
+    let frames = input.len();
+    let input = InterleavedSlice::new(input.as_flattened(), 2, frames)
+        .expect("every input frame has two samples");
+    let capacity = sinc.process_all_needed_output_len(frames);
+    let mut output = vec![[0.0; 2]; capacity];
+    let mut buffer = InterleavedSlice::new_mut(output.as_flattened_mut(), 2, capacity)
+        .expect("every output frame has room for two samples");
+    // This also removes the sinc's startup delay before the vocoder aligns the windows.
+    let (_, written) = sinc
+        .process_all_into_buffer(&input, &mut buffer, frames, None)
+        .expect("the sinc buffers are sized for the whole clip");
+    output.truncate(written);
+    output
+}
+
+struct Vocoder {
+    forward: Arc<dyn RealToComplex<f32>>,
+    inverse: Arc<dyn ComplexToReal<f32>>,
+    window: Vec<f32>,
+    time: Vec<f32>,
+    bins: [Vec<Complex32>; 2],
+    scratch: Vec<Complex32>,
+    phases: PhaseLock,
+}
+
+impl Vocoder {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "Hann weights match the f32 FFT"
+    )]
+    fn new(size: usize) -> Self {
+        let mut fft = RealFftPlanner::new();
+        let forward = fft.plan_fft_forward(size);
+        let inverse = fft.plan_fft_inverse(size);
+        Self {
+            window: (0..size).map(|i| hann(i, size) as f32).collect(),
+            time: forward.make_input_vec(),
+            bins: std::array::from_fn(|_| forward.make_output_vec()),
+            scratch: vec![
+                Complex32::default();
+                forward.get_scratch_len().max(inverse.get_scratch_len())
+            ],
+            phases: PhaseLock::new(size / 2 + 1),
+            forward,
+            inverse,
+        }
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "rounded analysis centres are nonnegative and bounded by the resampled clip plus one hop"
+    )]
+    fn stretch(&mut self, input: &[Stereo], len: usize, ratio: f64) -> Box<[Stereo]> {
+        let size = self.window.len();
+        let hop = size / 4;
+        let mut output = vec![[0.0; 2]; len].into_boxed_slice();
+        let mut weights = vec![0.0; len];
+        let mut previous = 0;
+        for step in 0..=len.div_ceil(hop) {
+            let synthesis = step * hop;
+            let analysis = (synthesis as f64 / ratio).round() as usize;
+            self.analyse(input, analysis);
+            self.phases
+                .apply(&mut self.bins, size, analysis - previous, hop);
+            self.overlap_add(&mut output, &mut weights, synthesis);
+            previous = analysis;
+        }
+        for (frame, weight) in output.iter_mut().zip(weights) {
+            // realfft's inverse is unscaled.
+            let scale = (weight * size as f32).recip();
+            for sample in frame {
+                *sample = (*sample * scale).clamp(-1.0, 1.0);
+            }
+        }
+        output
+    }
+
+    fn analyse(&mut self, input: &[Stereo], centre: usize) {
+        let (frames, window) = window_span(centre, self.window.len(), input.len());
+        for (channel, bins) in self.bins.iter_mut().enumerate() {
+            self.time.fill(0.0);
+            for ((time, weight), frame) in self.time[window.clone()]
+                .iter_mut()
+                .zip(&self.window[window.clone()])
+                .zip(&input[frames.clone()])
+            {
+                *time = frame[channel] * weight;
+            }
+            self.forward
+                .process_with_scratch(&mut self.time, bins, &mut self.scratch)
+                .expect("all buffers match the forward FFT plan");
+        }
+    }
+
+    fn overlap_add(&mut self, output: &mut [Stereo], weights: &mut [f32], centre: usize) {
+        let (frames, window) = window_span(centre, self.window.len(), output.len());
+        let hann = &self.window[window.clone()];
+        for (channel, bins) in self.bins.iter_mut().enumerate() {
+            // DC and Nyquist must remain real in a one-sided spectrum.
+            bins[0].im = 0.0;
+            bins[self.window.len() / 2].im = 0.0;
+            self.inverse
+                .process_with_scratch(bins, &mut self.time, &mut self.scratch)
+                .expect("all buffers match the inverse FFT plan");
+            for ((frame, sample), weight) in output[frames.clone()]
+                .iter_mut()
+                .zip(&self.time[window.clone()])
+                .zip(hann)
+            {
+                frame[channel] += sample * weight;
+            }
+        }
+        for (sum, weight) in weights[frames].iter_mut().zip(hann) {
+            *sum += weight * weight;
+        }
+    }
+}
+
+// A centred window reads zero outside the clip, without allocating the padding.
+fn window_span(centre: usize, size: usize, len: usize) -> (Range<usize>, Range<usize>) {
+    let half = size / 2;
+    let frame = centre.saturating_sub(half).min(len);
+    let window = half.saturating_sub(centre);
+    let count = (size - window).min(len - frame);
+    (frame..frame + count, window..window + count)
+}
+
+struct PhaseLock {
+    previous: Vec<Complex32>,
+    reference: Vec<Complex32>,
+    power: Vec<f32>,
+    rotations: Vec<Complex32>,
+    peaks: Vec<usize>,
+}
+
+impl PhaseLock {
+    fn new(bins: usize) -> Self {
+        Self {
+            previous: vec![Complex32::default(); bins],
+            reference: vec![Complex32::default(); bins],
+            power: vec![0.0; bins],
+            rotations: vec![Complex32::new(1.0, 0.0); bins],
+            peaks: Vec::with_capacity(bins),
+        }
+    }
+
+    fn apply(
+        &mut self,
+        [left, right]: &mut [Vec<Complex32>; 2],
+        size: usize,
+        analysis: usize,
+        synthesis: usize,
+    ) {
+        for (bin, (&left, &right)) in left.iter().zip(right.iter()).enumerate() {
+            let mid = left + right;
+            let stronger = if left.norm_sqr() >= right.norm_sqr() {
+                left
+            } else {
+                right
+            };
+            // Near cancellation the mid phase is ill-conditioned. Keep the side's energy.
+            let reference = if mid.norm_sqr() <= f32::EPSILON * stronger.norm_sqr() {
+                stronger
+            } else {
+                mid
+            };
+            self.reference[bin] = reference;
+            self.power[bin] = reference.norm_sqr();
+        }
+        if analysis != 0 {
+            self.advance(size, analysis, synthesis);
+            for ((left, right), &rotation) in
+                left.iter_mut().zip(right.iter_mut()).zip(&self.rotations)
+            {
+                *left *= rotation;
+                *right *= rotation;
+            }
+        }
+        std::mem::swap(&mut self.previous, &mut self.reference);
+    }
+
+    fn advance(&mut self, size: usize, analysis: usize, synthesis: usize) {
+        self.peaks.clear();
+        for (bin, power) in self.power.windows(5).enumerate() {
+            if power[2] > power[0].max(power[1]).max(power[3]).max(power[4]) {
+                self.peaks.push(bin + 2);
+            }
+        }
+        let advance = |bin: usize, rotation: Complex32| {
+            let observed = self.reference[bin] * self.previous[bin].conj();
+            if observed.norm_sqr() == 0.0 {
+                return Complex32::new(1.0, 0.0);
+            }
+            let turns = |hop| TAU * (bin.wrapping_mul(hop) % size) as f32 / size as f32;
+            let expected = turns(analysis);
+            let residual = observed.arg() - expected;
+            let residual = residual - TAU * (residual / TAU).round();
+            // Subtract the observed input phase advance from the desired output advance.
+            let delta =
+                turns(synthesis) - expected + residual * (synthesis as f32 / analysis as f32 - 1.0);
+            Complex32::from_polar(1.0, rotation.arg() + delta)
+        };
+        if self.peaks.is_empty() {
+            for (bin, rotation) in self.rotations.iter_mut().enumerate() {
+                *rotation = advance(bin, *rotation);
+            }
+            return;
+        }
+        // Read last frame's rotations at all new peaks before writing their regions.
+        for &peak in &self.peaks {
+            self.rotations[peak] = advance(peak, self.rotations[peak]);
+        }
+        let mut start = 0;
+        for (index, &peak) in self.peaks.iter().enumerate() {
+            let end = self
+                .peaks
+                .get(index + 1)
+                .map_or(self.rotations.len(), |&next| {
+                    usize::midpoint(peak, next) + 1
+                });
+            let rotation = self.rotations[peak];
+            self.rotations[start..end].fill(rotation);
+            start = end;
+        }
+    }
+}
