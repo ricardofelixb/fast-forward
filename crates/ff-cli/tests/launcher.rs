@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 #[cfg(feature = "ui")]
-use std::{fs, path::PathBuf};
+use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 use std::{
     path::Path,
     process::{Command, Output},
@@ -17,6 +17,8 @@ use tempfile::tempdir;
 const DESKTOP: &str = "applications/fast-forward.desktop";
 #[cfg(feature = "ui")]
 const ICON: &str = "icons/hicolor/scalable/apps/fast-forward.svg";
+#[cfg(feature = "ui")]
+const MIME: &str = "mime/packages/fast-forward.xml";
 
 const BINARIES: [&str; 2] = [env!("CARGO_BIN_EXE_fast-forward"), env!("CARGO_BIN_EXE_ff")];
 
@@ -176,19 +178,43 @@ fn install_rejects_a_line_break_without_writing_files() {
 
 #[cfg(feature = "ui")]
 #[test]
-fn remove_deletes_only_the_launcher_files_and_is_idempotent() {
+fn install_and_remove_register_the_song_type_and_refresh_both_caches() {
     let tmp = tempdir().unwrap();
     let dir = tmp.path();
-    run(&mut ff(dir, &["launcher", "install"]));
+    let tools = dir.join("bin");
+    fs::create_dir(&tools).unwrap();
+    for tool in ["update-mime-database", "update-desktop-database"] {
+        let path = tools.join(tool);
+        fs::write(&path, "#!/bin/sh\nprintf '%s\\n' \"$1\" >> cache-updates\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let data = dir.join("data");
+    let refreshed = format!("{0}/mime\n{0}/applications\n", data.display());
+    let log = dir.join("cache-updates");
+    run(ff(dir, &["launcher", "install"]).env("PATH", &tools));
+    let package = fs::read_to_string(data.join(MIME)).unwrap();
+    for line in [
+        "<mime-type type=\"application/x-fast-forward-project\">",
+        "<comment>Fast Forward song</comment>",
+        "<glob pattern=\"*.ffp\"/>",
+        "<sub-class-of type=\"application/json\"/>",
+        "<generic-icon name=\"fast-forward\"/>",
+        "<icon name=\"fast-forward\"/>",
+    ] {
+        assert!(package.lines().any(|actual| actual.trim() == line));
+    }
+    assert_eq!(fs::read_to_string(&log).unwrap(), refreshed);
+
     let unrelated = data.join("applications/other.desktop");
     fs::write(&unrelated, "other app").unwrap();
-    run(&mut ff(dir, &["launcher", "remove"]));
-    assert!(!data.join(DESKTOP).exists());
-    assert!(!data.join(ICON).exists());
+    run(ff(dir, &["launcher", "remove"]).env("PATH", &tools));
+    for file in [DESKTOP, ICON, MIME] {
+        assert!(!data.join(file).exists(), "still installed: {file}");
+    }
+    assert_eq!(fs::read_to_string(log).unwrap(), refreshed.repeat(2));
     assert_eq!(fs::read_to_string(unrelated).unwrap(), "other app");
     assert_eq!(
-        run(&mut ff(dir, &["launcher", "remove"])),
+        run(ff(dir, &["launcher", "remove"]).env("PATH", &tools)),
         "No launcher entry is installed.\n"
     );
 }
