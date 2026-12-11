@@ -985,8 +985,33 @@ fn callback_neither_allocates_nor_frees_with_track_insert_edits() {
             &["t2", "i2", "1", "--gain-db", "-18"],
             Some(-18.0_f32),
         ),
+        (
+            "automation set",
+            &["t2", "i2.band1.gain", "0", "-6"],
+            Some(-6.0),
+        ),
+        (
+            "automation set",
+            &["t2", "i2.band1.gain", "0", "-9"],
+            Some(-9.0),
+        ),
+        (
+            "track insert eq",
+            &["t2", "i2", "1", "--gain-db", "-12"],
+            Some(-9.0),
+        ),
+        (
+            "automation enable",
+            &["t2", "i2.band1.gain", "off"],
+            Some(-12.0),
+        ),
+        (
+            "automation enable",
+            &["t2", "i2.band1.gain", "on"],
+            Some(-9.0),
+        ),
         ("track insert bypass", &["t2", "i2", "on"], Some(0.0)),
-        ("track insert bypass", &["t2", "i2", "off"], Some(-18.0)),
+        ("track insert bypass", &["t2", "i2", "off"], Some(-9.0)),
         ("track insert remove", &["t2", "i2"], Some(0.0)),
     ] {
         edit(&mut doc, name, args);
