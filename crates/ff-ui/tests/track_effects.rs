@@ -221,7 +221,11 @@ fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
     let InsertEffect::Eq { bands } = changed.tracks()[0].inserts()[0].effect() else {
         panic!("expected the EQ insert");
     };
-    assert!(bands[1].frequency_hz > 400.0 && bands[1].gain_db > 0.0);
+    let InsertEffect::Eq { bands: before } = original.tracks()[0].inserts()[0].effect() else {
+        panic!("expected the EQ insert");
+    };
+    assert!(bands[1].frequency_hz > before[1].frequency_hz);
+    assert!(bands[1].gain_db > 0.0);
     assert_eq!(handle.status().undo_depth, depth + 1);
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();
@@ -243,6 +247,38 @@ fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
     ui.run();
     assert!(ui.query_by_label(label).is_none());
     assert!(ui.query_by_label("Q").is_none());
+}
+
+#[test]
+fn pass_band_tab_hides_gain_and_only_drags_frequency() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    execute(&handle, "track insert eq", &["t1", "i1", "8", "--shape", "low_pass"]);
+    let mut ui = frame(&handle);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    for band in 1..=8 {
+        ui.get_by_label(format!("Band {band}").as_str());
+    }
+    ui.get_by_label("Band 8").click();
+    ui.run();
+    ui.get_by_label("Low pass");
+    ui.get_by_label("Frequency");
+    assert!(ui.query_by_label("Gain").is_none());
+    assert!(ui.query_by_label("Q").is_none());
+
+    let from = ui.get_by_label("Band 8 point").rect().center();
+    let end = from - vec2(25.0, 21.0);
+    pointer(&mut ui, from, true);
+    ui.event(Event::PointerMoved(end));
+    ui.step();
+    pointer(&mut ui, end, false);
+    let project = handle.snapshot();
+    let InsertEffect::Eq { bands } = project.tracks()[0].inserts()[0].effect() else {
+        panic!("expected the EQ insert");
+    };
+    assert!(bands[7].frequency_hz < 10_000.0);
+    assert_eq!(bands[7].gain_db.to_bits(), 0.0_f64.to_bits());
 }
 
 #[test]
