@@ -1,44 +1,47 @@
 use std::{env, fs, io::Write, path::PathBuf};
 
 use egui::{
-    Context, CursorIcon, Frame, Margin, Panel, PointerButton, Sense, Stroke, Ui, pos2, vec2,
+    Context, CursorIcon, Frame, Margin, Panel, PointerButton, Rangef, Sense, Stroke, Ui, pos2, vec2,
 };
 
 use crate::{Palette, timeline};
 
-const DEFAULT_HEIGHT: f32 = 260.0;
 const HANDLE: f32 = 8.0;
 const STEP: f32 = 24.0;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum DrawerContent {
-    #[default]
-    Roll,
-    Mixer,
-}
 
 #[derive(Debug)]
 pub(crate) struct Drawer {
     pub(crate) open: bool,
-    pub(crate) content: DrawerContent,
+    id: &'static str,
+    default_height: f32,
+    min_rows: f32,
     preferred: f32,
     state_path: Option<PathBuf>,
     drag: Option<(f32, f32)>, // Starting height and pointer y.
 }
 
-impl Default for Drawer {
-    fn default() -> Self {
+impl Drawer {
+    pub(crate) fn roll() -> Self {
+        Self::new("drawer", 260.0, 8.0)
+    }
+
+    pub(crate) fn mixer() -> Self {
+        // Fit a strip with one send at the default text size.
+        Self::new("mixer-panel", 188.0, 5.0)
+    }
+
+    fn new(id: &'static str, default_height: f32, min_rows: f32) -> Self {
         Self {
             open: false,
-            content: DrawerContent::default(),
-            preferred: DEFAULT_HEIGHT,
+            id,
+            default_height,
+            min_rows,
+            preferred: default_height,
             state_path: None,
             drag: None,
         }
     }
-}
 
-impl Drawer {
     pub(crate) fn desktop_state_path() -> Option<PathBuf> {
         let absolute_dir = |name| {
             env::var_os(name)
@@ -55,7 +58,7 @@ impl Drawer {
             .ok()
             .and_then(|text| text.trim().parse::<f32>().ok())
             .filter(|height| height.is_finite() && *height > 0.0)
-            .unwrap_or(DEFAULT_HEIGHT);
+            .unwrap_or(self.default_height);
         self.state_path = Some(path);
     }
 
@@ -63,22 +66,57 @@ impl Drawer {
         self.drag.take().is_some()
     }
 
+    pub(crate) fn close(&mut self) {
+        self.open = false;
+        self.cancel_drag();
+    }
+
+    /// Divide available height between these two drawers (bottom first) and the arrangement.
+    pub(crate) fn limits(
+        &self,
+        upper: &Self,
+        ctx: &Context,
+        space: f32,
+        row: f32,
+    ) -> (Rangef, Rangef) {
+        let share = space / f32::from(1 + u8::from(self.open) + u8::from(upper.open));
+        let arrangement = timeline::preferred_row_height(row) * (timeline::MIN_LANES + 1) as f32;
+        let budget = space - arrangement.min(share);
+        let minimum = |drawer: &Self| {
+            if drawer.open {
+                (row * drawer.min_rows + HANDLE).min(share)
+            } else {
+                0.0
+            }
+        };
+        let bottom_min = minimum(self);
+        let upper_min = minimum(upper);
+        // The bottom panel gets its requested height first, but can't crowd out the roll.
+        let bottom = Rangef::new(bottom_min, (budget - upper_min).max(bottom_min));
+        let used = if self.open {
+            self.height(ctx, bottom)
+        } else {
+            0.0
+        };
+        (
+            bottom,
+            Rangef::new(upper_min, (budget - used).max(upper_min)),
+        )
+    }
+
     pub(crate) fn show<R>(
         &mut self,
         ui: &mut Ui,
         palette: &Palette,
         enabled: bool,
+        limits: Rangef,
         draw: impl FnOnce(&mut Ui) -> R,
     ) -> R {
         if !enabled {
             self.cancel_drag();
         }
-        let height = self.height(
-            ui.ctx(),
-            ui.available_height(),
-            ui.spacing().interact_size.y,
-        );
-        Panel::bottom("drawer")
+        let height = self.height(ui.ctx(), limits);
+        Panel::bottom(self.id)
             .exact_size(height)
             .show_separator_line(false)
             .frame(
@@ -94,21 +132,18 @@ impl Drawer {
             .inner
     }
 
-    fn height(&self, ctx: &Context, space: f32, row: f32) -> f32 {
+    fn height(&self, ctx: &Context, limits: Rangef) -> f32 {
         let height = self.drag.map_or(self.preferred, |(height, origin)| {
             let y = ctx.input(|input| input.pointer.interact_pos().map_or(origin, |pos| pos.y));
             height + origin - y
         });
-        clamp(height, space, row)
+        limits.clamp(height)
     }
 
-    pub(crate) fn nudge(&mut self, direction: i8, space: f32, row: f32) {
+    pub(crate) fn nudge(&mut self, direction: i8, limits: Rangef) {
         if self.open && self.drag.is_none() {
-            let current = clamp(self.preferred, space, row);
-            self.resize(
-                current,
-                clamp(current + f32::from(direction) * STEP, space, row),
-            );
+            let current = limits.clamp(self.preferred);
+            self.resize(current, limits.clamp(current + f32::from(direction) * STEP));
         }
     }
 
@@ -169,12 +204,4 @@ impl Drawer {
             }));
         }
     }
-}
-
-fn clamp(height: f32, space: f32, row: f32) -> f32 {
-    let half = space * 0.5;
-    let min = (row * 8.0 + HANDLE).min(half);
-    let arrangement = timeline::preferred_row_height(row) * (timeline::MIN_LANES + 1) as f32;
-    let max = (space - arrangement).max(half);
-    height.clamp(min, max)
 }

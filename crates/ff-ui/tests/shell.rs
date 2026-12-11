@@ -287,7 +287,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Set audio clip fades",
         "Set incoming crossfade",
         "Trim audio clip start by one bar",
-        "Resize drawer or drag top edge",
+        "Resize roll/mixer or drag edge",
         "Ctrl+C",
         "Copy selected notes",
         "Ctrl+V",

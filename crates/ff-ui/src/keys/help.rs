@@ -109,7 +109,7 @@ fn sections(char_width: f32) -> [Section; 8] {
                 .chain([
                     SETTINGS_KEY.2,
                     ("Tab", "Focus next visible panel"),
-                    ("Alt+Up/Down", "Resize drawer or drag top edge"),
+                    ("Alt+Up/Down", "Resize roll/mixer or drag edge"),
                     KEYBOARD_MIDI_KEY.2,
                     ("White keys", "A S D F G H J K L ;"),
                     ("Black keys", "W E T Y U O P"),

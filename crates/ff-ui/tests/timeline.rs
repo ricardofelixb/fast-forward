@@ -205,10 +205,14 @@ fn mixer_resize_does_not_overwrite_the_saved_roll_height() {
     let roll = outlined_pane(&ui);
     press(&mut ui, Key::X);
     let mixer = ui.get_by_label("Mixer").rect();
-    let edge = pos2(470.0, mixer.top() - 4.0);
+    ui.key_press_modifiers(Modifiers::ALT, Key::ArrowDown);
+    ui.step();
+    let nudged = ui.get_by_label("Mixer").rect();
+    assert!(nudged.top() > mixer.top());
+    let edge = pos2(470.0, nudged.top() - 4.0);
     drag_edge(&mut ui, edge);
     let resized = ui.get_by_label("Mixer").rect();
-    assert!((mixer.top() - resized.top() - 50.0).abs() <= 1.0);
+    assert!((nudged.top() - resized.top() - 50.0).abs() <= 1.0);
     drop(ui);
 
     let mut reopened = make_window();
