@@ -1,19 +1,19 @@
 story_id: e19s06
 title: "Shift the pitch of audio without changing its speed"
 spec: e19s06-pitch-shifter.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run -p ff-dsp --locked --test pitch_shift && cargo nextest run -p ff-dsp --locked --release --test pitch_shift_speed && bash tools/check.sh deny shear"
 tasks:
   - id: 1
     description: "Prove speed-preserving transposition on test PCM using sinc resampling and a peak-locked stereo phase vocoder. Test cents accuracy, onsets, phase, silence, length, rates and zero shift."
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: critical, categories: [dsp]}
     verify: "cargo nextest run -p ff-dsp --locked --test pitch_shift"
   - id: 2
     description: "Run the release-only latency budget on the 30-second buffer and verify the workspace-only dependency change."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [performance]}
     verify: "cargo nextest run -p ff-dsp --locked --release --test pitch_shift_speed && bash tools/check.sh deny shear"
