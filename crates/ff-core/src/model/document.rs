@@ -1091,6 +1091,8 @@ impl Project {
             | Command::KitAudition { .. }
             | Command::NoteList { .. }
             | Command::ScaleCheck { .. }
+            | Command::ScaleDetect { .. }
+            | Command::ScaleReport
             | Command::ClipList { .. }
             | Command::State
             | Command::Mixer

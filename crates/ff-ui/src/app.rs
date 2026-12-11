@@ -2020,13 +2020,8 @@ impl App {
                 {
                     self.message =
                         format!("Added clip {clip} ({file}, {seconds:.2} s) to {track}.");
-                } else if name == "audio scale" {
-                    // Keep the key and tuning in view; raw chroma is available in CLI JSON.
-                    self.show_command_output(&serde_json::json!({
-                        "file": value["file"], "name": value["name"],
-                        "confidence": value["confidence"], "tuning_cents": value["tuning_cents"],
-                        "alternatives": value["alternatives"],
-                    }));
+                } else if matches!(name, "audio scale" | "scale detect" | "scale report") {
+                    self.show_key_output(name, &value);
                 } else if name == "scale fix" {
                     self.show_command_output(&value);
                 } else if let Some(track) = value.get("track").and_then(Value::as_str) {
@@ -2077,8 +2072,28 @@ impl App {
         }
     }
 
+    fn show_key_output(&mut self, command: &str, value: &Value) {
+        if command == "audio scale" {
+            // Keep the key and tuning in view; raw chroma is available in CLI JSON.
+            self.show_command_output(&serde_json::json!({
+                "file": value["file"], "name": value["name"],
+                "confidence": value["confidence"], "tuning_cents": value["tuning_cents"],
+                "alternatives": value["alternatives"],
+            }));
+        } else {
+            let summary = ff_engine::query::scale_summary(value);
+            self.show_command_text(summary.trim_end().into());
+        }
+    }
+
     fn show_command_output(&mut self, value: &Value) {
-        self.overlay = serde_json::to_string_pretty(value).ok();
+        if let Ok(text) = serde_json::to_string_pretty(value) {
+            self.show_command_text(text);
+        }
+    }
+
+    fn show_command_text(&mut self, text: String) {
+        self.overlay = Some(text);
         self.message = "Command complete".into();
     }
 }

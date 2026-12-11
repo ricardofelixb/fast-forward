@@ -169,6 +169,20 @@ impl PitchSet {
     }
 }
 
+/// How a detected pitch-class set relates to the song's reference scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Relation {
+    /// Same pitch classes and tonic.
+    Same,
+    /// Same pitch classes, different tonic.
+    Relative,
+    /// Changes one degree of the reference scale.
+    Near,
+    /// Differs by more than one degree.
+    Clash,
+}
+
 /// A song's spelled root and mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scale {
@@ -245,6 +259,24 @@ impl Scale {
             other => other,
         };
         Self { mode, ..*self }.pitch_classes()
+    }
+
+    /// Compares another scale's pitch classes with this song scale's reference.
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the scale API specifies borrowed scales"
+    )]
+    pub fn relation(&self, other: &Self) -> Relation {
+        let PitchSet(reference) = self.reference();
+        let PitchSet(detected) = other.pitch_classes();
+        let removed = (reference & !detected).count_ones();
+        let added = (detected & !reference).count_ones();
+        match removed.max(added) {
+            0 if self.root == other.root => Relation::Same,
+            0 => Relation::Relative,
+            1 => Relation::Near,
+            _ => Relation::Clash,
+        }
     }
 
     pub(crate) fn sharp_notes(self) -> impl Iterator<Item = &'static str> {

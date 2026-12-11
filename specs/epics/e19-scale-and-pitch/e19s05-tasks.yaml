@@ -1,25 +1,25 @@
 story_id: e19s05
 title: "Detect the key of tracks and clips and report what matches the song"
 spec: e19s05-scale-detect-report.md
-status: failing
+status: passing
 bcps: 7
 verify: "cargo nextest run -p ff-core --locked --test scale --test registry && cargo nextest run -p ff-cli --locked --test scale_detect && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-report && test -s target/shots/scale-report-dark.png && test -s target/shots/scale-report-light.png && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
 tasks:
   - id: 1
     description: "Define scale relations using pitch-class sets and validate track-or-clip IDs."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [core]}
     verify: "cargo nextest run -p ff-core --locked --test scale --test registry"
   - id: 2
     description: "Aggregate audio intervals and note durations without double counting; detect a target or report all IDs, low-confidence and skipped material. Exercise the live window reply overlay and inspect the report scene in both themes."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [analysis]}
     verify: "cargo nextest run -p ff-cli --locked --test scale_detect && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-report && test -s target/shots/scale-report-dark.png && test -s target/shots/scale-report-light.png"
   - id: 3
     description: "Document scale detect/report, seed their registry examples and review new catalog fields."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill]}
     verify: "cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"

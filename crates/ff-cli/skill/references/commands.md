@@ -50,6 +50,10 @@ Set the song's scale without changing notes or audio. `state --json` includes `s
 @ scale check
 @ scale fix
 
+Use `scale detect c1 --json` for the key and confidence of one clip or track. It reads stored notes or one pass of trimmed audio, not the rendered instrument or mix. Use `scale report --json` for all track and clip IDs in `rows` and `skipped` (kits). `overall` estimates a song key from the played durations without counting track summaries twice. With a song scale set, `match` is `same`, `relative` (same pitch classes, different root), `near` (one changed degree), `clash`, or `unknown` if there is no reliable key. Note rows also count `off_scale` stored notes. Without a song scale, use `overall` to choose one.
+@ scale detect
+@ scale report
+
 Use `audio scale FILE --json` without a project to estimate a file's major or minor key and tuning offset in cents from A4 = 440 Hz. The reply includes ranked alternatives and a 12-bin chroma histogram starting at C when spectral peaks are found. A `null` root means no reliable key was detected. Confidence measures the lead over keys with different notes, not a probability.
 @ audio scale
 
