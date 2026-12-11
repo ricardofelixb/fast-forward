@@ -1,0 +1,21 @@
+# Bounce a phrase and show a fade in, a shared joint, and a fade out.
+ff track add Keys
+ff clip add t1 0 8
+ff note add t1 C4 0 1.5
+ff note add t1 E4 2 0.75
+ff note add t1 G4 3 0.75
+ff note add t1 C5 4 3.75
+ff render phrase.wav --to 8 --tail 0
+ff track add Bounce --audio
+ff audio import phrase.wav --track t2 --length 8
+ff audio import phrase.wav --track t2 --start 8 --length 8
+ff audio fade c2 --in 1 --out 2
+ff audio crossfade c3 1
+ff audio fade c3 --out 2 --curve linear
+key Down
+key Tab
+key ctrl+equal
+key ctrl+equal
+key i
+expect has selection
+expect has accent

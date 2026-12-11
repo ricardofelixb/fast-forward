@@ -227,6 +227,8 @@ fn window_close_over_shortcut_help_accepts_discard() {
     assert!(ui.query_by_label("Show all").is_none());
 }
 
+const FIT_ALL_HELP_ROWS: f32 = 1240.0;
+
 #[test]
 fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let handle = Session::start_with_options(
@@ -239,9 +241,8 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     )
     .unwrap();
     let mut app = None;
-    // Include enough height for all rows, including the Automation group.
     let mut ui = Harness::builder()
-        .with_size(vec2(940.0, 1200.0))
+        .with_size(vec2(940.0, FIT_ALL_HELP_ROWS))
         .build_ui(|ui| {
             app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
                 .show(ui);
@@ -283,6 +284,8 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Open note roll (add clip if empty)",
         "Pick audio to import at bar cursor",
         "Set audio clip gain",
+        "Set audio clip fades",
+        "Set incoming crossfade",
         "Trim audio clip start by one bar",
         "Resize drawer or drag top edge",
         "Ctrl+C",
@@ -305,7 +308,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Copy factory patch and edit / cancel",
     ] {
         let row = ui.get_by_label(label).rect();
-        assert!(row.bottom() < 1200.0, "{label}: {row:?} outside Keys");
+        assert!(row.bottom() < FIT_ALL_HELP_ROWS, "{label}: {row:?}");
     }
     ui.hover_at(first.center());
     let down = || Event::MouseWheel {

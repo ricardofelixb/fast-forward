@@ -416,6 +416,150 @@ fn left_edge_drags_preview_then_trim() {
 }
 
 #[test]
+fn corner_handles_preview_and_commit_one_fade_each() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 32_000).to_str().unwrap()],
+    );
+    let mut ui = frame(&handle);
+    let center = audio_rect(&ui).center();
+    click(&mut ui, center);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    let clip = audio_rect(&ui);
+    let fade = |side: &str| {
+        let project = handle.snapshot();
+        let audio = project.clip("c1").unwrap().1.audio().unwrap();
+        if side == "in" {
+            audio.fade_in()
+        } else {
+            audio.fade_out()
+        }
+        .to_bits()
+    };
+    let depth = handle.status().undo_depth;
+    for (index, (side, movement, modifiers, expected)) in [
+        // 1¾ beats should land on the nearest beat with Alt, not the nearest tick.
+        ("in", 0.21875, Modifiers::ALT, 2.0_f64),
+        ("out", -0.9, Modifiers::NONE, 6.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let from = ui
+            .get_by_label(&format!("Fade {side} handle"))
+            .rect()
+            .center();
+        let to = from + vec2(clip.width() * movement, 0.0);
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        ui.event(Event::PointerMoved(from));
+        ui.step();
+        assert_eq!(
+            ui.output().platform_output.cursor_icon,
+            egui::CursorIcon::ResizeHorizontal
+        );
+        ui.event(Event::ModifiersChanged(modifiers));
+        ui.event(button(from, true));
+        ui.step();
+        ui.event(Event::PointerMoved(to));
+        ui.step();
+        assert_eq!(fade(side), 0.0_f64.to_bits());
+        assert_eq!(handle.status().undo_depth, depth + index);
+        ui.event(button(to, false));
+        ui.step();
+        ui.event(Event::ModifiersChanged(Modifiers::NONE));
+        ui.step();
+        let actual = f64::from_bits(fade(side));
+        assert!(
+            (actual - expected).abs() < f64::EPSILON,
+            "fade {side}: expected {expected} beats, got {actual}"
+        );
+        assert_eq!(handle.status().undo_depth, depth + index + 1);
+    }
+    for label in [
+        "Fade in",
+        "2 beats",
+        "Fade out",
+        "6 beats",
+        "Curve",
+        "equal_power",
+        "Crossfade",
+        "0 beats",
+    ] {
+        ui.get_by_label(label);
+    }
+    assert_audio_span(&handle, 0.0, 8.0, 0.0);
+    execute(&handle, "undo", &[]);
+    assert_eq!(fade("out"), 0.0_f64.to_bits());
+    assert_eq!(fade("in"), 2.0_f64.to_bits());
+    execute(&handle, "undo", &[]);
+    assert_eq!(fade("in"), 0.0_f64.to_bits());
+}
+
+#[test]
+fn a_crossfade_shows_only_at_the_joint_and_does_not_hide_a_drag_preview() {
+    let (dir, handle) = saved_session();
+    let wav = wav_fixture(&dir, 32_000);
+    let path = wav.to_str().unwrap();
+    execute(&handle, "audio import", &[path]);
+    execute(
+        &handle,
+        "audio import",
+        &[path, "--track", "t2", "--start", "8"],
+    );
+    execute(&handle, "audio crossfade", &["c2", "2"]);
+    let mut ui = frame(&handle);
+    let body = audio_rect(&ui);
+    let curves = |ui: &Window| {
+        ui.output()
+            .shapes
+            .iter()
+            .filter(|clipped| clipped.clip_rect == body && matches!(clipped.shape, Shape::Path(_)))
+            .count()
+    };
+    let joint = curves(&ui);
+    assert!(joint > 0, "the outgoing half of the crossfade draws curves");
+
+    let from = ui
+        .get_all_by_label("Fade out handle")
+        .next()
+        .unwrap()
+        .rect()
+        .center();
+    let to = from - vec2(body.width() / 2.0, 0.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    for event in [
+        Event::PointerMoved(from),
+        button(from, true),
+        Event::PointerMoved(to),
+    ] {
+        ui.event(event);
+        ui.step();
+    }
+    assert!(
+        curves(&ui) > joint,
+        "the stored fade previews even when the joint overrides it"
+    );
+    press(&mut ui, Modifiers::NONE, Key::Escape);
+    ui.event(button(to, false));
+    ui.step();
+    execute(&handle, "clip move", &["c2", "12"]);
+    ui.step();
+    assert_eq!(curves(&ui), 0, "a gap deactivates the stored crossfade");
+}
+
+#[test]
 fn ctrl_wheel_over_audio_zooms_without_editing_gain() {
     let (dir, handle) = saved_session();
     execute(

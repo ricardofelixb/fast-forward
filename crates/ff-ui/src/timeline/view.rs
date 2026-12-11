@@ -5,6 +5,24 @@ use std::sync::Arc;
 use egui::{Pos2, Rect, pos2, vec2};
 use ff_core::{Clip, Ticks, Track};
 
+/// Which corner fade a handle edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FadeSide {
+    /// The leading fade on the first pass.
+    In,
+    /// The trailing fade on the last pass.
+    Out,
+}
+
+impl FadeSide {
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::In => "Fade in handle",
+            Self::Out => "Fade out handle",
+        }
+    }
+}
+
 /// The part of the full clip span under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipPart {
@@ -14,6 +32,8 @@ pub enum ClipPart {
     LeftEdge,
     /// At the end of the last pass.
     RightEdge,
+    /// A draggable audio fade handle at the top of the clip.
+    Fade(FadeSide),
 }
 
 /// What the pointer is over in the arrangement.
@@ -64,6 +84,12 @@ impl Rows {
             ),
             vec2(pane.width(), self.track),
         )
+    }
+
+    pub(super) fn clip_block(self, pane: Rect, index: usize) -> Rect {
+        self.lane(pane, index)
+            .intersect(pane)
+            .shrink2(vec2(0.0, 1.0))
     }
 
     #[expect(
@@ -216,7 +242,12 @@ impl View {
             } else {
                 self.cell_width / 2.0
             };
-            let part = if audio && left >= 0.0 && x - left <= edge {
+            let handle = self
+                .fade_handles(clip, rows.clip_block(pane, index))
+                .find(|(_, rect)| rect.contains(point));
+            let part = if let Some((side, _)) = handle {
+                ClipPart::Fade(side)
+            } else if audio && left >= 0.0 && x - left <= edge {
                 ClipPart::LeftEdge
             } else if right - x <= edge {
                 ClipPart::RightEdge
@@ -228,17 +259,36 @@ impl View {
         Some(Hit::Lane { index, beat, clip })
     }
 
+    pub(super) fn fade_handles(
+        self,
+        clip: &Clip,
+        block: Rect,
+    ) -> impl Iterator<Item = (FadeSide, Rect)> {
+        let left = block.left() + self.x_of(clip.start().beats());
+        let right = block.left() + self.x_of(clip.end().beats());
+        let visible = clip.audio().is_some() && right - left >= 24.0;
+        [(FadeSide::In, left + 1.0), (FadeSide::Out, right - 7.0)]
+            .into_iter()
+            .map(move |(side, x)| {
+                (
+                    side,
+                    Rect::from_min_size(pos2(x, block.top() + 1.0), vec2(6.0, 6.0)),
+                )
+            })
+            .filter(move |(_, rect)| visible && block.contains_rect(*rect))
+    }
+
     /// Yield the visible part of each pass in the given lane and mark the first pass.
     pub fn clip_rects(self, clip: &Clip, lane: Rect) -> impl Iterator<Item = (Rect, bool)> {
         self.clip_passes(clip, lane)
-            .map(|(rect, _, first)| (rect, first))
+            .map(|(rect, _, pass)| (rect, pass == 0))
     }
 
     pub(super) fn clip_passes(
         self,
         clip: &Clip,
         lane: Rect,
-    ) -> impl Iterator<Item = (Rect, f64, bool)> {
+    ) -> impl Iterator<Item = (Rect, f64, u32)> {
         let start = clip.start().beats();
         let length = clip.length().beats();
         let beat = move |pass| length.mul_add(f64::from(pass), start);
@@ -252,7 +302,7 @@ impl View {
                         pos2(left.max(lane.left()), lane.top()),
                         pos2(right.min(lane.right()), lane.bottom()),
                     );
-                    (rect, start, pass == 0)
+                    (rect, start, pass)
                 })
             })
             .filter(|(rect, _, _)| rect.is_positive())

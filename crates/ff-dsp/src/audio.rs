@@ -285,7 +285,12 @@ fn shaped_gain(elapsed: usize, length: usize, curve: FadeCurve) -> f32 {
     if elapsed >= length {
         return 1.0;
     }
-    let t = elapsed as f32 / length as f32;
+    fade_gain(curve, elapsed as f32 / length as f32)
+}
+
+/// Evaluate an authored fade curve at normalized progress from silence to full gain.
+pub fn fade_gain(curve: FadeCurve, progress: f32) -> f32 {
+    let t = progress.clamp(0.0, 1.0);
     match curve {
         FadeCurve::Linear => t,
         FadeCurve::EqualPower => (std::f32::consts::FRAC_PI_2 * t).sin(),

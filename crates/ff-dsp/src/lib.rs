@@ -28,7 +28,7 @@ mod tempo;
 mod voice;
 
 use audio::AudioLane;
-pub use audio::{AudioPool, Pcm};
+pub use audio::{AudioPool, Pcm, fade_gain};
 use automation::AutomationFrame;
 pub use clap_effect::PrepareEffect;
 pub use clash::{BandClash, ClashRange, ClashReading, Louder};
