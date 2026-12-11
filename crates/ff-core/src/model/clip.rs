@@ -372,6 +372,24 @@ pub(super) fn bar_end(note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
 }
 
 impl Track {
+    /// Returns the incoming crossfade length for a clip index in [`Self::clips`].
+    /// A gap or missing neighbor gives zero. Each pass limits the effective length.
+    pub fn crossfade_beats(&self, index: usize) -> f64 {
+        let Some(clip) = self.clips.get(index) else {
+            return 0.0;
+        };
+        let Some(previous) = index.checked_sub(1).and_then(|i| self.clips.get(i)) else {
+            return 0.0;
+        };
+        match (clip.audio(), previous.audio()) {
+            (Some(audio), Some(_)) if previous.end() == clip.start() => audio
+                .crossfade()
+                .min(clip.length().beats())
+                .min(previous.length().beats()),
+            _ => 0.0,
+        }
+    }
+
     pub(super) fn clip_slot(
         &self,
         subject: std::fmt::Arguments<'_>,
