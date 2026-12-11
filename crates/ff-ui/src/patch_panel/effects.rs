@@ -214,16 +214,12 @@ impl EffectsPanel {
             })
             .inner
             .map(command);
-        let Some(insert) = inserts.get(index) else {
-            self.spectrum.hide();
+        let insert = inserts.get(index);
+        self.spectrum
+            .update(ui.ctx(), project, track.id(), insert, frame);
+        let Some(insert) = insert else {
             return add;
         };
-        if matches!(insert.effect(), InsertEffect::Eq { .. }) {
-            self.spectrum
-                .update(ui.ctx(), project, track.id(), insert, frame);
-        } else {
-            self.spectrum.hide();
-        }
         ui.push_id(insert.id(), |ui| {
             ui.separator();
             let actions = ui

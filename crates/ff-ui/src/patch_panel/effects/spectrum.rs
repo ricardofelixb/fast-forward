@@ -1,7 +1,7 @@
 use std::{sync::mpsc, thread};
 
 use egui::{Context, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2};
-use ff_core::{Command, Insert, Project, Ticks};
+use ff_core::{Command, Insert, InsertEffect, Project, Ticks};
 use ff_dsp::SpectrumReading;
 use ff_engine::query::SpectrumReport;
 
@@ -46,9 +46,15 @@ impl Spectrum {
         ctx: &Context,
         project: &Project,
         track: &str,
-        insert: &Insert,
+        insert: Option<&Insert>,
         frame: &Frame<'_>,
     ) {
+        let Some(insert) =
+            insert.filter(|insert| matches!(insert.effect(), InsertEffect::Eq { .. }))
+        else {
+            self.hide();
+            return;
+        };
         let same_track = self.target.as_ref().is_some_and(|target| {
             (target.project, target.track.as_str()) == (frame.generation, track)
         });

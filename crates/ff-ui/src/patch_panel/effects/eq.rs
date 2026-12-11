@@ -73,11 +73,10 @@ impl EffectsPanel {
                     "Band slope",
                     &format!("{current} dB/oct"),
                     |ui, opening| {
-                        EqBandKind::SLOPES_DB.into_iter().find_map(|slope| {
+                        EqBandKind::SLOPES_DB.into_iter().find(|&slope| {
                             let selected = slope == current;
                             let label = format!("{slope} dB/oct");
-                            (choice(ui, selected, &label, opening && selected) && !selected)
-                                .then_some(slope)
+                            choice(ui, selected, &label, opening && selected) && !selected
                         })
                     },
                 )
@@ -190,25 +189,33 @@ impl EffectsPanel {
         ui.painter()
             .add(Shape::line(curve, (2.0, palette.accent())));
         for i in order() {
-            let point = marker(preview[i], &response);
-            let active = i == self.band || hovered[i];
-            let (fill, ink) = if active {
-                (palette.accent(), palette.dark_background)
-            } else {
-                (palette.dark_background, palette.foreground)
-            };
-            ui.painter()
-                .circle(point, 8.0, fill, (1.0, palette.accent()));
-            ui.painter().text(
-                point,
-                Align2::CENTER_CENTER,
-                (i + 1).to_string(),
-                FontId::monospace(10.0),
-                ink,
+            draw_marker(
+                ui,
+                palette,
+                marker(preview[i], &response),
+                i,
+                i == self.band || hovered[i],
             );
         }
         edit
     }
+}
+
+fn draw_marker(ui: &Ui, palette: &Palette, point: egui::Pos2, index: usize, active: bool) {
+    let (fill, ink) = if active {
+        (palette.accent(), palette.dark_background)
+    } else {
+        (palette.dark_background, palette.foreground)
+    };
+    ui.painter()
+        .circle(point, 8.0, fill, (1.0, palette.accent()));
+    ui.painter().text(
+        point,
+        Align2::CENTER_CENTER,
+        (index + 1).to_string(),
+        FontId::monospace(10.0),
+        ink,
+    );
 }
 
 fn grid(ui: &Ui, palette: &Palette, plot: Rect, point: impl Fn(f64, f64) -> egui::Pos2) {
