@@ -1,5 +1,8 @@
 use ff_clap::{ParamLookup, StateHandle, find_param};
-use ff_core::{AutomationParam, Command, CommandError, Project, Ticks, Track};
+use ff_core::{
+    AutomationParam, ClapSound, Command, CommandError, InsertEffect, Project, Ticks, Track,
+    split_param_target,
+};
 use serde_json::{Value, json};
 
 use super::{plugin_params, plugin_target::Target};
@@ -8,12 +11,12 @@ use crate::RequestError;
 pub(super) fn execute<'a>(
     project: &Project,
     command: &Command,
-    live: impl Fn(&Track) -> Option<&'a StateHandle>,
+    live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Option<Result<Value, RequestError>> {
     Some(match command {
         Command::AutomationTargets { track } => project
             .track(track)
-            .map(|track| targets(project, track, live(track)))
+            .map(|track| targets(project, track, live))
             .map_err(Into::into),
         Command::AutomationList { track, target, at } => (|| {
             command.validate()?;
@@ -23,7 +26,11 @@ pub(super) fn execute<'a>(
     })
 }
 
-fn targets(project: &Project, track: &Track, live: Option<&StateHandle>) -> Value {
+fn targets<'a>(
+    project: &Project,
+    track: &Track,
+    live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
+) -> Value {
     let automated = |target: &str| {
         track
             .automation()
@@ -32,7 +39,7 @@ fn targets(project: &Project, track: &Track, live: Option<&StateHandle>) -> Valu
     };
     let mut targets: Vec<_> = project
         .automation_targets(track)
-        .filter(|(target, _)| !target.starts_with("param:"))
+        .filter(|(target, _)| split_param_target(target).is_none())
         .map(|(target, control)| {
             let mut row = json!(control);
             row["automated"] = json!(automated(&target));
@@ -40,32 +47,51 @@ fn targets(project: &Project, track: &Track, live: Option<&StateHandle>) -> Valu
             row
         })
         .collect();
-    if let Some(sound) = track.clap_sound() {
-        let plugin = sound.clap_id();
-        if let Ok(mut params) = plugin_params::parameters(&Target::Track(track), sound, live) {
+    let instruments = track
+        .clap_sound()
+        .map(|sound| (None, Target::Track(track), sound));
+    let inserts = track.inserts().iter().filter_map(|insert| {
+        let InsertEffect::Clap(sound) = insert.effect() else {
+            return None;
+        };
+        let id = insert.id();
+        Some((Some(id), insert_source(track, id, sound), sound))
+    });
+    for (insert, source, sound) in instruments.into_iter().chain(inserts) {
+        let with_insert = |mut row: Value| {
+            if let Some(id) = insert {
+                row["insert"] = json!(id);
+            }
+            row
+        };
+        if let Ok(mut params) = plugin_params::parameters(&source, sound, live(source.id(), sound))
+        {
             params.sort_unstable_by_key(|param| param.id);
             targets.extend(
                 params
                     .iter()
                     .filter(|param| plugin_params::eligible(param))
                     .map(|param| {
-                        let target = format!("param:{}", param.id);
-                        json!({
+                        let target = param_target(insert, param.id);
+                        with_insert(json!({
                             "target": target, "name": param.name, "module": param.module,
                             "min": param.min, "max": param.max, "default": param.default,
                             "stepped": param.flags.stepped, "automated": automated(&target),
-                        })
+                        }))
                     }),
             );
         } else {
             // Keep discovery useful when only the project's snapshots are available.
             targets.extend(track.automation().iter().filter_map(|lane| {
-                let param = lane.param().filter(|param| param.plugin == plugin)?;
-                Some(json!({
+                let (owner, _) = split_param_target(lane.target())?;
+                let param = lane
+                    .param()
+                    .filter(|param| owner == insert && param.plugin == sound.clap_id())?;
+                Some(with_insert(json!({
                     "target": lane.target(), "name": param.name, "module": param.module,
                     "min": param.min, "max": param.max, "default": param.default,
                     "stepped": param.stepped, "automated": true,
-                }))
+                })))
             }));
         }
     }
@@ -77,13 +103,13 @@ fn list<'a>(
     track: Option<&str>,
     target: Option<&str>,
     at: Option<Ticks>,
-    live: impl Fn(&Track) -> Option<&'a StateHandle>,
+    live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Result<Value, CommandError> {
     let row = |track: &Track| -> Result<Value, CommandError> {
         let target = match target {
-            Some(target) if target.starts_with("param:") => {
+            Some(target) if split_param_target(target).is_some() => {
                 let mut target = target.to_owned();
-                prepare_target(track, &mut target, || live(track).cloned())?;
+                prepare_target(track, &mut target, |id, sound| live(id, sound).cloned())?;
                 Some(target)
             }
             target => target.map(str::to_owned),
@@ -143,19 +169,20 @@ fn list<'a>(
 pub(crate) fn prepare_target(
     track: &Track,
     target: &mut String,
-    live: impl FnOnce() -> Option<StateHandle>,
+    live: impl FnOnce(&str, &ClapSound) -> Option<StateHandle>,
 ) -> Result<Option<AutomationParam>, CommandError> {
-    let Some(selector) = target.strip_prefix("param:") else {
+    let Some((insert, selector)) = split_param_target(target) else {
         return Ok(None);
     };
-    let lookup = |error| plugin_params::lookup_error(track.id(), selector, error);
+    let owner = insert.unwrap_or_else(|| track.id());
+    let lookup = |error| plugin_params::lookup_error(owner, selector, error);
     // An explicit ID can refer to a saved lane without the catalog, even to
     // clear a stale lane. Point edits still require it to resolve for this plugin.
     if !selector.is_empty() && selector.bytes().all(|byte| byte.is_ascii_digit()) {
         let id = selector
             .parse::<u32>()
             .map_err(|_overflow| lookup(ParamLookup::Unknown))?;
-        let canonical = format!("param:{id}");
+        let canonical = param_target(insert, id);
         if track
             .automation()
             .iter()
@@ -165,23 +192,30 @@ pub(crate) fn prepare_target(
             return Ok(None);
         }
     }
-    let source = Target::Track(track);
+    let source = if let Some(id) = insert {
+        let sound = track.clap_insert(id).ok_or_else(|| {
+            CommandError::new(
+                "unknown_target",
+                format!("{} has no CLAP insert {id}.", track.id()),
+                "Use automation targets to find controls on this track.",
+            )
+        })?;
+        insert_source(track, id, sound)
+    } else {
+        Target::Track(track)
+    };
     let sound = source.require_sound()?;
     let plugin = sound.clap_id();
-    let params = plugin_params::read(&source, sound, live().as_ref())?;
+    let params = plugin_params::read(&source, sound, live(owner, sound).as_ref())?;
     let param = find_param(&params, selector).map_err(lookup)?;
     if !plugin_params::eligible(param) {
         return Err(CommandError::new(
             "param_not_automatable",
-            format!(
-                "{}: CLAP parameter {selector:?} is not automatable.",
-                track.id()
-            ),
+            format!("{owner}: CLAP parameter {selector:?} is not automatable."),
             "Use automation targets to find visible, writable automation controls.",
         ));
     }
-    *target = format!("param:{}", param.id);
-    Ok(Some(AutomationParam {
+    let descriptor = AutomationParam {
         plugin: plugin.to_owned(),
         name: param.name.clone(),
         module: param.module.clone(),
@@ -189,5 +223,22 @@ pub(crate) fn prepare_target(
         max: param.max,
         default: param.default,
         stepped: param.flags.stepped,
-    }))
+    };
+    *target = param_target(insert, param.id);
+    Ok(Some(descriptor))
+}
+
+fn insert_source<'a>(track: &'a Track, id: &'a str, sound: &'a ClapSound) -> Target<'a> {
+    Target::Effect {
+        id,
+        owner: ("track", track.id()),
+        sound,
+    }
+}
+
+fn param_target(insert: Option<&str>, id: u32) -> String {
+    match insert {
+        Some(insert) => format!("{insert}.param:{id}"),
+        None => format!("param:{id}"),
+    }
 }

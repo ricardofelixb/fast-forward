@@ -120,6 +120,143 @@ fn level_lane_changes_wav_and_measurement_on_disk_and_in_a_session() {
 }
 
 #[test]
+fn insert_lane_selectors_and_targets_are_scoped_to_the_track() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture.clap");
+    for args in [
+        &[
+            "track",
+            "insert",
+            "add",
+            "t1",
+            "clap",
+            "--plugin",
+            "ff.effect",
+        ][..],
+        &["automation", "set", "t1", "i1.param:feedback", "0", "0"],
+        &["automation", "set", "t1", "i1.param:1", "16", "0.9"],
+        &[
+            "automation",
+            "move",
+            "t1",
+            "i1.param:Feedback",
+            "16",
+            "--to",
+            "12",
+        ],
+        &["automation", "enable", "t1", "i1.param:Feedback", "off"],
+    ] {
+        ok(dir, args);
+    }
+    let reply: Value =
+        serde_json::from_slice(&ok(dir, &["automation", "targets", "t1", "--json"])).unwrap();
+    let inserts: Vec<_> = reply["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["insert"] == "i1")
+        .map(|row| (&row["target"], &row["name"]))
+        .collect();
+    assert_eq!(
+        inserts,
+        [
+            (&json!("i1.param:1"), &json!("Feedback")),
+            (&json!("i1.param:2"), &json!("Mix"))
+        ]
+    );
+    let reply: Value = serde_json::from_slice(&ok(
+        dir,
+        &[
+            "automation",
+            "list",
+            "t1",
+            "--target",
+            "i1.param:Feedback",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    let lane = &reply["tracks"][0]["lanes"][0];
+    assert_eq!(lane["target"], "i1.param:1");
+    assert_eq!(lane["status"], "off");
+    assert_eq!(
+        lane["points"],
+        json!([{"beat": 0.0, "value": 0.0}, {"beat": 12.0, "value": 0.9}])
+    );
+    let text = ok(dir, &["automation", "list", "t1"]);
+    assert!(
+        String::from_utf8(text)
+            .unwrap()
+            .contains("i1.param:1 (Feedback) off")
+    );
+    ok(
+        dir,
+        &["automation", "remove", "t1", "i1.param:feedback", "0"],
+    );
+    ok(dir, &["track", "insert", "remove", "t1", "i1"]);
+    let reply: Value = serde_json::from_slice(&ok(
+        dir,
+        &[
+            "automation",
+            "list",
+            "t1",
+            "--target",
+            "i1.param:1",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(reply["tracks"][0]["lanes"][0]["status"], "unresolved");
+    ok(dir, &["automation", "clear", "t1", "i1.param:1"]);
+}
+
+#[test]
+fn feedback_lane_extends_the_audible_tail_of_later_notes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture.clap");
+    Project::new("Feedback ramp")
+        .save(&dir.join("song.ffp"))
+        .unwrap();
+    for args in [
+        &["track", "add", "keys"][..],
+        &["track", "plugin", "t1", "ff.fixture"],
+        &["note", "add", "t1", "C4", "0", "0.125", "--vel", "127"],
+        &["note", "add", "t1", "C4", "16", "0.125", "--vel", "127"],
+        &[
+            "track",
+            "insert",
+            "add",
+            "t1",
+            "clap",
+            "--plugin",
+            "ff.effect",
+        ],
+        &["automation", "set", "t1", "i1.param:feedback", "0", "0"],
+        &["automation", "set", "t1", "i1.param:feedback", "16", "0.9"],
+    ] {
+        ok(dir, args);
+    }
+    // The fixture declares a fixed maximum tail. Measure the signal remaining
+    // in equally delayed windows, not the padding implied by that maximum.
+    let rms = |from, to| {
+        let reply: Value = serde_json::from_slice(&ok(
+            dir,
+            &[
+                "measure", "--track", "t1", "--from", from, "--to", to, "--tail", "0", "--json",
+            ],
+        ))
+        .unwrap();
+        reply["rms_dbfs"].as_f64()
+    };
+    let early = rms("2", "3");
+    let late = rms("18", "19");
+    assert!(early.is_none_or(|db| db < -90.0), "{early:?}");
+    assert!(late.is_some_and(|db| db > -50.0), "{late:?}");
+}
+
+#[test]
 fn saved_parameter_lane_does_not_hide_ambiguous_names() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

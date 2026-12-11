@@ -5,7 +5,8 @@ use serde_json::value::RawValue;
 
 use super::{FileError, Project, Track, TrackKind};
 use crate::{
-    Block, BlockKind, BlockParamType, CatalogPayload, CommandError, Patch, Ticks, registry::VOLUME,
+    Block, BlockKind, BlockParamType, CatalogPayload, CommandError, Patch, Ticks,
+    registry::{VOLUME, id_number},
 };
 
 /// Interpolation between automation breakpoints.
@@ -95,13 +96,13 @@ impl Project {
                 stepped: false,
             });
         }
-        if target.starts_with("param:") {
+        if split_param_target(target).is_some() {
             let param = track
                 .automation()
                 .iter()
                 .find(|lane| lane.target() == target)?
                 .param()?;
-            return param.resolve(track);
+            return param.resolve(track, target);
         }
         let id = target.strip_suffix(".cutoff")?;
         let block = self
@@ -130,12 +131,12 @@ impl Project {
                 self.resolve_automation_target(track, &target)
                     .map(|control| (target, control))
             })
-            .chain(
-                track
-                    .automation()
-                    .iter()
-                    .filter_map(|lane| Some((lane.target.clone(), lane.param()?.resolve(track)?))),
-            )
+            .chain(track.automation().iter().filter_map(|lane| {
+                Some((
+                    lane.target.clone(),
+                    lane.param()?.resolve(track, lane.target())?,
+                ))
+            }))
     }
 
     fn automation_patch(&self, track: &Track) -> Option<&Patch> {
@@ -169,7 +170,7 @@ impl Project {
         }
         new_param
             .filter(|param| param.valid() && canonical_param(target))
-            .and_then(|param| param.resolve(owner))
+            .and_then(|param| param.resolve(owner, target))
             .ok_or_else(|| {
                 CommandError::new(
                     "unknown_target",
@@ -182,16 +183,25 @@ impl Project {
     }
 }
 
+/// Splits a CLAP automation target into its optional insert ID and parameter selector.
+pub fn split_param_target(target: &str) -> Option<(Option<&str>, &str)> {
+    if let Some(selector) = target.strip_prefix("param:") {
+        return Some((None, selector));
+    }
+    let (insert, selector) = target.split_once(".param:")?;
+    id_number(insert, 'i')?;
+    Some((Some(insert), selector))
+}
+
 fn canonical_param(target: &str) -> bool {
-    target
-        .strip_prefix("param:")
-        .is_some_and(|key| key.parse::<u32>().is_ok_and(|id| key == id.to_string()))
+    split_param_target(target)
+        .is_some_and(|(_, key)| key.parse::<u32>().is_ok_and(|id| key == id.to_string()))
 }
 
 /// A snapshot of a CLAP parameter's metadata when its lane was created.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AutomationParam {
-    /// CLAP instrument descriptor ID.
+    /// CLAP instrument or effect descriptor ID.
     pub plugin: String,
     /// Parameter display name.
     pub name: String,
@@ -215,8 +225,13 @@ impl AutomationParam {
             && self.control().contains(self.default)
     }
 
-    fn resolve(&self, track: &Track) -> Option<AutomationTarget> {
-        (track.clap_id() == Some(self.plugin.as_str())).then(|| self.control())
+    fn resolve(&self, track: &Track, target: &str) -> Option<AutomationTarget> {
+        let (insert, _) = split_param_target(target)?;
+        let sound = match insert {
+            Some(id) => track.clap_insert(id),
+            None => track.clap_sound(),
+        }?;
+        (sound.clap_id() == self.plugin).then(|| self.control())
     }
 
     fn control(&self) -> AutomationTarget {
@@ -489,7 +504,7 @@ impl Project {
                     lane.target
                 ))
             };
-            let control = if lane.target.starts_with("param:") {
+            let control = if split_param_target(&lane.target).is_some() {
                 if !canonical_param(&lane.target) {
                     return Err(invalid("must use a decimal parameter ID"));
                 }

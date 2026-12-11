@@ -10,7 +10,8 @@ use std::{
 use ff_clap::{ClapError, Edit, Param, ParamLookup, ParamValue, Preset, PresetStatus, StateHandle};
 use ff_core::{
     CatalogEntry, CatalogId, CatalogKind, CatalogOrigin, ClapSound, Command, CommandError,
-    InsertKind, LIBRARY_PREFIX, Patch, PreparedClapEdit, Project, Track, check_sound_name,
+    InsertKind, LIBRARY_PREFIX, Patch, PreparedClapEdit, Project, check_sound_name,
+    split_param_target,
 };
 use serde_json::json;
 
@@ -173,7 +174,7 @@ pub(crate) fn remove(kind: CatalogKind, reference: &str) -> Result<(), CommandEr
 pub(crate) fn prepare(
     project: &mut Project,
     command: &mut Command,
-    live: impl FnOnce(&Track) -> Option<StateHandle>,
+    live: impl FnOnce(&str, &ClapSound) -> Option<StateHandle>,
 ) -> Result<(), CommandError> {
     let reference = match command {
         Command::AutomationSet {
@@ -181,19 +182,17 @@ pub(crate) fn prepare(
             target,
             param,
             ..
-        } if target.starts_with("param:") => {
-            let track = project.track(track)?;
-            *param = automation::prepare_target(track, target, || live(track))?;
+        } if split_param_target(target).is_some() => {
+            *param = automation::prepare_target(project.track(track)?, target, live)?;
             return Ok(());
         }
         Command::AutomationMove { track, target, .. }
         | Command::AutomationEnable { track, target, .. }
         | Command::AutomationRemove { track, target, .. }
         | Command::AutomationClear { track, target, .. }
-            if target.starts_with("param:") =>
+            if split_param_target(target).is_some() =>
         {
-            let track = project.track(track)?;
-            automation::prepare_target(track, target, || live(track))?;
+            automation::prepare_target(project.track(track)?, target, live)?;
             return Ok(());
         }
         Command::TrackPlugin { track, plugin } => {

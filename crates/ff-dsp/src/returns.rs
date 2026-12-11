@@ -155,7 +155,7 @@ impl ReturnMixer {
                     slot,
                     bypassed: false,
                     ..
-                } => slot.process(frame, time)?,
+                } => slot.process(frame, time, None)?,
                 Stage::Clap { slot, .. } => {
                     slot.advance_bypassed(time);
                     frame

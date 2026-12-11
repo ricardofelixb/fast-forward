@@ -25,7 +25,7 @@ pub use model::{
     CompressorSettings, Cursor, DetectorSource, Document, EQ_BAND_COUNT, EditPhase, EqBand,
     EqBandKind, EqShape, FileError, GestureId, Insert, InsertEffect, InsertKind, Kit, Lane,
     LoopRegion, Master, Note, Outcome, Pad, Point, Project, Return, ReturnEffect, Send, Sounding,
-    Track, TrackKind,
+    Track, TrackKind, split_param_target,
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{

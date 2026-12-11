@@ -169,6 +169,48 @@ fn search_edit_and_cycle_plugin_parameter_lanes() {
 }
 
 #[test]
+fn insert_parameter_readout_keeps_precision_and_falls_back_after_clear() {
+    if !plugin::in_fixture("insert_parameter_readout_keeps_precision_and_falls_back_after_clear") {
+        return;
+    }
+    let handle = session();
+    execute(
+        &handle,
+        "track insert add",
+        &["t1", "clap", "--plugin", "ff.effect"],
+    );
+    execute(&handle, "automation set", &["t1", "i1.param:1", "0", "0"]);
+    execute(
+        &handle,
+        "automation set",
+        &["t1", "i1.param:1", "16", "0.9"],
+    );
+    execute(&handle, "track arm", &["t1"]);
+    let mut ui = frame(&handle);
+    for keypress in [
+        Key::Tab,
+        Key::E,
+        Key::V,
+        Key::V,
+        Key::ArrowRight,
+        Key::ArrowRight,
+    ] {
+        key(&mut ui, keypress);
+    }
+    let precise = readout(&ui, "Feedback 0.4500 [0..0.9]");
+    let rounded = readout(&ui, "Feedback 0 ");
+
+    execute(&handle, "automation clear", &["t1", "i1.param:1"]);
+    ui.step();
+    let volume = readout(&ui, "volume ");
+    let unresolved = readout(&ui, "i1.param:1 unresolved");
+    assert!(
+        precise && volume,
+        "precise={precise}, volume={volume}, rounded={rounded}, unresolved={unresolved}"
+    );
+}
+
+#[test]
 fn keyboard_selection_and_first_drag_use_the_selected_parameter_range() {
     if !plugin::in_fixture("keyboard_selection_and_first_drag_use_the_selected_parameter_range") {
         return;

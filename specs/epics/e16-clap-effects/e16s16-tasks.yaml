@@ -7,13 +7,13 @@ verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p 
 tasks:
   - id: 1
     description: Parse, prepare, resolve, validate and list <insert>.param lanes with e15s08 descriptors, including automation targets rows.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [automation, model]}
     verify: "cargo nextest run --locked -p ff-core && cargo nextest run --locked -p ff-cli --all-features --test automation_params --test automation --test commands"
   - id: 2
     description: Send insert lane edges through ClapSlot offline and live, routing Change::Params by owner with last-sent resets and bypass handling, and update the skill.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [automation, realtime]}
     verify: "cargo nextest run --locked -p ff-dsp && cargo nextest run --locked -p ff-engine --test plugin_automation --test realtime && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

@@ -1,10 +1,11 @@
-use std::mem;
+use std::{mem, sync::Arc};
 
 use ff_clap::BlockTime;
 use ff_core::{CommandError, DetectorSource, EqBandKind, Insert, InsertEffect, Project, Track};
 
 use crate::{
     Compressor, CompressorSettings,
+    automation::{AutomationFrame, ParamLane, prepare_params},
     clap_effect::{ClapSlot, PrepareEffect},
     effects::Stereo,
     eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer},
@@ -15,6 +16,7 @@ pub(crate) struct InsertChain(Box<[Slot]>);
 
 #[derive(Debug)]
 struct Slot {
+    id: u64,
     bypassed: bool,
     processor: Processor,
 }
@@ -57,6 +59,15 @@ impl InsertEdit {
     ) {
         self.chain.prepare_live(track, rate, prepare);
     }
+}
+
+/// Project validation guarantees that a track insert has a numeric i-prefixed ID.
+pub(crate) fn insert_number(insert: &Insert) -> u64 {
+    insert
+        .id()
+        .strip_prefix('i')
+        .and_then(|id| id.parse().ok())
+        .expect("validated insert ID")
 }
 
 pub(crate) fn same_clap_assignment(a: &Insert, b: &Insert) -> bool {
@@ -118,9 +129,30 @@ impl InsertChain {
         for (slot, &index) in edit.chain.0.iter_mut().zip(&edit.previous) {
             if let Some(previous) = index.and_then(|index| self.0.get_mut(index)) {
                 slot.processor.carry_state(&mut previous.processor);
+                if slot.bypassed != previous.bypassed
+                    && let Processor::Clap(clap) = &mut slot.processor
+                {
+                    clap.reset_params();
+                }
             }
         }
         mem::swap(self, &mut edit.chain);
+    }
+
+    pub(crate) fn replace_params(&mut self, id: u64, lanes: &mut Option<Arc<[ParamLane]>>) {
+        if let Some(slot) = self.0.iter_mut().find(|slot| slot.id == id)
+            && let Processor::Clap(clap) = &mut slot.processor
+        {
+            clap.replace_params(lanes);
+        }
+    }
+
+    pub(crate) fn reset_params(&mut self) {
+        for slot in &mut self.0 {
+            if let Processor::Clap(clap) = &mut slot.processor {
+                clap.reset_params();
+            }
+        }
     }
 
     pub(crate) fn detectors(&self) -> impl Iterator<Item = usize> + '_ {
@@ -132,6 +164,7 @@ impl InsertChain {
                         detector: Detector::External(index),
                         ..
                     },
+                ..
             } => Some(*index),
             _ => None,
         })
@@ -177,10 +210,11 @@ impl InsertChain {
         mut frame: Stereo,
         sources: &[Stereo],
         time: BlockTime,
+        automation: AutomationFrame,
     ) -> Result<Stereo, CommandError> {
         for slot in &mut self.0 {
             if !slot.bypassed {
-                frame = slot.processor.process(frame, sources, time)?;
+                frame = slot.processor.process(frame, sources, time, automation)?;
             } else if let Processor::Clap(clap) = &mut slot.processor {
                 clap.advance_bypassed(time);
             }
@@ -198,6 +232,7 @@ impl Slot {
         reuse_eq: bool,
     ) -> Self {
         Self {
+            id: insert_number(insert),
             bypassed: insert.bypassed(),
             processor: Processor::compile(project, track, insert, rate, reuse_eq),
         }
@@ -255,10 +290,10 @@ impl Processor {
                     dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(settings))),
                 }))
             }
-            InsertEffect::Clap(sound) => Self::Clap(Box::new(ClapSlot::new(
-                format!("{} insert {}", track.id(), insert.id()),
-                sound,
-            ))),
+            InsertEffect::Clap(sound) => Self::Clap(Box::new(
+                ClapSlot::new(format!("{} insert {}", track.id(), insert.id()), sound)
+                    .with_params(prepare_params(track, Some(insert.id()))),
+            )),
         }
     }
 
@@ -286,6 +321,7 @@ impl Processor {
         frame: Stereo,
         sources: &[Stereo],
         time: BlockTime,
+        automation: AutomationFrame,
     ) -> Result<Stereo, CommandError> {
         Ok(match self {
             Self::Compressor { dsp, detector } => {
@@ -300,7 +336,7 @@ impl Processor {
                 .as_mut()
                 .expect("installed EQ owns its processor")
                 .process(frame),
-            Self::Clap(clap) => return clap.process(frame, time),
+            Self::Clap(clap) => return clap.process(frame, time, Some(automation)),
             Self::Unavailable => frame,
         })
     }

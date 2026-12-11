@@ -32,7 +32,7 @@ impl Hosted {
             next: 0,
             start: 0,
             processor: None,
-            params: ParamSchedule::new(prepare_params(track)),
+            params: ParamSchedule::new(prepare_params(track, None)),
             tail: false,
         }
     }
