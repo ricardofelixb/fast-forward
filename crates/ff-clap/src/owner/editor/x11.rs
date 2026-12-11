@@ -36,6 +36,14 @@ impl X11 {
             .intern_atom(false, b"WM_DELETE_WINDOW")?
             .reply()?
             .atom;
+        let window_type = connection
+            .intern_atom(false, b"_NET_WM_WINDOW_TYPE")?
+            .reply()?
+            .atom;
+        let dialog = connection
+            .intern_atom(false, b"_NET_WM_WINDOW_TYPE_DIALOG")?
+            .reply()?
+            .atom;
         connection
             .create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
@@ -70,6 +78,27 @@ impl X11 {
         window
             .connection
             .change_property32(PropMode::REPLACE, id, protocols, AtomEnum::ATOM, &[delete])?
+            .check()?;
+        // Tiling window managers can float dialogs without fixed size hints.
+        window
+            .connection
+            .change_property32(
+                PropMode::REPLACE,
+                id,
+                window_type,
+                AtomEnum::ATOM,
+                &[dialog],
+            )?
+            .check()?;
+        window
+            .connection
+            .change_property8(
+                PropMode::REPLACE,
+                id,
+                AtomEnum::WM_CLASS,
+                AtomEnum::STRING,
+                b"fast-forward-plugin\0Fast Forward\0",
+            )?
             .check()?;
         Ok(window)
     }
