@@ -118,6 +118,33 @@ fn transposes_a_sustained_tone_without_losing_level() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "synthesize f32 PCM")]
+fn preserves_tremolo_level() {
+    let middle = RATE as usize..3 * RATE as usize;
+    let block = RATE as usize / 100;
+    for (hz, depth) in [(5.0, 0.3), (5.0, 0.6), (8.0, 0.3)] {
+        let input = Pcm {
+            rate: RATE,
+            frames: (0..4 * RATE)
+                .map(|frame| {
+                    let phase = TAU * f64::from(frame) / f64::from(RATE);
+                    let sample = 0.3 * (1.0 + depth * (hz * phase).sin()) * (220.0 * phase).sin();
+                    [sample as f32; 2]
+                })
+                .collect(),
+        };
+        let shifted = shift_pitch(&input, 500);
+        let worst = input.frames[middle.clone()]
+            .chunks_exact(block)
+            .zip(shifted.frames[middle.clone()].chunks_exact(block))
+            .map(|(before, after)| (20.0 * (rms(after) / rms(before)).log10()).abs())
+            .max_by(f64::total_cmp)
+            .expect("the middle two seconds contain 10 ms blocks");
+        assert!(worst <= 1.0, "{hz} Hz tremolo at depth {depth}: {worst} dB");
+    }
+}
+
+#[test]
 fn keeps_clip_dimensions_and_samples_bounded() {
     for len in [0, 1, RATE / 100, RATE, RATE * 33 / 10] {
         let mut input = tone(RATE, len);
