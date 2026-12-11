@@ -206,6 +206,30 @@ fn send_targets_follow_returns_and_keep_lanes_after_removal() {
 }
 
 #[test]
+fn a_filter_named_send_keeps_its_cutoff_target() {
+    let mut doc = song("pad");
+    for line in [
+        "patch new custom --from pad",
+        "block add custom filter --id send",
+        "track patch t1 custom",
+        "return add echo",
+    ] {
+        edit(&mut doc, line);
+    }
+    let project = doc.project();
+    let track = project.track("t1").unwrap();
+    let targets: Vec<_> = project
+        .automation_targets(track)
+        .map(|(name, _)| name)
+        .collect();
+    assert_eq!(
+        targets,
+        ["volume", "filter1.cutoff", "send.cutoff", "send.r1"]
+    );
+    edit(&mut doc, "automation set t1 send.cutoff 0 200");
+}
+
+#[test]
 fn factory_cutoff_points_do_not_edit_or_copy_the_patch() {
     let mut doc = song("pad");
     let before = doc.project().clone();
