@@ -730,12 +730,12 @@ impl App {
             .show(ui, |ui| {
                 let preferred = timeline::preferred_row_height(ui.spacing().interact_size.y);
                 let pane = ui.max_rect();
-                let (list, lanes) =
+                let (list, timeline_pane) =
                     pane.split_left_right_at_x(pane.left() + width.min(ui.available_width()));
                 let buses = track_list::BusRows::new(list, preferred, project.returns().len());
                 let pane = pane.with_max_y(buses.top());
                 let track_rows = list.with_max_y(buses.top());
-                let lanes = lanes.with_max_y(buses.top());
+                let lanes = timeline_pane.with_max_y(buses.top());
                 let height = lanes.height();
                 self.timeline.layout(lanes, char_width);
                 let mut rows = self.timeline.rows(height, preferred);
@@ -821,7 +821,7 @@ impl App {
                 );
                 match self.focus {
                     Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
-                    Focus::Timeline => piano_roll::outline(ui, lanes, &self.palette),
+                    Focus::Timeline => piano_roll::outline(ui, timeline_pane, &self.palette),
                     Focus::Roll | Focus::Mixer | Focus::Patch => {}
                 }
             });
