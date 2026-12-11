@@ -1,7 +1,7 @@
 id: e19
 slug: scale-and-pitch
 title: "Keep a song in scale and tune its audio"
-scope: specs/epics/e19-scale-and-pitch/scope.yaml
+scope: specs/epics/archive/e19-scale-and-pitch/scope.yaml
 status: planned
 bcps: 78
 stories:

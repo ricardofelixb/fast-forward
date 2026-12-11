@@ -1,19 +1,19 @@
 story_id: e19s12
 title: "Correct an off-scale loop and an untuned kick in one song"
 spec: e19s12-scale-song.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run -p ff-cli --locked --test scale_song && cargo nextest run -p ff-engine --locked --test audio_playback && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
 tasks:
   - id: 1
     description: "Build the saved three-track song through the public CLI, diagnose both clashes, apply only chosen edits, confirm the undo boundary and preserve the passing note."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [integration]}
     verify: "cargo nextest run -p ff-cli --locked --test scale_song"
   - id: 2
     description: "Reopen the saved project, render before/after at equal duration and measure the isolated loop/kick intervals; rerun live playback parity and executed skill examples."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [render]}
     verify: "cargo nextest run -p ff-cli --locked --test scale_song && cargo nextest run -p ff-engine --locked --test audio_playback && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
