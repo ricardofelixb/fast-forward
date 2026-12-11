@@ -294,6 +294,71 @@ fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
 }
 
 #[test]
+fn pass_bands_round_trip_and_only_accept_frequency_and_slope() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let mode = ["-p", "song.ffp"];
+    let disk = |args: &[&str]| run(dir, &mode, args);
+    let list = || disk(&["track", "insert", "list", "t1"])["inserts"][0]["bands"].clone();
+    let edit = |args: &[&'static str]| [&["track", "insert", "eq", "t1", "i1"][..], args].concat();
+    run(dir, &[], &["project", "new", "song.ffp"]);
+    disk(&["track", "insert", "add", "t1", "eq"]);
+    disk(&edit(&["1", "--gain-db", "6"]));
+    disk(&edit(&[
+        "1",
+        "--shape",
+        "high_pass",
+        "--frequency-hz",
+        "80",
+        "--slope",
+        "48",
+    ]));
+    let bands = list();
+    assert_eq!(bands.as_array().unwrap().len(), 8);
+    assert_eq!(
+        bands[0],
+        json!({"kind":"high_pass", "frequency_hz":80.0, "gain_db":0.0, "slope_db":48})
+    );
+    assert_eq!(disk(&["state"])["tracks"][0]["inserts"][0]["bands"], bands);
+    for (args, message) in [
+        (
+            ["1", "--gain-db", "0"],
+            "Gain is not available for a high-pass or low-pass band",
+        ),
+        (["1", "--q", "1"], "Q is only available for a peak band"),
+        (
+            ["2", "--slope", "24"],
+            "Slope is only available for a high-pass or low-pass band",
+        ),
+        (
+            ["1", "--slope", "36"],
+            "EQ slope must be 12, 24 or 48 dB per octave",
+        ),
+        (["9", "--shape", "peak"], "from 1 to 8"),
+    ] {
+        let failure = error(&ff(dir, &mode, &edit(&args)).output().unwrap());
+        assert!(
+            failure["message"].as_str().unwrap().contains(message),
+            "{failure}"
+        );
+    }
+    assert_eq!(list(), bands);
+    disk(&edit(&["1", "--shape", "peak"]));
+    assert_eq!(
+        list()[0],
+        json!({"kind":"peak", "frequency_hz":80.0, "gain_db":0.0, "q":1.0})
+    );
+    disk(&edit(&["8", "--shape", "low_pass"]));
+    assert_eq!(
+        list()[7],
+        json!({"kind":"low_pass", "frequency_hz":10000.0, "gain_db":0.0, "slope_db":24})
+    );
+    disk(&edit(&["8", "--slope", "12"]));
+    disk(&edit(&["8", "--frequency-hz", "9000"]));
+    assert_eq!(list()[7]["slope_db"], 12);
+}
+
+#[test]
 fn invalid_saved_inserts_are_rejected_on_open() {
     let root = tempfile::tempdir().unwrap();
     let dir = root.path();
