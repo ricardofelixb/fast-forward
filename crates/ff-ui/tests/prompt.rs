@@ -567,6 +567,47 @@ fn prompt_shows_measured_key_in_the_result_overlay() {
 }
 
 #[test]
+fn prompt_shows_all_scale_report_rows_and_the_detected_key() {
+    let handle = silent_session();
+    for line in [
+        "scale set D minor",
+        "track add Bass",
+        "clip add t1 0 8",
+        "note add t1 D4 0 4",
+        "note add t1 F4 4 2",
+        "note add t1 A4 6 1",
+        "track add Empty --audio",
+    ] {
+        handle.execute(parse(line).unwrap()).result.unwrap();
+    }
+    let mut harness = window(handle);
+    for (command, expected) in [
+        ("scale detect c1", &["c1 (t1): D minor, confidence"][..]),
+        (
+            "scale report",
+            &[
+                "t1: D minor, confidence",
+                "c1 (t1): D minor, confidence",
+                "t2: no key detected",
+                "Overall: D minor (confidence",
+            ][..],
+        ),
+    ] {
+        harness.event(Event::Text(":".into()));
+        harness.step();
+        harness.event(Event::Text(command.into()));
+        harness.key_press(Key::Enter);
+        harness.step();
+        harness.get_by_label("Command output");
+        for text in expected {
+            harness.get_by_label_contains(text);
+        }
+        harness.key_press(Key::Escape);
+        harness.step();
+    }
+}
+
+#[test]
 fn prompt_shows_scale_check_and_fix_details() {
     let handle = silent_session();
     for line in [
