@@ -76,3 +76,35 @@ fast-forward -p song.ffp automation set t3 volume 31.5 -3
 fast-forward -p song.ffp automation set t3 volume 32 -2
 fast-forward -p song.ffp overview --from 0 --to 48 --json
 ```
+
+## Reverb and delay throws before a change
+
+Give the end of a vocal, lead or stab a tail into the next section without washing out the whole phrase. Add a reverb or delay return, make it fully wet and leave the track's send at its static base. For a return that's only for throws, leave the base at -60 dB. Hold `send.r1` there until the last beat or half beat, rise to -6 dB and go back to -60 dB on the downbeat. The input drops away while the return can still ring.
+
+Here the lead ends where the pad enters at beat 16. The short delay makes the throw audible before the change. Compare `rms_dbfs` from `measure --return r1` on the throw beat with the preceding beat and four-beat window. The throw should be louder. Listen past the downbeat as well to make sure the repeats leave space for the new part.
+
+<!-- file: throw-notes.jsonl -->
+```jsonl
+{"cmd":"note add","args":{"track":"t1","pitch":"E4","start":0,"length":16}}
+{"cmd":"note add","args":{"track":"t3","pitch":"A3","start":16,"length":16}}
+```
+
+<!-- run: delay-throw -->
+```sh
+fast-forward project new song.ffp
+fast-forward -p song.ffp tempo set 120
+fast-forward -p song.ffp track patch t1 factory:lead
+fast-forward -p song.ffp track add Pad --patch factory:pad
+fast-forward -p song.ffp batch < throw-notes.jsonl
+fast-forward -p song.ffp overview --json
+fast-forward -p song.ffp return add Echo --effect delay
+fast-forward -p song.ffp return effect set r1 delay1.time 0.125
+fast-forward -p song.ffp return effect set r1 delay1.feedback 0.35
+fast-forward -p song.ffp return effect set r1 delay1.mix 1
+fast-forward -p song.ffp automation set t1 send.r1 15 -60
+fast-forward -p song.ffp automation set t1 send.r1 15.5 -6
+fast-forward -p song.ffp automation set t1 send.r1 16 -60
+fast-forward -p song.ffp measure --return r1 --from 11 --to 15 --tail 0 --json
+fast-forward -p song.ffp measure --return r1 --from 14 --to 15 --tail 0 --json
+fast-forward -p song.ffp measure --return r1 --from 15 --to 16 --tail 0 --json
+```
