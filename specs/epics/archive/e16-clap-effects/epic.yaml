@@ -1,7 +1,7 @@
 id: e16
 slug: clap-effects
 title: Host CLAP audio-effect plugins on track inserts and returns
-scope: specs/epics/e16-clap-effects/scope.yaml
+scope: specs/epics/archive/e16-clap-effects/scope.yaml
 status: planned
 bcps: 99
 stories:

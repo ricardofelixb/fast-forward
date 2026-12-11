@@ -462,7 +462,7 @@ fn skill_sound_prints_the_linked_guide_and_word_table() {
         headings,
         [
             "Find a sound",
-            "CLAP effects",
+            "Installed CLAP effects",
             "Edit a sound",
             "Reuse sounds in other songs",
             "From words to edits",
@@ -471,6 +471,10 @@ fn skill_sound_prints_the_linked_guide_and_word_table() {
             "Limits",
             "Worked example: Darker bass",
         ]
+    );
+    assert!(
+        text.lines()
+            .any(|line| line == "### Qualify Outer Space 2 on a desktop")
     );
     assert!(run(root, &["skill"]).contains("](references/sound-and-mix.md)"));
 

@@ -67,13 +67,27 @@ Run this musician check outside CI and implementation jobs, on a native Wayland 
 
 Keep the editor checks separate from the sweep so the lane doesn't mask manual edits. With the lane off, try the armed instrument and check mouse drags, menus and redraw while stopped and playing. Change a knob; close and reopen the editor and check that the tweak remains and `status --json` reports `dirty`. Before saving, confirm the edit on a non-silent render. Save, quit and reopen in a fresh session to check the patch and knob again. On Hyprland, check that the fixed-size editor floats at the plugin's size without blank space. In a separate scratch song, open Diva editors on two tracks. If checking for a shared X11 connection, distinguish Diva's sockets from Fast Forward's two parent-window connections. Check input and redraw in both editors, and confirm that closing either leaves the other responsive. Record the compositor and XWayland versions and the sizing and two-window results.
 
-## CLAP effects
+## Installed CLAP effects
 
-Run `fast-forward plugin list --kind effect --json` to find an installed effect's descriptor ID. Add it at the end of a note or audio track's insert chain with `fast-forward track insert add t1 clap --plugin ID`. Replace `ID` with the descriptor ID, not the library filename. Add `-p song.ffp` to edit a project on disk.
+Start with a live song with notes or audio on `t1`. Run `fast-forward plugin list --kind effect --json` and use the echo's descriptor ID for `ID`, not the library filename. Substitute the insert, return and effect IDs returned by the add commands. After adding the effects below and before setting values or loading a preset, look up the plugin's names and ranges with `fast-forward plugin param list i1 --find feedback --json` and `fast-forward automation targets t1 --json`, and its presets with `fast-forward plugin preset list i2 --json`. This example assumes `Feedback` takes `0.8`, `Mix` can be automated from `0` to `1`, and the echo has a `Long` preset.
 
-Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect. Find return effect IDs with `mixer --json`. Run `fast-forward plugin show i1` with either effect ID to open or raise its editor in a running session with audio.
+```sh
+fast-forward track insert add t1 clap --plugin ID
+fast-forward return add Echo
+fast-forward return effect add r1 clap --plugin ID
+fast-forward send set t1 r1 -6
+fast-forward plugin info i1 --json
+fast-forward plugin info i2 --json
+fast-forward plugin param set i1 Feedback 0.8 --json
+fast-forward plugin preset load i2 Long
+fast-forward automation set t1 i1.param:Mix 0 0
+fast-forward automation set t1 i1.param:Mix 4 1
+fast-forward render echo.wav
+```
 
-Use the effect ID, not the owner ID, to read or set a parameter. For an echo insert `i1`, run `fast-forward plugin param list i1 --find feedback --json`, then `fast-forward plugin param set i1 Feedback 0.8 --json` if `Feedback` is writable and `0.8` is in range. Compare `fast-forward measure --track t1 --json` before and after the change. The same commands take a return effect ID; use `measure --return r1` to measure the wet signal.
+Listen past the last note in the WAV and look for a non-null `rms_dbfs` in `fast-forward measure --return r1 --json`. To hear what the insert adds, compare `fast-forward measure --track t1 --json` and the render with the insert bypassed. Omit `--tail` for automatic tails. Add `-p song.ffp` to edit or render on disk. If `plugin preset list` reports `supported: false`, register the installed preset folder with `fast-forward plugin preset folder set ID /path/to/presets`, then list again. The plugin must still accept file-location loads.
+
+Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect. Find return effect IDs with `mixer --json`. Run `fast-forward plugin show i1` with either effect ID to open or raise its editor in a running session with audio. Insert and return effect IDs are plugin targets, not their track or return IDs. Return effects cannot be automated.
 
 Run `fast-forward plugin info i1 --json` to read the plugin's name, vendor, kinds and latency. Pass a track ID for its CLAP instrument. `latency_frames` is the delay reported by the plugin; `buffer_frames` is 64 for a CLAP effect and 0 for an instrument. `latency_ms` is their sum at the project rate, rounded to 0.1 ms. The query reads the live instance when audio is enabled. With `-p` or without live audio, it briefly activates the plugin with its saved state, which can take as long as starting the plugin. Fast Forward reports the delay but does not compensate for it.
 
@@ -83,16 +97,19 @@ With live audio enabled, CLAP inserts and return effects keep ringing after `sto
 
 ### Return chains
 
-Start with a built-in effect, then append a CLAP effect by descriptor ID:
+To combine effects, start with `fast-forward return add Space --effect reverb`, then append the CLAP effect as above. Try `fast-forward return effect bypass r1 reverb1 on` or `fast-forward return effect move r1 i1 1` with the IDs in `mixer --json`. CLAP effects share the track insert ID sequence and don't accept `--id`. Move positions count from 1. `return effect set` only edits built-in effects; use `plugin param set` for CLAP effects. Moving or bypassing a live return effect keeps its instance and tail. `save` captures its state; undoing removal restores the state captured before removal. `render` and `measure --return r1` process effects in chain order. A missing or incompatible effect on a fed return fails with `clap_unavailable` and names the return, effect and plugin IDs. Active CLAP effects delay the wet signal by 64 samples plus their own latency; the dry tracks are not delayed to match. The 30-second automatic tail limit includes return effects.
 
-```sh
-fast-forward return add Space --effect reverb
-fast-forward return effect add r1 clap --plugin ID
-fast-forward return effect bypass r1 reverb1 on
-fast-forward return effect move r1 i1 1
-```
+### Qualify Outer Space 2 on a desktop
 
-Replace `r1` and `i1` with the IDs returned by the add commands. CLAP effects use the same ID sequence as track inserts and don't accept `--id`. Move positions count from 1. Use `mixer --json` to see the signal order, bypass flags, and the CLAP effect's `plugin` and `state_bytes`. Bypassed effects pass audio through unchanged. `return effect set` only edits built-in effects. For a CLAP effect use `plugin param set` with the effect ID. Moving or bypassing a live CLAP return effect keeps its instance and tail. `save` captures its current state; undoing `return effect remove` or `return remove` restores the state captured before removal. `render` and `measure --return r1` process CLAP effects in chain order. A missing or incompatible effect on a fed return fails the render or measurement with `clap_unavailable` and names the return, effect and plugin IDs. Each active CLAP effect delays the wet signal by 64 samples plus its own latency; the dry tracks are not delayed to match. Automatic tails wait for return effects too, within the same 30-second limit.
+Run this musician check outside CI and implementation jobs, on a native Wayland desktop with XWayland and AudioThing Outer Space 2 installed. The fixture does not qualify Outer Space 2.
+
+1. In a new scratch folder with an unused session, run `fast-forward plugin list --kind effect --json`. Record Outer Space 2's ID and `kinds`; get its version from the editor or installer because the list doesn't show it. Check that `fast-forward plugin list --json` still lists instruments, and that the Instrument picker's **Plugins** category doesn't offer Outer Space 2. The unfiltered CLI list can include effects.
+2. If needed, run `fast-forward project new space.ffp`, then run `fast-forward serve space.ffp`. Add a note track with a short, dry patch and staccato notes with gaps over two bars. Add a return, select its mixer strip, and add Outer Space 2 from **Plugins** in the **Return effects** panel. Send the track to the return at -6 dB. Use `fast-forward plugin info i2 --json` (substitute your effect ID) to record `latency_frames` and `latency_ms`.
+3. Play and listen for echoes between notes, after the last note, and after stopping as the tail fades. Open the editor both from **Open editor** in the return panel and with `fast-forward plugin show i2`. Check that Fast Forward hosts the embedded editor, that turning the feedback or time knob changes the live echoes, and that `fast-forward status --json` shows `dirty`.
+4. On a second track, add Outer Space 2 as an insert from the inspector's **Add plugin…** list and open its editor there. Add a built-in EQ above it. Bypass the plugin, move it above the EQ, and remove it, undoing each operation to check that the prior sound returns.
+5. Check that `fast-forward plugin preset list i2 --json` initially reports `supported: false` (use an unregistered plugin in this check). Run `fast-forward plugin preset folder set ID ~/.local/share/AudioThing/Presets/OuterSpace2` with the descriptor ID from step 1. List again and check for `.atp` presets with `source: "folder"` and categories `Factory`, `Supremeja`, `Ping Pong` and `Ry Manning`. Check that `--find ping` narrows the list. Load one by name with `fast-forward plugin preset load i2 "NAME"`. Check that the editor shows the preset, that the echoes change, and that undo restores the prior sound. If the plugin refuses the file with `preset_load_failed`, record its message and continue; registering a folder cannot make file-location loads work. Use `fast-forward plugin param list i2 --find feedback --json` and `plugin param set` to set a knob by its reported name. On the insert track, use `Shift+V` in the timeline to automate an insert parameter and listen for it during playback.
+6. Run `fast-forward render space.wav` and listen for the echo decay after the final note. Check that `fast-forward measure --return r1 --json` (substitute your return ID) reports signal. Save, quit and start `fast-forward serve space.ffp` again. Listen for the same echoes and check both editors for the saved settings. Compare `fast-forward -p space.ffp render reopened.wav` by ear; the files need not be bit-identical.
+7. Record the plugin version, reported latency, preset name and folder load result, return measurement and listening observations. If a step fails or hasn't run, name it and leave Outer Space 2 acceptance pending.
 
 ## Edit a sound
 
@@ -128,15 +145,7 @@ Use the IDs returned by edits and list commands in place of the example insert `
 
 For CLAP lanes, read `automation targets <track> --json` for IDs and ranges, then follow the [installed instrument example](#worked-example-sweep-an-installed-instrument). The lane keeps its saved range until cleared. If the plugin cannot be opened, `automation targets` still lists volume and saved lanes for the assigned plugin. Replacing the instrument or removing its insert leaves the lane `unresolved` in `automation list`; use its saved target to list, disable, or clear it. Clear the old lane before using the same parameter ID on a replacement plugin. For a Level ramp, compare `rms_dbfs` instead of `centroid_hz`.
 
-To automate a delay on track `t3`, find its insert ID and Feedback range in `automation targets t3 --json`. If the insert is `i1` and Feedback takes 0 to 0.9, run:
-
-```sh
-fast-forward automation set t3 i1.param:Feedback 0 0
-fast-forward automation set t3 i1.param:Feedback 16 0.9
-fast-forward automation list t3 --target i1.param:Feedback
-```
-
-Insert lanes update every 64 frames, live and in renders. Bypassing the insert pauses its automation; turning bypass off sends the current value. Return effects have no automation lanes.
+For insert lanes, follow the [installed effect example](#installed-clap-effects). Insert lanes update every 64 frames, live and in renders. Bypassing the insert pauses its automation; turning bypass off sends the current value.
 
 ## Check a mix against a reference
 
