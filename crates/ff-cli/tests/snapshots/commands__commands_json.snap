@@ -4476,7 +4476,7 @@ exit_code: 0
       "undoable": true
     },
     {
-      "example": "fast-forward track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2",
+      "example": "fast-forward track insert eq t1 i1 1 --shape high_pass --frequency-hz 80 --slope 24",
       "group": "track",
       "kind": "edit",
       "name": "track insert eq",
@@ -4507,7 +4507,7 @@ exit_code: 0
         {
           "default": null,
           "help": "Band number, counting from 1",
-          "max": 4,
+          "max": 8,
           "min": 1,
           "name": "band",
           "required": true,
@@ -4517,7 +4517,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Filter shape",
+          "help": "Shape: shelves, peak, or high-pass and low-pass",
           "max": null,
           "min": null,
           "name": "shape",
@@ -4527,12 +4527,14 @@ exit_code: 0
           "values": [
             "low_shelf",
             "peak",
-            "high_shelf"
+            "high_shelf",
+            "high_pass",
+            "low_pass"
           ]
         },
         {
           "default": null,
-          "help": "Peak centre or shelf midpoint",
+          "help": "Peak centre, shelf midpoint or -3 dB corner",
           "max": 20000.0,
           "min": 20.0,
           "name": "frequency-hz",
@@ -4561,6 +4563,17 @@ exit_code: 0
           "required": false,
           "type": "float",
           "unit": "",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "High-pass or low-pass slope in dB per octave",
+          "max": 48,
+          "min": 12,
+          "name": "slope",
+          "required": false,
+          "type": "integer",
+          "unit": null,
           "values": null
         }
       ],

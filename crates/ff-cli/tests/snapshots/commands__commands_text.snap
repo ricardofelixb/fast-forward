@@ -144,7 +144,7 @@ fast-forward track insert list <track>   List a track's inserts in signal order
 fast-forward track insert move <track> <insert> <position>   Move an insert in a track's chain
 fast-forward track insert remove <track> <insert>   Remove an insert from a track
 fast-forward track insert bypass <track> <insert> <on|off>   Set whether an insert is bypassed
-fast-forward track insert eq <track> <insert> <band> [--shape SHAPE] [--frequency-hz NUMBER] [--gain-db NUMBER] [--q NUMBER]   Edit one band of an EQ insert
+fast-forward track insert eq <track> <insert> <band> [--shape SHAPE] [--frequency-hz NUMBER] [--gain-db NUMBER] [--q NUMBER] [--slope DB]   Edit one band of an EQ insert
 fast-forward track insert compressor <track> <insert> [--threshold-db NUMBER] [--ratio NUMBER] [--attack-ms NUMBER] [--release-ms NUMBER] [--makeup-db NUMBER] [--detector SOURCE]   Edit a compressor insert
 fast-forward track remove <track>   Remove a track and its notes
 fast-forward track rename <track> <name>   Rename a track

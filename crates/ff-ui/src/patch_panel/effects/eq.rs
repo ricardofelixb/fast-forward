@@ -9,10 +9,12 @@ use crate::{
 };
 
 type Bands = [EqBand; EQ_BAND_COUNT as usize];
-const SHAPES: [(EqShape, &str); 3] = [
+const SHAPES: [(EqShape, &str); 5] = [
     (EqShape::LowShelf, "Low shelf"),
     (EqShape::Peak, "Peak"),
     (EqShape::HighShelf, "High shelf"),
+    (EqShape::HighPass, "High pass"),
+    (EqShape::LowPass, "Low pass"),
 ];
 
 impl EffectsPanel {
@@ -38,24 +40,15 @@ impl EffectsPanel {
         });
         let stored = bands[self.band];
         let preview = graph.map_or(stored, |(band, _)| band);
-        let (index, bandwidth) = match stored.kind {
-            EqBandKind::LowShelf => (0, None),
-            EqBandKind::Peak { q } => (1, Some(q)),
-            EqBandKind::HighShelf => (2, None),
-        };
+        let current = stored.kind.shape();
+        let (_, label) = SHAPES.into_iter().find(|(shape, _)| *shape == current)?;
         ui.push_id(self.band, |ui| {
-            let shape = self
-                .controls
-                .pick(ui, "Band shape", SHAPES[index].1, |ui, opening| {
-                    SHAPES
-                        .into_iter()
-                        .enumerate()
-                        .find_map(|(i, (shape, label))| {
-                            let selected = i == index;
-                            (choice(ui, selected, label, opening && selected) && !selected)
-                                .then_some(shape)
-                        })
-                });
+            let shape = self.controls.pick(ui, "Band shape", label, |ui, opening| {
+                SHAPES.into_iter().find_map(|(shape, label)| {
+                    let selected = shape == current;
+                    (choice(ui, selected, label, opening && selected) && !selected).then_some(shape)
+                })
+            });
             let mut frequency_hz = self.number(
                 ui,
                 spec,
@@ -64,8 +57,15 @@ impl EffectsPanel {
                 preview.frequency_hz,
                 1.0,
             );
-            let mut gain_db = self.number(ui, spec, "gain-db", "Gain", preview.gain_db, 0.1);
-            let q = bandwidth.and_then(|q| self.number(ui, spec, "q", "Q", q, 0.05));
+            let mut gain_db = if current.is_pass() {
+                None
+            } else {
+                self.number(ui, spec, "gain-db", "Gain", preview.gain_db, 0.1)
+            };
+            let q = match stored.kind {
+                EqBandKind::Peak { q } => self.number(ui, spec, "q", "Q", q, 0.05),
+                _ => None,
+            };
             if let Some((band, true)) = graph {
                 frequency_hz = changed(stored.frequency_hz, band.frequency_hz);
                 gain_db = changed(stored.gain_db, band.gain_db);
@@ -74,11 +74,12 @@ impl EffectsPanel {
                 Command::InsertEq {
                     track: track.to_owned(),
                     insert: insert.to_owned(),
-                    band: u8::try_from(self.band + 1).expect("EQ has four bands"),
+                    band: u8::try_from(self.band + 1).expect("EQ has eight bands"),
                     shape,
                     frequency_hz,
                     gain_db,
                     q,
+                    slope_db: None,
                 }
             })
         })
@@ -138,7 +139,7 @@ impl EffectsPanel {
                     .round()
                     .clamp(*hz.start(), *hz.end());
                 }
-                if delta.y != 0.0 {
+                if delta.y != 0.0 && !band.kind.shape().is_pass() {
                     let gain = ((band.gain_db - f64::from(delta.y) * span) * 10.0).round() / 10.0;
                     band.gain_db = gain.clamp(*db.start(), *db.end());
                 }

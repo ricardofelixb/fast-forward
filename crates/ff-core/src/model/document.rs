@@ -687,9 +687,11 @@ impl Project {
                 frequency_hz,
                 gain_db,
                 q,
+                slope_db,
             } => {
-                self.track_mut(&track)?
-                    .edit_eq(&insert, band, shape, frequency_hz, gain_db, q)?;
+                self.track_mut(&track)?.edit_eq(&insert, band, |band| {
+                    band.edit(shape, frequency_hz, gain_db, q, slope_db)
+                })?;
                 changed
             }
             Command::InsertCompressor {

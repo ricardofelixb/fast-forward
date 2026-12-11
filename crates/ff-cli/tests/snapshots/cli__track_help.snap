@@ -42,7 +42,7 @@ Examples:
   fast-forward track insert move t1 i1 2
   fast-forward track insert remove t1 i1
   fast-forward track insert bypass t1 i1 on
-  fast-forward track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2
+  fast-forward track insert eq t1 i1 1 --shape high_pass --frequency-hz 80 --slope 24
   fast-forward track insert compressor t1 i1 --threshold-db -24 --detector t2
   fast-forward track remove t1
   fast-forward track rename t1 bass

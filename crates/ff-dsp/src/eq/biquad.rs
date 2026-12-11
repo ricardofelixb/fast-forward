@@ -31,8 +31,16 @@ impl Coefficients {
     }
 
     pub(crate) fn butterworth(hz: f64, rate: f64, highpass: bool) -> Self {
+        Self::pass_with_factor(hz, rate, std::f64::consts::FRAC_1_SQRT_2, highpass)
+    }
+
+    pub(super) fn pass(hz: f64, rate: f64, q: f64, highpass: bool) -> Self {
+        Self::pass_with_factor(hz, rate, (2.0 * q).recip(), highpass)
+    }
+
+    fn pass_with_factor(hz: f64, rate: f64, factor: f64, highpass: bool) -> Self {
         let (sin, cos) = (TAU * hz / rate).sin_cos();
-        let alpha = sin * std::f64::consts::FRAC_1_SQRT_2;
+        let alpha = sin * factor;
         let sign = if highpass { -1.0 } else { 1.0 };
         let a0 = 1.0 + alpha;
         let b0 = (1.0 - sign * cos) / (2.0 * a0);
@@ -85,6 +93,10 @@ impl Section {
             coefficients,
             state: [[0.0; 2]; 2],
         }
+    }
+
+    pub(super) const fn is_active(&self) -> bool {
+        self.coefficients.is_some()
     }
 
     pub(crate) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {

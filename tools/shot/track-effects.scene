@@ -8,10 +8,11 @@ ff block set scene-synth filter1.resonance 0.8
 ff clip add t1 0 8
 ff note add t1 C4 0 8
 ff track insert add t1 eq
-ff track insert eq t1 i1 1 --shape peak --gain-db -6 --q 0.8
+ff track insert eq t1 i1 1 --shape high_pass --frequency-hz 80 --slope 24
 ff track insert eq t1 i1 2 --gain-db 7 --q 2.5
 ff track insert eq t1 i1 3 --gain-db -3
 ff track insert eq t1 i1 4 --gain-db 4
+ff track insert eq t1 i1 8 --shape low_pass --frequency-hz 10000 --slope 12
 ff track insert add t1 compressor
 key alt+e
 expect has accent
