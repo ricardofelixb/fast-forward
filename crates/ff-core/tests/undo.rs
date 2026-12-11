@@ -3,8 +3,8 @@
 use std::{path::Path, sync::Arc};
 
 use ff_core::{
-    Command, Document, GestureId, Kind, Outcome, PreparedClapEdit, Project, Ticks, init_patch,
-    registry,
+    Command, Document, GestureId, Kind, Mode, Outcome, PreparedClapEdit, Project, Root, Scale,
+    Ticks, init_patch, registry,
 };
 
 fn edit(name: &str, args: &[&str]) -> Command {
@@ -233,7 +233,12 @@ fn write_import_fixtures(patch_file: &Path, kit_file: &Path) {
 fn prepare_audio_clip_edit(doc: &mut Document, name: &str) -> Option<String> {
     if !matches!(
         name,
-        "audio offset" | "audio gain" | "audio pitch" | "audio fade" | "audio crossfade"
+        "audio offset"
+            | "audio gain"
+            | "audio pitch"
+            | "audio fade"
+            | "audio crossfade"
+            | "scale match"
     ) {
         return None;
     }
@@ -257,6 +262,20 @@ fn prepare_audio_clip_edit(doc: &mut Document, name: &str) -> Option<String> {
         return Some(clip);
     }
     Some(clip)
+}
+
+fn prepared_scale_match(doc: &mut Document, clip: String) -> Command {
+    doc.execute(edit("scale set", &["D", "minor"]))
+        .expect("set the target scale for the fixture");
+    // Supply the analysis result the engine would pass to the document.
+    let detected = Scale {
+        root: Root::E,
+        mode: Mode::Minor,
+    };
+    Command::ScaleMatch {
+        clip,
+        resolved: Some((detected, -200)),
+    }
 }
 
 #[test]
@@ -332,6 +351,11 @@ fn every_edit_round_trips_through_history() {
         let audio_clip = prepare_audio_clip_edit(&mut doc, spec.name);
         let command = if spec.name == "audio import" {
             prepared_audio_import()
+        } else if spec.name == "scale match" {
+            prepared_scale_match(
+                &mut doc,
+                audio_clip.expect("scale match has an audio fixture"),
+            )
         } else if matches!(spec.name, "plugin param set" | "plugin preset load") {
             doc.execute(edit("track plugin", &["t1", "ff.fixture"]))
                 .unwrap();
