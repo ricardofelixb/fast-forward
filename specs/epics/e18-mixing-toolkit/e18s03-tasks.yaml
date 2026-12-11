@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-core --test file && cargo nextest run 
 tasks:
   - id: 1
     description: Model eight bands, the high_pass and low_pass kinds with slope_db, new flat defaults, edit rules, and a bands reader that accepts four or eight entries; add the four-band fixture and file tests.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [model, file-format]}
     verify: "cargo nextest run --locked -p ff-core --test file"

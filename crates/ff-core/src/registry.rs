@@ -9,7 +9,8 @@ use crate::{
     AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
     EqShape, InsertKind, Pitch, Ticks,
     model::inserts::{
-        ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
+        ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, EQ_SLOPES_DB, MAKEUP_DB, RATIO, RELEASE_MS,
+        THRESHOLD_DB,
     },
 };
 
@@ -748,13 +749,15 @@ commands! {
         track: String => TRACK,
         insert: String => INSERT,
         band: u8 => EQ_BAND,
-        shape: Option<EqShape> => param("shape", ParamType::OneOf { values: &["low_shelf", "peak", "high_shelf"] }, false, None, Flag("SHAPE"), "Filter shape"),
+        shape: Option<EqShape> => param("shape", ParamType::OneOf { values: &["low_shelf", "peak", "high_shelf", "high_pass", "low_pass"] }, false, None, Flag("SHAPE"), "Shape: shelves, peak, or high-pass and low-pass"),
         #[serde(rename = "frequency-hz")]
-        frequency_hz: Option<f64> => optional_float("frequency-hz", EQ_FREQUENCY_HZ, "Hz", "Peak centre or shelf midpoint"),
+        frequency_hz: Option<f64> => optional_float("frequency-hz", EQ_FREQUENCY_HZ, "Hz", "Peak centre, shelf midpoint or -3 dB corner"),
         #[serde(rename = "gain-db")]
         gain_db: Option<f64> => optional_float("gain-db", EQ_GAIN_DB, "dB", "Boost or cut"),
         q: Option<f64> => optional_float("q", EQ_Q, "", "Quality factor for a peak band"),
-    } => "track insert eq", Edit, "Edit one band of an EQ insert", "fast-forward track insert eq t1 i1 2 --frequency-hz 1000 --gain-db -3 --q 2";
+        #[serde(rename = "slope")]
+        slope_db: Option<u8> => param("slope", Integer { min: EQ_SLOPES_DB[0] as i64, max: EQ_SLOPES_DB[2] as i64 }, false, None, Flag("DB"), "High-pass or low-pass slope in dB per octave"),
+    } => "track insert eq", Edit, "Edit one band of an EQ insert", "fast-forward track insert eq t1 i1 1 --shape high_pass --frequency-hz 80 --slope 24";
     InsertCompressor {
         track: String => TRACK,
         insert: String => INSERT,
@@ -1350,6 +1353,7 @@ impl Command {
                 frequency_hz: None,
                 gain_db: None,
                 q: None,
+                slope_db: None,
                 ..
             }
             | Self::InsertCompressor {

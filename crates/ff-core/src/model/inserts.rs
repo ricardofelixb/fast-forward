@@ -10,7 +10,7 @@ pub(crate) use compressor::{ATTACK_MS, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_D
 pub use compressor::{CompressorSettings, DetectorSource};
 use eq::FLAT_BANDS;
 pub use eq::{EQ_BAND_COUNT, EqBand, EqBandKind, EqShape};
-pub(crate) use eq::{EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q};
+pub(crate) use eq::{EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, EQ_SLOPES_DB};
 
 /// The effect types supported by the track insert chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +31,7 @@ pub enum InsertEffect {
     /// A parametric equalizer.
     Eq {
         /// Bands in processing order, independent of their frequencies.
+        #[serde(deserialize_with = "eq::deserialize_bands")]
         bands: [EqBand; EQ_BAND_COUNT as usize],
     },
     /// A stereo compressor.
@@ -128,17 +129,14 @@ impl Track {
         &mut self,
         id: &str,
         band: u8,
-        shape: Option<EqShape>,
-        frequency_hz: Option<f64>,
-        gain_db: Option<f64>,
-        q: Option<f64>,
+        edit: impl FnOnce(&mut EqBand) -> Result<(), CommandError>,
     ) -> Result<(), CommandError> {
         let index = self.insert_index(id)?;
         let InsertEffect::Eq { bands } = &mut self.inserts[index].effect else {
             return Err(wrong_kind(id, "EQ"));
         };
         // Command::validate checks the 1-based range.
-        bands[usize::from(band - 1)].edit(shape, frequency_hz, gain_db, q)
+        edit(&mut bands[usize::from(band - 1)])
     }
 
     fn insert_index(&self, id: &str) -> Result<usize, CommandError> {
