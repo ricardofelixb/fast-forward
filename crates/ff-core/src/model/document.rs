@@ -1030,6 +1030,7 @@ impl Project {
             | Command::Render { .. }
             | Command::Measure { .. }
             | Command::Spectrum { .. }
+            | Command::Clash { .. }
             | Command::Undo
             | Command::Redo
             | Command::Save { .. }

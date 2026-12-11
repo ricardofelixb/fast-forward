@@ -977,6 +977,12 @@ commands! {
         to: Option<Ticks> => AUDIO_TO,
         tail: Option<f64> => AUDIO_TAIL,
     } => "spectrum", Query, "Read 1/3-octave band levels", "fast-forward spectrum --track t1 --from 0 --to 16 --json";
+    Clash {
+        track: String => TRACK,
+        other: Option<String> => param("other", TrackId, false, None, Positional, "Other track ID; defaults to the rest of the mix"),
+        from: Option<Ticks> => AUDIO_FROM,
+        to: Option<Ticks> => AUDIO_TO,
+    } => "clash", Query, "Find frequency ranges two tracks share", "fast-forward clash t1 t2 --json";
     Render {
         file: String => param("file", ParamType::FilePath, true, None, Positional, "Path of the output WAV"),
         from: Option<Ticks> => AUDIO_FROM,
@@ -1271,11 +1277,19 @@ impl Command {
                 "--pad requires --track.",
                 "Pass the ID of a track with a kit assigned.",
             )),
+            Self::Clash {
+                track,
+                other: Some(other),
+                ..
+            } if track == other => Err(self
+                .spec()
+                .arg_error("track and other must be different tracks")),
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
             | Self::Measure { from, to, .. }
-            | Self::Spectrum { from, to, .. } => check_range(*from, *to),
+            | Self::Spectrum { from, to, .. }
+            | Self::Clash { from, to, .. } => check_range(*from, *to),
             Self::TrackAdd { audio, patch, .. } => check_track_add(*audio, patch.is_some()),
             Self::AutomationSet { beat, .. } | Self::AutomationRemove { beat, .. } => {
                 check_song_beats(Some(*beat))

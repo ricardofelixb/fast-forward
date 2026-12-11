@@ -403,6 +403,7 @@ fn each_registry_example_runs_against_a_fixture() {
                 seed_audio_for_example(dir, spec.name);
             }
             "audio measure" | "audio tempo" => copy_tone(&dir.join("take.wav")),
+            "clash" => drop(edit(dir, &["track", "add", "bass"])),
             "plugin preset folder set" | "plugin preset folder remove" => {
                 seed_preset_folder(dir, spec.name);
             }

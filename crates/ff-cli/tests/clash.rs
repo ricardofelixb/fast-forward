@@ -58,7 +58,7 @@ fn song(root: &Path) {
     for args in [
         &["audio", "import", "full.wav"][..],
         &["track", "add", "bass", "--patch", "factory:sub-bass"],
-        &["note", "add", "t2", "C2", "0", "4"],
+        &["note", "add", "t2", "C3", "0", "4"],
     ] {
         success(saved(root, args));
     }
@@ -84,6 +84,19 @@ fn clash_suggests_an_eq_cut_and_reports_less_overlap_after_the_cut() {
         })
         .unwrap_or_else(|| panic!("no bass clash in {first}"));
     assert!((0.1..=12.0).contains(&range["q"].as_f64().unwrap()));
+    let text = success(saved(root, &args[..args.len() - 1]));
+    let text = String::from_utf8(text).unwrap();
+    assert!(
+        text.lines().any(|line| {
+            line.contains(" Hz  centre ")
+                && line.contains(" Hz  Q ")
+                && line.contains("  overlap ")
+                && line.contains("%  t1 ")
+                && line.contains(" dBFS  t2 ")
+                && line.ends_with(" dBFS  louder t2")
+        }),
+        "{text}"
+    );
     let (low, high) = (
         range["low_hz"].as_f64().unwrap(),
         range["high_hz"].as_f64().unwrap(),
@@ -122,7 +135,8 @@ fn clash_suggests_an_eq_cut_and_reports_less_overlap_after_the_cut() {
     let after = reply(saved(root, &args));
     assert!(overlap(&after) < overlap(&first), "{range}\n{after}");
 
-    let _session = live::Live::start_with_project(root, Some("song.ffp"));
+    let _session = live::Live::start(root);
+    success(live::run(root, &["open", "../server/song.ffp"]));
     assert_eq!(reply(live::run(root, &args)), after);
 }
 
@@ -135,9 +149,15 @@ fn rest_excludes_the_named_track_and_its_sends_and_clears_solos() {
     let baseline = read();
     assert_eq!(baseline["b"], json!({"scope":"rest","track":"t1"}));
     assert_eq!(baseline["to"], 8.0);
-    assert!(!baseline["ranges"].as_array().unwrap().is_empty());
+    assert_ne!(baseline["ranges"], json!([]));
+    let after_bass = reply(saved(
+        root,
+        &["clash", "t1", "--from", "6", "--to", "8", "--json"],
+    ));
+    assert_eq!(after_bass["ranges"], json!([]));
     for args in [
         &["master", "volume", "-50"][..],
+        &["master", "limiter", "on", "--gain-db", "18"],
         &["track", "solo", "t1", "on"],
         &["track", "solo", "t2", "on"],
         &["return", "add", "room", "--effect", "reverb"],
@@ -155,11 +175,12 @@ fn rest_excludes_the_named_track_and_its_sends_and_clears_solos() {
     success(saved(root, &["track", "mute", "t2", "on"]));
     let muted = read();
     assert_eq!(muted["ranges"], json!([]));
+    assert_eq!(success(saved(root, &["clash", "t1"])), b"No clashes\n");
     assert!(muted["bands"].as_array().unwrap().iter().all(|band| {
         band["overlap"] == 0.0 && band["a_db"].is_null() && band["b_db"].is_null()
     }));
     let isolated = reply(saved(root, &["clash", "t1", "t2", "--json"]));
-    assert!(!isolated["ranges"].as_array().unwrap().is_empty());
+    assert_ne!(isolated["ranges"], json!([]));
 }
 
 #[test]

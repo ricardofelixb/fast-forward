@@ -14,8 +14,8 @@ use ff_engine::{
     media::AudioInfo,
     midi::MidiPortStatus,
     query::{
-        AudioMeasureReport, Comparison, MeasureReport, Measurement, SpectrumReport, TempoReport,
-        WavReport, command_catalog,
+        AudioMeasureReport, ClashReport, Comparison, Louder, MeasureReport, Measurement, Source,
+        SpectrumReport, TempoReport, WavReport, command_catalog,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -176,6 +176,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "render" => rendered(&serde_json::from_value(data)?, json),
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
+        "clash" => clash(&serde_json::from_value(data)?),
         "audio info" => audio_info(&serde_json::from_value(data)?),
         "audio measure" => audio_measured(&serde_json::from_value(data)?),
         "audio tempo" => audio_tempo(&serde_json::from_value(data)?),
@@ -1360,6 +1361,40 @@ fn spectrum(report: &SpectrumReport, json: bool) -> Result<()> {
             band.hz,
             level(band.level_db, "dBFS"),
             level(band.relative_db, "dB"),
+        )?;
+    }
+    Ok(())
+}
+
+fn clash(report: &ClashReport) -> Result<()> {
+    fn label(source: &Source) -> &str {
+        match source {
+            Source::Track { track } => track,
+            Source::Rest { .. } => "rest",
+        }
+    }
+
+    let mut out = io::stdout().lock();
+    if report.reading.ranges.is_empty() {
+        writeln!(out, "No clashes")?;
+    }
+    let (a, b) = (label(&report.a), label(&report.b));
+    for range in &report.reading.ranges {
+        let louder = match range.louder {
+            Louder::A => a,
+            Louder::B => b,
+            Louder::Even => "even",
+        };
+        writeln!(
+            out,
+            "{:.0}–{:.0} Hz  centre {:.0} Hz  Q {:.1}  overlap {:.0}%  {a} {:.1} dBFS  {b} {:.1} dBFS  louder {louder}",
+            range.low_hz,
+            range.high_hz,
+            range.centre_hz,
+            range.q,
+            100.0 * range.overlap,
+            range.a_db,
+            range.b_db,
         )?;
     }
     Ok(())

@@ -14,15 +14,15 @@ use ff_core::{
     Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
-    AudioPool, MeterReading, Render, SAMPLE_RATE, SpectrumReading, StripLevel, TempoEstimate,
-    compare_windows, estimate_tempo,
+    AudioPool, ClashReading, MeterReading, Render, SAMPLE_RATE, SpectrumReading, StripLevel,
+    TempoEstimate, compare_windows, estimate_tempo,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use self::plugin_target::Target;
 
-pub use ff_dsp::{Comparison, Measurement};
+pub use ff_dsp::{Comparison, Louder, Measurement};
 
 pub use crate::query_wav::WavReport;
 use crate::{
@@ -57,6 +57,38 @@ pub struct SpectrumReport {
     /// Band levels and the full-band reference.
     #[serde(flatten)]
     pub reading: SpectrumReading,
+}
+
+/// Simultaneous frequency ranges for a track and another track or the rest of the mix.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ClashReport {
+    /// First source, always an isolated track.
+    pub a: Source,
+    /// Second source, either an isolated track or the rest of the mix.
+    pub b: Source,
+    /// Start in beats.
+    pub from: f64,
+    /// End in beats, without any tail.
+    pub to: f64,
+    /// Clashing ranges and individual band readings.
+    #[serde(flatten)]
+    pub reading: ClashReading,
+}
+
+/// A track ID and how it was used for a clash render.
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "scope", rename_all = "snake_case")]
+pub enum Source {
+    /// Rendered this track in isolation.
+    Track {
+        /// The isolated track.
+        track: String,
+    },
+    /// Rendered the rest of the mix before the master.
+    Rest {
+        /// The track omitted from the mix.
+        track: String,
+    },
 }
 
 /// Audio measurement at a file's native sample rate.
@@ -249,6 +281,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::PatchExport { .. }
             | Command::Measure { .. }
             | Command::Spectrum { .. }
+            | Command::Clash { .. }
             | Command::Render { .. }
     )
 }
@@ -378,6 +411,22 @@ fn render_query(project: &Project, path: Option<&Path>, command: &Command) -> Re
                     measurement: render.try_measure()?,
                 })
             }
+        }
+        Command::Clash {
+            track,
+            other,
+            from,
+            to,
+        } => {
+            command.validate()?;
+            json!(clash(
+                project,
+                path,
+                track,
+                other.as_deref(),
+                from.unwrap_or(Ticks::ZERO),
+                *to
+            )?)
         }
         Command::Render {
             file,
@@ -576,6 +625,50 @@ fn audio_compare(a: &Path, b: &Path, tempo: f64, window: f64, from: f64) -> Resu
         "tempo": tempo, "window": window, "seconds_a": pcm_a.seconds(), "seconds_b": pcm_b.seconds(),
         "identical": comparison.identical, "windows": comparison.windows, "changed": comparison.changed,
     }))
+}
+
+fn clash(
+    project: &Project,
+    path: Option<&Path>,
+    track: &str,
+    other: Option<&str>,
+    from: Ticks,
+    to: Option<Ticks>,
+) -> Result<ClashReport> {
+    project.track(track)?;
+    let (rest, b) = if let Some(other) = other {
+        project.track(other)?;
+        (
+            None,
+            Source::Track {
+                track: other.into(),
+            },
+        )
+    } else {
+        (
+            Some(project.mix_without_track(track)?),
+            Source::Rest {
+                track: track.into(),
+            },
+        )
+    };
+    let pool = render_pool(project, path, SAMPLE_RATE)?;
+    let render = |project, track| {
+        Render::with_audio(project, &pool, track, from, to, Some(0.0), SAMPLE_RATE)?
+            .prepare_plugins()
+    };
+    let a_render = render(project, Some(track))?;
+    let b_render = render(rest.as_ref().unwrap_or(project), other)?;
+    let (from, a_end) = a_render.beat_range();
+    Ok(ClashReport {
+        a: Source::Track {
+            track: track.into(),
+        },
+        b,
+        from,
+        to: a_end.max(b_render.beat_range().1),
+        reading: a_render.try_clash(b_render)?,
+    })
 }
 
 fn scoped_render(

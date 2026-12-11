@@ -320,7 +320,8 @@ impl Render {
     }
 
     /// Compares the remaining audio of two renders, aligning their first samples.
-    /// Use the same start beat for both and a zero tail to cut at the requested end.
+    /// Use the same start beat for both and a zero tail to cut at an explicit end.
+    /// Without explicit ends, both stop at the later natural end, without a tail.
     ///
     /// # Errors
     /// Returns an error for mismatched sample rates or a failing CLAP plugin.
@@ -332,6 +333,17 @@ impl Render {
                 "Cannot compare renders at different sample rates.",
                 "Render both sources at the same rate.",
             ));
+        }
+        if self.cutoff.is_none() && other.cutoff.is_none() {
+            let end = self
+                .mixer
+                .last_end
+                .unwrap_or(0.0)
+                .max(other.mixer.last_end.unwrap_or(0.0));
+            self.limit = frames(end, rate);
+            other.limit = self.limit;
+            self.required_quiet = 0;
+            other.required_quiet = 0;
         }
         clash::render(&mut self, &mut other, rate)
     }

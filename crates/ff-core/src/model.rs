@@ -207,6 +207,26 @@ impl Project {
         track.soloed() || (!track.muted() && !self.any_soloed())
     }
 
+    /// Copies the mix with one track and its sends muted, all solos cleared, and a flat master.
+    /// Existing mutes on other tracks and returns are preserved.
+    ///
+    /// # Errors
+    /// Returns `unknown_track` if the excluded track does not exist.
+    pub fn mix_without_track(&self, id: &str) -> Result<Self, CommandError> {
+        let excluded = self.track_index(id)?;
+        let mut mix = self.clone();
+        for (index, track) in mix.tracks.iter_mut().enumerate() {
+            if index == excluded || track.soloed() {
+                let track = Arc::make_mut(track);
+                track.soloed = false;
+                track.muted |= index == excluded;
+            }
+        }
+        mix.master.volume_db = 0.0;
+        mix.master.limiter = false;
+        Ok(mix)
+    }
+
     /// Numeric suffix that the next successful note addition will receive.
     pub fn next_note_number(&self) -> u64 {
         self.next_id.note
