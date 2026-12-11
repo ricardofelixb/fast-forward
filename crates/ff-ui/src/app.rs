@@ -1233,7 +1233,10 @@ impl App {
                     let armed = self.handle.status().armed;
                     let selected = self
                         .selected_index(&fresh, armed.as_deref())
-                        .map(|index| fresh.tracks()[index].id());
+                        .map(|index| fresh.tracks()[index].id())
+                        .or(armed
+                            .as_deref()
+                            .filter(|_| matches!(shortcut, keys::TimelineShortcut::Enter)));
                     let result = self.timeline.key(shortcut, &fresh, selected);
                     self.apply_timeline(ctx, result, generation);
                     if self.prompt.active
@@ -1960,6 +1963,7 @@ impl App {
     }
 
     fn open_roll(&mut self) {
+        self.strip_override = None;
         self.drawer.open = true;
         self.focus = Focus::Roll;
     }

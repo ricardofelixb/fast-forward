@@ -146,6 +146,7 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
     let handle = session();
     execute(&handle, "track add", &["Bass"]);
     execute(&handle, "track insert add", &["t2", "eq"]);
+    execute(&handle, "clip add", &["t2", "0", "4"]);
     execute(&handle, "return add", &["Room", "--effect", "reverb"]);
     let mut ui = mixer(&handle);
     assert!(ui.query_by_label("Return effects").is_none());
@@ -164,6 +165,27 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
     click(&mut ui, master, 1);
     ui.get_by_label("Master effects");
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+
+    let room = control(&ui, "Room", 0);
+    click(&mut ui, room, 1);
+    let track_header = ui.get_by_label_contains("t2 Bass").rect();
+    click(&mut ui, track_header.right_center() + vec2(10.0, 0.0), 1);
+    ui.get_by_label_contains("Track effects · 1");
+    assert!(ui.query_by_label("Return effects").is_none());
+
+    let room = control(&ui, "Room", 0);
+    click(&mut ui, room, 1);
+    for key in [Key::Tab, Key::Tab, Key::Tab, Key::Enter] {
+        ui.key_press(key);
+        ui.step();
+    }
+    ui.get_by_label("Mixer");
+    assert!(ui.query_by_label("Return effects").is_none());
+    ui.get_by_label_contains("Track effects · 1");
+    // Enter now acts on the piano roll rather than the arrangement.
+    ui.key_press(Key::Enter);
+    ui.step();
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.notes().len(), 1);
 }
 
 #[test]
