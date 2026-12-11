@@ -678,6 +678,22 @@ fn skill_mix_automation_rides_follow_section_density() {
     assert!(after < before, "section RMS spread: {before} -> {after} dB");
 }
 
+#[test]
+fn skill_mix_automation_throws_the_delay_before_the_change() {
+    let replies = run_mix_automation_example("delay-throw").unwrap();
+    let rms = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        data["rms_dbfs"].as_f64().expect("return RMS")
+    };
+    let bar = rms("fast-forward -p song.ffp measure --return r1 --from 11 --to 15 --tail 0 --json");
+    let beat =
+        rms("fast-forward -p song.ffp measure --return r1 --from 14 --to 15 --tail 0 --json");
+    let throw =
+        rms("fast-forward -p song.ffp measure --return r1 --from 15 --to 16 --tail 0 --json");
+    assert!(throw - beat >= 20.0, "return RMS: {beat} -> {throw} dBFS");
+    assert!(throw > bar, "return RMS: {bar} -> {throw} dBFS");
+}
+
 fn run_targeted_example(root: &Path, name: &str) -> Result<[BTreeMap<String, String>; 2]> {
     let text = run(root, &["skill", "--reference", "targeted-edits"]);
     let script = marked_block(&text, &format!("<!-- run: {name} -->"), "sh")?;
