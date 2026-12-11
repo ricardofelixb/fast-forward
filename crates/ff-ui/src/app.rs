@@ -1932,6 +1932,7 @@ impl App {
                 .patch()
                 .and_then(|reference| project.resolve_kit(reference).ok())
                 .map(|(kit, _)| kit),
+            scale: project.scale().copied(),
             bar: self.timeline.cursor_beat(),
         }
     }

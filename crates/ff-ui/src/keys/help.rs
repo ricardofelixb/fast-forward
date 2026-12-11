@@ -38,6 +38,7 @@ const ROLL_KEYS: &[HelpRow] = &[
     ("Ctrl+C", "Copy selected notes"),
     ("Ctrl+V", "Paste at the cursor"),
     ("Ctrl+U", "Quantize selection to grid"),
+    ("Ctrl+K", "Snap notes to the song scale"),
     ("G / Shift+G", "More / less swing on selection"),
     ("[ / ]", "Finer / coarser grid"),
     ("Ctrl+= / -", "Zoom time"),

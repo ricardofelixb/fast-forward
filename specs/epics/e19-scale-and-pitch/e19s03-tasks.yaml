@@ -1,25 +1,25 @@
 story_id: e19s03
 title: "Show the scale in the piano roll and snap notes with Ctrl+K"
 spec: e19s03-piano-roll-scale.md
-status: failing
+status: passing
 bcps: 4
 verify: "cargo nextest run -p ff-ui --locked --test piano_roll_view && cargo nextest run -p ff-ui --locked --test piano_roll_keys --test shell && bash tools/shot.sh scale-roll && test -s target/shots/scale-roll-dark.png && test -s target/shots/scale-roll-light.png"
 tasks:
   - id: 1
     description: "Shade out-of-scale rows, mark notes and preserve kit, selection and no-scale appearance."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [window]}
     verify: "cargo nextest run -p ff-ui --locked --test piano_roll_view"
   - id: 2
     description: "Route Ctrl+K through one scale fix command, preserve selection, and document the binding in roll help."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [notes]}
     verify: "cargo nextest run -p ff-ui --locked --test piano_roll_keys --test shell"
   - id: 3
     description: "Add the scale-roll scene with both in-scale and off-scale notes and inspect dark and light pictures."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [scene]}
     verify: "bash tools/shot.sh scale-roll && test -s target/shots/scale-roll-dark.png && test -s target/shots/scale-roll-light.png"

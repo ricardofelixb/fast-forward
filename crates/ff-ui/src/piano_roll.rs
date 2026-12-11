@@ -7,7 +7,7 @@ use std::{
 };
 
 use egui::{Rect, Sense, Ui, Vec2};
-use ff_core::{Clip, Kit, Note, Project, Ticks, Track};
+use ff_core::{Clip, Kit, Note, Project, Scale, Ticks, Track};
 use ff_engine::Status;
 use serde_json::Value;
 
@@ -50,6 +50,7 @@ pub(crate) struct Target<'a> {
     pub(crate) track: &'a Arc<Track>,
     pub(crate) clip: Option<&'a Clip>,
     pub(crate) kit: Option<&'a Kit>,
+    pub(crate) scale: Option<Scale>,
     pub(crate) bar: f64,
 }
 
@@ -181,6 +182,12 @@ impl Roll {
                 editor.selected = ids
                     .iter()
                     .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+            } else if let Some(fixed) = reply.get("fixed").and_then(Value::as_array) {
+                editor.selected = fixed
+                    .iter()
+                    .filter_map(|entry| entry.get("note").and_then(Value::as_str))
                     .map(str::to_owned)
                     .collect();
             } else if let Some(id) = reply.get("note").and_then(Value::as_str) {
@@ -338,6 +345,7 @@ mod tests {
             track,
             clip: track.clips().first(),
             kit: None,
+            scale: None,
             bar: 4.0,
         };
         let palette = Palette::default();

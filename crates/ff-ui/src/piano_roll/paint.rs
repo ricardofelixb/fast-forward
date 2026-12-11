@@ -1,5 +1,5 @@
 use egui::{Align2, Color32, FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, pos2};
-use ff_core::{Clip, pitch_name};
+use ff_core::{Clip, PitchSet, pitch_name};
 use ff_engine::Status;
 
 use super::{
@@ -35,7 +35,8 @@ pub(super) fn draw(
     );
     let gutter = Rect::from_min_max(pos2(outer.left(), grid.top()), grid.left_bottom());
     let painter = ui.painter().with_clip_rect(grid);
-    draw_grid_rows(&painter, grid, view, palette);
+    let scale = ScaleGuide::for_target(target);
+    draw_grid_rows(&painter, grid, view, scale, palette);
     let ruler_painter = ui.painter().with_clip_rect(ruler);
     ruler_painter.rect_filled(ruler, 0, palette.dark_background);
     let x = |beat| grid.left() + view.x_of(beat);
@@ -103,7 +104,9 @@ pub(super) fn draw(
             lane.stem(start, value, fill, selected, held);
         }
         if in_grid {
-            draw_note(&painter, rect, fill, selected, palette);
+            let off_scale =
+                scale.is_some_and(|scale| scale.excludes(view.pitch_at(local.center().y)));
+            draw_note(&painter, rect, fill, selected, off_scale, palette);
         }
     }
     if let Some(lane) = velocity {
@@ -129,13 +132,28 @@ fn draw_playhead(ui: &Ui, ruler: Rect, grid: Rect, head: f32, colour: Color32) {
     }
 }
 
-fn draw_note(painter: &Painter, rect: Rect, fill: Color32, selected: bool, palette: &Palette) {
+fn draw_note(
+    painter: &Painter,
+    rect: Rect,
+    fill: Color32,
+    selected: bool,
+    off_scale: bool,
+    palette: &Palette,
+) {
     let edge = if selected {
-        palette.foreground
+        (1.0, palette.foreground)
+    } else if off_scale {
+        (2.0, palette.yellow)
     } else {
-        palette.background
+        (1.0, palette.background)
     };
-    painter.rect(rect, 0, fill, (1.0, edge), StrokeKind::Inside);
+    painter.rect(rect, 0, fill, edge, StrokeKind::Inside);
+    if selected && off_scale {
+        let inner = rect.shrink(1.0);
+        if inner.is_positive() {
+            painter.rect_stroke(inner, 0, (2.0, palette.yellow), StrokeKind::Inside);
+        }
+    }
 }
 
 fn dim_outside_clip(
@@ -288,18 +306,47 @@ fn pitch_rows(rect: Rect, view: View) -> impl Iterator<Item = (u8, Rect, bool)> 
         })
 }
 
-fn draw_grid_rows(painter: &Painter, grid: Rect, view: View, palette: &Palette) {
-    for (_, row, black) in pitch_rows(grid, view) {
-        painter.rect_filled(
-            row,
-            0,
-            if black {
-                palette.dark_background
-            } else {
-                palette.background
-            },
-        );
-        painter.hline(row.x_range(), row.top(), (1.0, palette.lighter_background));
+#[derive(Clone, Copy)]
+struct ScaleGuide {
+    root: u8,
+    classes: PitchSet,
+}
+
+impl ScaleGuide {
+    fn for_target(target: Target<'_>) -> Option<Self> {
+        let scale = target.scale.filter(|_| target.kit.is_none())?;
+        Some(Self {
+            root: scale.root.pitch_class(),
+            classes: scale.pitch_classes(),
+        })
+    }
+
+    fn excludes(self, pitch: u8) -> bool {
+        !self.classes.contains(pitch % 12)
+    }
+}
+
+fn draw_grid_rows(
+    painter: &Painter,
+    grid: Rect,
+    view: View,
+    scale: Option<ScaleGuide>,
+    palette: &Palette,
+) {
+    for (pitch, row, black) in pitch_rows(grid, view) {
+        let shaded = scale.map_or(black, |scale| scale.excludes(pitch));
+        let fill = if shaded {
+            palette.dark_background
+        } else {
+            palette.background
+        };
+        let line = if scale.is_some_and(|scale| scale.root == pitch % 12) {
+            palette.accent
+        } else {
+            palette.lighter_background
+        };
+        painter.rect_filled(row, 0, fill);
+        painter.hline(row.x_range(), row.top(), (1.0, line));
     }
 }
 
