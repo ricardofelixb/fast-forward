@@ -483,10 +483,19 @@ fn skill_sound_prints_the_linked_guide_and_word_table() {
         .filter(|line| line.starts_with("| "))
         .skip(1) // Table header.
         .collect();
-    assert_eq!(rows.len(), 8);
+    assert_eq!(rows.len(), 9);
     for row in rows {
         assert!(row.contains("`fast-forward "), "{row}");
     }
+
+    let send = text.find("fast-forward send set t1 r1 -6\n```").unwrap();
+    let lookup = text
+        .find("fast-forward plugin param list i1 --find feedback --json")
+        .unwrap();
+    let info = text
+        .find("```sh\nfast-forward plugin info i1 --json")
+        .unwrap();
+    assert!(send < lookup && lookup < info);
 }
 
 #[test]
@@ -611,6 +620,104 @@ fn skill_mixing_runs_the_documented_role_balance() {
     assert!(mix["lufs"].is_number(), "{mix}");
     let reduction = mix["limiter_reduction_db"].as_f64().unwrap();
     assert!((-4.0..0.0).contains(&reduction), "{mix}");
+}
+
+#[test]
+fn skill_mixing_carves_the_full_mix_around_the_bass() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let text = run(root, &["skill", "--reference", "mixing"]);
+    let replies = run_example(root, &text, "carve-low-end").unwrap();
+    let reply = |command: &str| -> Value { serde_json::from_str(&replies[command]).unwrap() };
+    let cutoff = 120.0_f64;
+    assert!(replies.contains_key(&format!(
+        "fast-forward -p song.ffp track insert eq t3 i1 1 --shape high_pass --frequency-hz {cutoff} --slope 24"
+    )));
+    let before = reply("fast-forward -p song.ffp clash t3 t4 --to 16 --json");
+    let after = reply("fast-forward -p song.ffp clash t3 t4 --from 0 --to 16 --json");
+    assert!(
+        before["ranges"].as_array().unwrap().iter().any(|range| {
+            let upper_edge = range["high_hz"].as_f64().unwrap();
+            range["low_hz"].as_f64().unwrap() < 200.0
+                && (cutoff / upper_edge).log2().abs() <= 1.0 / 3.0
+        }),
+        "{before}"
+    );
+
+    let mut shared_lows = 0;
+    for (a, b) in before["bands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(after["bands"].as_array().unwrap())
+    {
+        assert_eq!(a["hz"], b["hz"]);
+        if a["hz"].as_f64().unwrap() <= cutoff / 2.0
+            && let Some(level) = a["a_db"].as_f64()
+        {
+            shared_lows += 1;
+            assert!(
+                b["a_db"].is_null() || level - b["a_db"].as_f64().unwrap() >= 12.0,
+                "{a} -> {b}"
+            );
+        }
+    }
+    assert!(shared_lows > 0, "no shared lows before EQ");
+
+    let spectrum = |track: &str, from: &str| {
+        reply(&format!(
+            "fast-forward -p song.ffp spectrum --track {track}{from} --to 16 --json"
+        ))
+    };
+    let octave_down = |from| {
+        let data = spectrum("t3", from);
+        let target = cutoff / 2.0;
+        let band = data["bands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|band| {
+                band["low_hz"].as_f64().unwrap() <= target
+                    && target < band["high_hz"].as_f64().unwrap()
+            })
+            .unwrap();
+        band["level_db"].as_f64().unwrap()
+    };
+    let (dry_low, carved_low) = (octave_down(""), octave_down(" --from 0"));
+    assert!(
+        dry_low - carved_low >= 15.0,
+        "full mix lows: {dry_low} -> {carved_low} dBFS"
+    );
+
+    // Clash levels use shared frames; solo spectra compare the bass over the whole section.
+    let (dry_bass, carved_bass) = (spectrum("t4", ""), spectrum("t4", " --from 0"));
+    for (a, b) in dry_bass["bands"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(carved_bass["bands"].as_array().unwrap())
+    {
+        assert_eq!(a["hz"], b["hz"]);
+        match (a["level_db"].as_f64(), b["level_db"].as_f64()) {
+            (Some(a), Some(b)) => assert!((a - b).abs() < 0.5, "bass band: {a} -> {b} dBFS"),
+            _ => assert!(
+                a["level_db"].is_null() && b["level_db"].is_null(),
+                "{a} -> {b}"
+            ),
+        }
+    }
+
+    let mixer = reply("fast-forward -p song.ffp mixer --json");
+    let full_mix = mixer["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|track| track["id"] == "t3")
+        .unwrap();
+    assert_eq!(full_mix["volume_db"], 0.0);
+    assert_eq!(mixer["master"]["volume_db"], 0.0);
+    let mix = reply("fast-forward -p song.ffp measure --from 0 --to 16 --tail 0 --json");
+    assert_eq!(mix["clipped_samples"], 0);
 }
 
 #[test]

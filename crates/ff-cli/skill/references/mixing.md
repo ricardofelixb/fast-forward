@@ -1,9 +1,8 @@
 # Mixing
 
-Balance the song before making it louder. Pick a section where the main parts play together. Measure the same beats after each edit, then listen to those beats in the mix. These commands use the live session unless you add `-p song.ffp` for a project on disk.
+Balance before making the song louder. Measure and listen to the same busy section before and after each edit. Commands use the live session unless you add `-p song.ffp` for a project on disk.
 
 ## Pick the meter
-
 | What you are comparing | What to read |
 |---|---|
 | Drums and other short hits | `peak_dbfs`. For a kit pad, run `fast-forward measure --track t1 --pad Clap --json`. Use the pad's label or trigger note and a range where it plays. |
@@ -14,16 +13,12 @@ Balance the song before making it louder. Pick a section where the main parts pl
 Pad and track measurements are post-fader and bypass the master. Pad measurements exclude the other pads. Use `--from 0 --to 16 --tail 0` for an exact 16-beat window without a release tail.
 
 ## Set levels at the source
-
-1. Set `fast-forward master volume 0` and `fast-forward master limiter off` while balancing. Use the whole-mix meter with only the kick playing to start it around **-9 dBFS peak**. If the rest of the song is already in place, start by measuring the pad alone and then check the sum. Starting the kick at -6 dBFS left a tested mix peaking at -3.5 dBFS before limiting.
-2. Use the patch's amp gain for the sound as a whole. Copy a factory patch before editing it, and assign the copy only where you need it. For example, `fast-forward block set mix-kick amp1.gain 1.875`. Amp gain is a multiplier, not dB, and tops out at 2.0. If that isn't enough, try a different sound or turn the competing parts down.
-3. Use note velocity for hit level and accents: `fast-forward note set n5 --vel 122`. Velocity scales amplitude linearly, so halving it cuts about 6 dB. To move a part without flattening its accents, scale the velocities together or change its patch gain.
-4. Keep track faders and the master fader at 0 dB or below. Trim a whole track with its fader if needed, but set individual pad levels in the patches or notes. Leave enough room for the parts to sum without clipping.
+1. Set `fast-forward master volume 0` and `fast-forward master limiter off` while balancing. Start with the kick alone around **-9 dBFS peak**. In an existing mix, measure the kick pad first, then check the sum.
+2. Change the gain of a copied patch with `fast-forward block set mix-kick amp1.gain 1.875`. Amp gain is a multiplier capped at 2.0. If that isn't enough, try another sound or lower competing parts.
+3. Set accents with `fast-forward note set n5 --vel 122`. Halving velocity cuts about 6 dB. Scale velocities together or change patch gain to preserve accents. Trim whole tracks with their faders, not individual pads. Keep track and master faders at 0 dB or below.
 
 ## Balance by role
-
-Bring in kick, bass, clap or snare, hook or lead, chords, hats and percussion, then effects. Skip roles the song doesn't have. Start here for a kick-led mix and change the balance for the song, not to hit every number.
-
+Bring in kick, bass, backbeat, lead, chords, percussion, then effects. Use these numbers as starting points for a kick-led mix, not targets.
 | Role | Meter | Starting point |
 |---|---|---|
 | Kick | Peak | About -9 dBFS alone |
@@ -37,28 +32,22 @@ Bring in kick, bass, clap or snare, hook or lead, chords, hats and percussion, t
 | Chords, stabs or pads | RMS | 6–10 dB below bass RMS; use peak to check a short stab |
 | Effects or risers | RMS | At least 12 dB below bass RMS; check peaks on short effects |
 
-Listen quietly with all the parts playing. Make sure the kick and bass still lead, the clap lands clearly and the hats don't jump out. Recheck the full mix with the limiter off. Around -6 dBFS peak is a useful headroom check, not a level to force.
+Listen quietly. Check that the kick and bass lead, the clap lands clearly and the hats don't jump out. About -6 dBFS peak with the limiter off is a headroom check, not a target.
 
 ## Low end
-
-- Give each low range one owner. Let the kick have the lowest thump and give the bass room above or between kicks. For a pitched kick, try the bass root on the kick pitch or an octave away. Keep both centred.
-- Sidechain only if the bass sustains under the kick. Short offbeat notes often leave enough room already. Start with 1–5 ms attack and 80–150 ms release at 124 BPM. Aim for 3–6 dB of ducking on the hit and listen for the bass to recover in time.
-- For a bass compressor on `t3` with a kick-only track `t1`, try `fast-forward track insert compressor t3 i1 --detector t1 --attack-ms 3 --release-ms 100 --ratio 4 --threshold-db -18`. Use the bass compressor's actual insert ID and adjust the threshold for your kick level. A detector keyed from a kit track hears every pad, not just the kick.
-- If other tracks crowd the bottom, the track EQ's `high_pass` can cut lows they don't need. Set `--frequency-hz` and optionally `--slope` (12, 24 or 48 dB/octave; default 24). High-pass and low-pass bands don't use `--gain-db` or `--q`. Leave a sound alone if it isn't getting in the way.
+- Give each low range one owner. Let the kick have the lowest thump and put the bass above or between kicks. Try the bass root on the kick pitch or an octave away. Keep both centred.
+- If the bass sustains under the kick, aim for 3 to 6 dB of ducking on each hit. At 124 BPM try `fast-forward track insert compressor t3 i1 --detector t1 --attack-ms 3 --release-ms 100 --ratio 4 --threshold-db -18`. Use the actual bass compressor and kick-only track IDs. A kit detector hears every pad. Adjust the threshold for your kick level and listen for the bass to recover.
+- When you add a part to a full mix or two parts crowd the bottom, run `clash` over beats where both play. Cut the part that should give way using its eight-band EQ. If it doesn't need the lows in or below that range, set a `high_pass` at `high_hz` with `--slope 24` for 24 dB/octave. If it needs its lows elsewhere, use a `peak` cut of 3 to 6 dB at `centre_hz` with the reported `q`. Run `clash` again and look for lower `overlap` in that range. Leave the track and master volumes where you balanced them.
+  The range's `louder` tells you which part is winning: `a` is the first, `b` the second, and `even` means they're within 3 dB.
 
 ## Tone, space and pan
-
-See the [mix automation guide](mix-automation.md) when tone, space or level needs to change at a section boundary.
-
-- Fix level before EQ. Cut before boosting and start with moves of 3 dB or less when shaping tone. Try 200–400 Hz for muddy chords or 2–5 kHz for a harsh clap or lead. Compare band levels and centroid on the same beats to see what changed. If the mix is too bright, turn the hats down before cutting the whole top end.
-- Use reverb and delay on returns. Start with `fast-forward return add Space`, `fast-forward return effect add r1 reverb` and `fast-forward send set t4 r1 -18`, using the returned ID and the track you want to send. Raise the send from -18 dB until you just hear it. Keep kick and bass dry. Leave drums mostly dry; try a short room if the backbeat needs depth.
-- Keep the kick and bass centred. Start with the clap and main lead in the centre too. Spread supporting parts a little left and right. Pan runs from -1 to 1; try 0.2 to 0.5 off centre and check that one side doesn't dominate.
-- Kit pads share one track: there is no per-pad pan or track EQ. Use a copied patch to change one pad's tone. Put a sound on a separate track if it needs independent pan, EQ or a kick-only detector.
+- Fix level before EQ. If two parts sound harsh or muddy together, use `clash` to find the shared range. Cut before boosting and start with moves of 3 dB or less when shaping tone. Compare band levels and centroid on the same beats.
+- Put reverb and delay on returns. Try `fast-forward return add Space`, `fast-forward return effect add r1 reverb` and `fast-forward send set t4 r1 -18`, using your IDs. Raise the send until you just hear it. Keep kick and bass dry.
+- Start with the clap and lead in the centre. Pan supporting parts 0.2 to 0.5 off centre without letting one side dominate. Kit pads share pan and EQ. Copy a pad's patch to change its tone or put it on a separate track for independent pan, EQ or detection.
+- See the [mix automation guide](mix-automation.md) for tone, space or level changes at section boundaries.
 
 ## Tech house reference ranges
-
-Use these as a check for tech house if the user hasn't supplied a reference. The table spans four released tracks, each measured over a 16-second section with the audio measurement command below (about eight bars). Sections had steady beat-spaced lows and continuous energy through the mids and highs. Intros, breakdowns and gaps in the kick were left out.
-
+The table spans full 16-second grooves from four released tracks. Use the user's reference instead when available.
 | Whole-mix measure | Range across four tracks |
 |---|---:|
 | Loudness (`lufs`) | -10.7 to -10.3 LUFS |
@@ -67,16 +56,7 @@ Use these as a check for tech house if the user hasn't supplied a reference. The
 | Mid, 500–4000 Hz (`mid_db`) | -16.7 to -9.3 dB |
 | High, above 4000 Hz (`high_db`) | -18.2 to -12.4 dB |
 
-The four band levels are relative to full-band RMS, not dBFS. A sparse loop can land inside these bands and still be quieter than a full arrangement.
-
-Use the user's own reference instead of the table when available. In this example, the reference groove runs from 66 to 82 **seconds** and the project's groove from 64 to 96 **beats**. Substitute the file paths and ranges for comparable sections:
-
-```sh
-fast-forward audio measure reference.mp3 --from 66 --to 82 --json
-fast-forward -p song.ffp measure --from 64 --to 96 --tail 0 --json
-```
-
-Compare `lufs` and the four band fields, then listen at matched playback loudness so louder doesn't just sound better.
+The four bands are relative to full-band RMS, not dBFS. Use `spectrum` for 31 bands when four are too coarse. Compare `lufs` and band levels, then listen at matched loudness. Use comparable sections: `fast-forward audio measure reference.mp3 --from 66 --to 82 --json` takes **seconds** and `fast-forward -p song.ffp measure --from 64 --to 96 --tail 0 --json` takes **beats**.
 
 ## Worked example: four bars of drums and bass
 
@@ -173,8 +153,48 @@ fast-forward -p song.ffp measure --from 0 --to 16 --tail 0 --json
 
 The kick peaks near -9 dBFS and the clap near -13. The bass RMS is within 1 dB of the kick RMS. The final loop measures about -12.4 LUFS with roughly 3.6 dB of limiting. Don't drive it harder just to match the reference table.
 
+## Worked example: carve a full mix around a bass
+In a fresh scratch folder, save the notes below as `carve-groove.jsonl`. Loop one bar of drums and bass four times and render it. Import the WAV as `t3` in a new song, then add `t4` with `factory:sub-bass` on the same beats. New projects already have empty tracks `t1` and `t2`.
+<!-- file: carve-groove.jsonl -->
+```jsonl
+{"cmd":"note add","args":{"track":"t1","pitch":36,"start":0,"length":0.25}}
+{"cmd":"note add","args":{"track":"t1","pitch":39,"start":1,"length":0.25}}
+{"cmd":"note add","args":{"track":"t1","pitch":36,"start":2,"length":0.25}}
+{"cmd":"note add","args":{"track":"t1","pitch":39,"start":3,"length":0.25}}
+{"cmd":"note add","args":{"track":"t3","pitch":"C#2","start":0,"length":1.25}}
+{"cmd":"note add","args":{"track":"t3","pitch":"A2","start":1.25,"length":1.25}}
+{"cmd":"note add","args":{"track":"t3","pitch":"B3","start":2.5,"length":1.5}}
+```
+Read `ranges` before choosing EQ settings. Here the low range ends near 140 Hz, so the 120 Hz high-pass is within one third-octave band of `high_hz`. Add the 250 Hz peak cut only if `ranges` also names a low-mid clash, as it does here. This example uses `q` of 1.4 for a broader cut than the report suggests. Compare `clash` overlap in the same bands and use `spectrum --track t3` to check where the cut landed. Check `mixer` for unchanged volume and `measure` for zero clipped samples.
+<!-- run: carve-low-end -->
+```sh
+fast-forward project new groove.ffp
+fast-forward -p groove.ffp track patch t1 factory:drums
+fast-forward -p groove.ffp track add Bass --patch factory:bass
+fast-forward -p groove.ffp batch < carve-groove.jsonl
+fast-forward -p groove.ffp clip loop c1 4
+fast-forward -p groove.ffp clip loop c2 4
+fast-forward -p groove.ffp render groove.wav --to 16 --tail 0
+fast-forward project new song.ffp
+fast-forward -p song.ffp audio import groove.wav --start 0
+fast-forward -p song.ffp track add Sub --patch factory:sub-bass
+fast-forward -p song.ffp note add t4 C#3 0 1.25
+fast-forward -p song.ffp note add t4 A3 1.25 1.25
+fast-forward -p song.ffp note add t4 B4 2.5 1.5
+fast-forward -p song.ffp clip loop c2 4
+fast-forward -p song.ffp clash t3 t4 --to 16 --json
+fast-forward -p song.ffp spectrum --track t3 --to 16 --json
+fast-forward -p song.ffp spectrum --track t4 --to 16 --json
+fast-forward -p song.ffp measure --to 16 --tail 0 --json
+fast-forward -p song.ffp track insert add t3 eq
+fast-forward -p song.ffp track insert eq t3 i1 1 --shape high_pass --frequency-hz 120 --slope 24
+fast-forward -p song.ffp track insert eq t3 i1 3 --shape peak --frequency-hz 250 --gain-db -3 --q 1.4
+fast-forward -p song.ffp clash t3 t4 --from 0 --to 16 --json
+fast-forward -p song.ffp spectrum --track t3 --from 0 --to 16 --json
+fast-forward -p song.ffp spectrum --track t4 --from 0 --to 16 --json
+fast-forward -p song.ffp measure --from 0 --to 16 --tail 0 --json
+fast-forward -p song.ffp mixer --json
+```
+
 ## Set final loudness
-
-With the balance set, leave the master at 0 dB and start with `fast-forward master limiter on --gain-db 0`. Raise the input gain a little at a time, for example with `fast-forward master limiter on --gain-db 6`, and run `fast-forward measure --json` over the same section each time. Check `lufs`, `peak_dbfs` and `clipped_samples`. Keep the peak at or below the limiter ceiling (default -1 dBFS) and clipping at zero.
-
-`limiter_reduction_db` is negative: -4 means 4 dB of reduction. If it goes past about 4 dB in magnitude, back off the drive and fix the balance rather than pushing harder. Listen for a flattened kick or a bass that pulls the whole mix down. If the balance already works, leave the mix quieter than the reference.
+With the balance set, leave the master at 0 dB. Start with `fast-forward master limiter on --gain-db 0` and raise input gain a little at a time. Run `fast-forward measure --json` over the same section and check `lufs`, `peak_dbfs` and `clipped_samples`. Keep peaks at or below the limiter ceiling of -1 dBFS by default, with no clipping. If `limiter_reduction_db` goes below -4, back off the drive. Listen for a flattened kick or bass pulling the mix down. If the balance works, leave it quieter than the reference.

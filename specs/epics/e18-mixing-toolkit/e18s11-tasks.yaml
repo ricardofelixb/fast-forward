@@ -1,25 +1,25 @@
 story_id: e18s11
 title: "Mixing guides carve with the clash report and EQ"
 spec: e18s11-mixing-guides.md
-status: failing
+status: passing
 bcps: 5
 verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)' && ! grep -q 'not a high-pass' crates/ff-cli/skill/references/mixing.md && ! grep -q 'Return effects cannot be automated' crates/ff-cli/skill/references/sound-and-mix.md"
 tasks:
   - id: 1
     description: Rewrite mixing.md's low end guidance around `clash` and EQ and add the runnable `carve-low-end` worked example within 200 lines.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill, docs]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_mixing)' && ! grep -q 'not a high-pass' crates/ff-cli/skill/references/mixing.md"
   - id: 2
     description: Fix sound-and-mix.md's i1/i2 ordering and automation sentence, add the clash row and spectrum clause within 200 lines.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill, docs]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_sound)' && ! grep -q 'Return effects cannot be automated' crates/ff-cli/skill/references/sound-and-mix.md"
   - id: 3
     description: Add `skill_mixing_carves_the_full_mix_around_the_bass` and run every skill test.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [skill, measurement]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
