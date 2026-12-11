@@ -694,6 +694,29 @@ fn skill_mix_automation_throws_the_delay_before_the_change() {
     assert!(throw > bar, "return RMS: {bar} -> {throw} dBFS");
 }
 
+#[test]
+fn skill_mix_automation_ducks_only_where_the_kick_plays() {
+    let replies = run_mix_automation_example("section-ducking").unwrap();
+    let levels = |command| {
+        let data: Value = serde_json::from_str(&replies[command]).unwrap();
+        let rms = data["rms_dbfs"].as_f64().expect("bass RMS");
+        let peak = data["peak_dbfs"].as_f64().expect("bass peak");
+        (rms, peak - rms)
+    };
+    let (kick_rms, kick_crest) =
+        levels("fast-forward -p song.ffp measure --track t3 --from 0 --to 16 --tail 0 --json");
+    let (break_rms, break_crest) =
+        levels("fast-forward -p song.ffp measure --track t3 --from 16 --to 32 --tail 0 --json");
+    assert!(
+        break_rms - kick_rms >= 2.0,
+        "bass RMS: {kick_rms} -> {break_rms} dBFS"
+    );
+    assert!(
+        kick_crest > break_crest,
+        "bass peak to RMS: {kick_crest} -> {break_crest} dB"
+    );
+}
+
 fn run_targeted_example(root: &Path, name: &str) -> Result<[BTreeMap<String, String>; 2]> {
     let text = run(root, &["skill", "--reference", "targeted-edits"]);
     let script = marked_block(&text, &format!("<!-- run: {name} -->"), "sh")?;
