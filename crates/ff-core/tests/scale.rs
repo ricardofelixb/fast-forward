@@ -3,7 +3,7 @@
 
 use std::fs;
 
-use ff_core::{Command, Document, Mode, Project, Root, Scale};
+use ff_core::{Command, Document, Mode, Project, Root, Round, Scale};
 use serde_json::json;
 
 #[test]
@@ -83,6 +83,39 @@ fn membership_wraps_by_octave_and_reference_uses_parent_modes() {
             }
             .pitch_classes()
         );
+    }
+}
+
+#[test]
+fn snapping_uses_distance_first_then_the_requested_tie_direction() {
+    let major = Scale {
+        root: Root::C,
+        mode: Mode::Major,
+    };
+    for pitch in [61, 63, 66, 68, 70] {
+        assert_eq!(major.snap(pitch, Round::Down), pitch - 1);
+        assert_eq!(major.snap(pitch, Round::Up), pitch + 1);
+    }
+    let harmonic = Scale {
+        root: Root::A,
+        mode: Mode::HarmonicMinor,
+    };
+    let pentatonic = Scale {
+        root: Root::C,
+        mode: Mode::MinorPentatonic,
+    };
+    let edges = Scale {
+        root: Root::D,
+        mode: Mode::MajorPentatonic,
+    };
+    for round in [Round::Down, Round::Up] {
+        assert_eq!(major.snap(60, round), 60);
+        assert_eq!(harmonic.snap(67, round), 68);
+        assert_eq!(pentatonic.snap(62, round), 63);
+        assert_eq!(pentatonic.snap(64, round), 63);
+        assert_eq!(pentatonic.snap(61, round), 60);
+        assert_eq!(edges.snap(0, round), 2);
+        assert_eq!(edges.snap(127, round), 126);
     }
 }
 
