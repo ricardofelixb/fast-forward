@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run -p ff-ui --locked --test piano_roll_view"
   - id: 2
     description: "Route Ctrl+K through one scale fix command, preserve selection, and document the binding in roll help."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [notes]}
     verify: "cargo nextest run -p ff-ui --locked --test piano_roll_keys --test shell"

@@ -184,6 +184,12 @@ impl Roll {
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect();
+            } else if let Some(fixed) = reply.get("fixed").and_then(Value::as_array) {
+                editor.selected = fixed
+                    .iter()
+                    .filter_map(|entry| entry.get("note").and_then(Value::as_str))
+                    .map(str::to_owned)
+                    .collect();
             } else if let Some(id) = reply.get("note").and_then(Value::as_str) {
                 editor.selected = BTreeSet::from([id.into()]);
             }

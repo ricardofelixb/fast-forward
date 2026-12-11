@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use egui::{Context, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Response};
-use ff_core::{Clip, Command, Note, Pitch, Project, Ticks, ValueError};
+use ff_core::{Clip, Command, Note, Pitch, Project, Round, Ticks, ValueError};
 use ff_engine::Request;
 
 use super::{
@@ -51,6 +51,7 @@ pub(crate) enum KeyAction {
     Copy,
     Paste,
     Quantize,
+    SnapToScale,
     Swing(i8),
     Grid(isize),
     Zoom(f64),
@@ -106,6 +107,7 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
             return match key {
                 Key::A => Some(KeyAction::All),
                 Key::U => Some(KeyAction::Quantize),
+                Key::K => Some(KeyAction::SnapToScale),
                 Key::Equals | Key::Plus => Some(KeyAction::Zoom(0.8)),
                 Key::Minus => Some(KeyAction::Zoom(1.25)),
                 _ => None,
@@ -219,6 +221,19 @@ impl Editor {
             }
             KeyAction::Paste => return self.paste(copied, project),
             KeyAction::Quantize => return self.timing(notes, None, SELECT_FIRST),
+            KeyAction::SnapToScale => {
+                let ids: Vec<_> = self.selection(notes).map(|note| note.id().into()).collect();
+                return Ok(Some(Edit::Request {
+                    request: Command::ScaleFix {
+                        track: target.track.id().into(),
+                        note: (!ids.is_empty()).then_some(ids),
+                        round: Round::Down,
+                    }
+                    .into(),
+                    length: None,
+                    message: Some("Snapped notes to the song scale.".into()),
+                }));
+            }
             KeyAction::Swing(delta) => return self.timing(notes, Some(delta), SELECT_FIRST),
             KeyAction::Grid(delta) => self.view.change_grid(delta),
             KeyAction::Zoom(factor) => self.view.zoom(self.view.x_of(self.cursor.0), factor),
