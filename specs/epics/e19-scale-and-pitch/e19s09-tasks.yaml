@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run -p ff-dsp --locked --test fundamental --test hum_pitch --test hum_notes --test factory_kit"
   - id: 2
     description: "Probe files and effective clip, pad and C4 patch output without arranging notes or starting playback. Exercise errors, cents, octaves and live state invariants."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [analysis]}
     verify: "cargo nextest run -p ff-cli --locked --test fundamental && cargo nextest run -p ff-engine --locked --test audition"

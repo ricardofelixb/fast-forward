@@ -7,6 +7,10 @@ use serde_json::Value;
 
 #[path = "support/live.rs"]
 mod live;
+#[expect(
+    dead_code,
+    reason = "this test shares the WAV writer but not the chord fixture"
+)]
 #[path = "support/tones.rs"]
 mod tones;
 
@@ -84,13 +88,14 @@ fn seed(root: &Path) {
     tones::write_chords_wav(&dir.join("hit.wav"), &[&[33]], 0.65, 48_000, 14.0);
     for line in [
         "tempo set 120",
-        "audio import medley.wav --length 2",
-        "audio offset c1 2",
+        "audio import medley.wav --length 1",
+        "audio offset c1 1.25",
         "audio pitch c1 12",
         "clip loop c1 3",
         "patch new hit",
         "block add hit sampler",
         "sample set hit sampler1 hit.wav",
+        "cable add hit sampler1.out out.in",
         "track add Sampler --patch hit",
         "kit new beats",
         "kit pad set beats C2 hit --pitch C5",
@@ -155,7 +160,8 @@ fn probes_live_without_changing_state_transport_or_dirty_status() {
         )
         .unwrap();
     }
-    let _session = live::Live::start_with_project(root, Some("song.ffp"));
+    let _session = live::Live::start(root);
+    reply(root, "open ../server/song.ffp");
     let state = reply(root, "state");
     let status = reply(root, "status");
     assert_eq!(status["dirty"], false);

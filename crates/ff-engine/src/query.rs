@@ -1,6 +1,7 @@
 //! Commands that can run on an immutable project snapshot.
 
 pub(crate) mod automation;
+mod fundamental;
 pub mod overview;
 pub(crate) mod plugin_params;
 pub(crate) mod plugin_target;
@@ -262,6 +263,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::AudioMeasure { .. }
             | Command::AudioTempo { .. }
             | Command::AudioScale { .. }
+            | Command::AudioFundamental { .. }
             | Command::AudioCompare { .. }
             | Command::AudioList
             | Command::ProjectNew { .. }
@@ -274,6 +276,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::NoteList { .. }
             | Command::ScaleCheck { .. }
             | Command::ScaleDetect { .. }
+            | Command::TuneDetect { .. }
             | Command::ScaleReport
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
@@ -335,6 +338,7 @@ pub fn execute(
         Command::Mixer => mixer(project),
         Command::ScaleCheck { track } => scale::check(project, track.as_deref())?,
         Command::ScaleDetect { target } => scale::detect(project, path, target)?,
+        Command::TuneDetect { target, pad } => fundamental::detect(project, path, target, *pad)?,
         Command::ScaleReport => scale::report(project, path)?,
         Command::TrackList => track_list(project),
         Command::InsertList { track } => insert_list(project.track(track)?),
@@ -482,6 +486,9 @@ pub fn standalone(command: &Command) -> Option<Result<Value>> {
             .map_err(Into::into)
             .and_then(|()| audio_tempo(Path::new(file), *near).map(|report| json!(report))),
         Command::AudioScale { file } => audio_scale(Path::new(file)),
+        Command::AudioFundamental { file } => {
+            fundamental::file(Path::new(file)).map_err(Into::into)
+        }
         Command::PluginList { kind } => command
             .validate()
             .map_err(Into::into)

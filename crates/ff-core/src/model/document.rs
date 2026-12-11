@@ -1134,6 +1134,7 @@ impl Project {
             | Command::AudioMeasure { .. }
             | Command::AudioTempo { .. }
             | Command::AudioScale { .. }
+            | Command::AudioFundamental { .. }
             | Command::AudioCompare { .. }
             | Command::AudioBuffer { .. }
             | Command::AudioList
@@ -1157,6 +1158,7 @@ impl Project {
             | Command::NoteList { .. }
             | Command::ScaleCheck { .. }
             | Command::ScaleDetect { .. }
+            | Command::TuneDetect { .. }
             | Command::ScaleReport
             | Command::ClipList { .. }
             | Command::State
