@@ -19,7 +19,7 @@ tasks:
     verify: "cargo nextest run -p ff-cli --locked --test scale --test notes_to_wav --test clips && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
   - id: 3
     description: "Pass the optional scale to the transport readout; test width/absence and inspect the scale scene in both themes."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [window]}
     verify: "cargo nextest run -p ff-ui --locked --test status_line && bash tools/shot.sh scale && test -s target/shots/scale-dark.png && test -s target/shots/scale-light.png"

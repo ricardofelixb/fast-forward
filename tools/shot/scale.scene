@@ -1,0 +1,4 @@
+ff track add Lead
+ff scale set F# minor-pentatonic
+# The transport reads F# pmin after the tempo in both themes.
+expect has foreground

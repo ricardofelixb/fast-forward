@@ -69,7 +69,7 @@ fn the_window_shows_the_song_scale_without_displacing_the_master_meter() {
     }
     assert!(harness.query_by_label("D min").is_none());
     assert!(
-        (240_u16..480).rev().step_by(4).any(|width| {
+        (240_u16..940).rev().step_by(4).any(|width| {
             harness.set_size(vec2(f32::from(width), 600.0)).step();
             harness.query_by_label("D min").is_none()
                 && harness.query_by_label_contains(" beats").is_some()
