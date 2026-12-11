@@ -132,11 +132,11 @@ impl Mixer {
             .tracks()
             .iter()
             .map(|track| {
-                let sends = strip::send_gains(track, returns);
+                let sends = Sends::new(track, returns, track);
                 let routed = match scope {
                     Scope::Mix => live || project.audible(track),
                     Scope::Track(target, _) => track.id() == target.id(),
-                    Scope::Return(_) => sends[0] != 0.0 && project.audible(track),
+                    Scope::Return(_) => sends.feeds(0) && project.audible(track),
                 };
                 if !routed && !matches!(scope, Scope::Mix) {
                     return None;
@@ -156,7 +156,7 @@ impl Mixer {
                     mixer.inserts = InsertChain::compile(project, track, rate);
                 }
                 mixer.volume_lane = lane.cloned();
-                mixer.sends = Sends::new(sends);
+                mixer.sends = sends;
                 Some(Box::new(mixer))
             })
             .collect();
@@ -283,7 +283,7 @@ impl Mixer {
             if metered {
                 track.peak.add(out);
             }
-            for (ret, &gain) in self.returns.iter_mut().zip(track.sends.step()) {
+            for (ret, gain) in self.returns.iter_mut().zip(track.sends.step(time)) {
                 if gain != 0.0
                     && let Some(ret) = ret
                 {

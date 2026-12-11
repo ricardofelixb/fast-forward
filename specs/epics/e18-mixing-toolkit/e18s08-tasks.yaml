@@ -13,13 +13,13 @@ tasks:
     verify: "cargo nextest run --locked -p ff-core --test automation_targets && cargo nextest run --locked -p ff-cli --test automation_targets --test automation"
   - id: 2
     description: Evaluate send lanes per frame in the send loop, prepare returns fed only by a lane, and carry lane changes live over the send fade without allocating.
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [dsp, realtime, returns]}
     verify: "cargo nextest run --locked -p ff-dsp --test automation_sends --test returns && cargo nextest run --locked -p ff-engine --test live_returns --test live_automation --test realtime"
   - id: 3
     description: Name `send.r1` in commands.md's Automation prose without adding lines.
-    status: failing
+    status: passing
     risk: P3
     allure: {severity: minor, categories: [skill]}
     verify: "cargo nextest run --locked -p ff-cli --test returns && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"

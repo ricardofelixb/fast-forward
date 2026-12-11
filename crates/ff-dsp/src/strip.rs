@@ -65,90 +65,138 @@ pub(crate) fn apply_volume(out: Stereo, pan: Stereo, volume: f64) -> Stereo {
     ]
 }
 
-pub(crate) fn send_gains(track: &Track, returns: &[Arc<Return>]) -> Box<[f32]> {
-    returns
+// A lane replaces its base send, even when there isn't a base send at all.
+fn send_target<'a>(track: &'a Track, id: &str) -> (f32, Option<&'a Lane>) {
+    let lane = track
+        .automation()
         .iter()
-        .map(|ret| {
-            track
-                .sends()
-                .iter()
-                .find(|send| send.return_id() == ret.id())
-                .map_or(0.0, |send| volume_gain(send.level_db()))
-        })
-        .collect()
+        .find(|lane| lane.enabled() && lane.target().strip_prefix("send.") == Some(id));
+    let base = if lane.is_some() {
+        0.0
+    } else {
+        track
+            .sends()
+            .iter()
+            .find(|send| send.return_id() == id)
+            .map_or(0.0, |send| volume_gain(send.level_db()))
+    };
+    (base, lane)
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct Sends {
-    current: Box<[f32]>,
-    target: Option<Box<[f32]>>,
+pub(crate) struct Sends(Box<[SendSlot]>);
+
+#[derive(Debug)]
+struct SendSlot {
+    base: f32,
+    lane: Option<Lane>,
+    changed: bool,
+    last_gain: f32,
+    fade: Option<SendFade>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SendFade {
+    source: f32,
     left: usize,
+    length: usize,
+}
+
+impl SendSlot {
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "send gains are applied to f32 return inputs"
+    )]
+    fn gain_at(&self, time: AutomationFrame) -> f32 {
+        self.lane.as_ref().map_or(self.base, |lane| {
+            automated_gain(lane, time.project_frame, time.frames_per_beat) as f32
+        })
+    }
+
+    fn step(&mut self, time: AutomationFrame) -> f32 {
+        let target = self.gain_at(time);
+        self.last_gain = if let Some(fade) = &mut self.fade {
+            fade.left -= 1;
+            if fade.left == 0 {
+                self.fade = None;
+                target
+            } else {
+                let mix = (fade.length - fade.left) as f32 / fade.length as f32;
+                fade.source + (target - fade.source) * mix
+            }
+        } else {
+            target
+        };
+        self.last_gain
+    }
 }
 
 impl Sends {
-    pub(crate) fn new(current: Box<[f32]>) -> Self {
-        Self {
-            current,
-            ..Self::default()
-        }
+    pub(crate) fn new(track: &Track, returns: &[Arc<Return>], old: &Track) -> Self {
+        Self(
+            returns
+                .iter()
+                .map(|ret| {
+                    let (base, lane) = send_target(track, ret.id());
+                    // Compare points on the session thread, not during the swap.
+                    let changed = !std::ptr::eq(track, old) && {
+                        let (old_base, old_lane) = send_target(old, ret.id());
+                        base.to_bits() != old_base.to_bits() || lane != old_lane
+                    };
+                    SendSlot {
+                        base,
+                        lane: lane.cloned(),
+                        changed,
+                        last_gain: base,
+                        fade: None,
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    pub(crate) fn changed(&self) -> bool {
+        self.0.iter().any(|slot| slot.changed)
     }
 
     pub(crate) fn feeds(&self, index: usize) -> bool {
-        self.current.get(index).is_some_and(|&gain| gain != 0.0)
+        self.0
+            .get(index)
+            .is_some_and(|slot| slot.lane.is_some() || slot.base != 0.0)
     }
 
-    pub(crate) fn for_layout(target: Box<[f32]>) -> Self {
-        Self {
-            current: vec![0.0; target.len()].into_boxed_slice(),
-            target: Some(target),
-            left: 0,
-        }
-    }
-
-    pub(crate) fn remap(&mut self, old: &Self, previous: &[Option<usize>], fade: usize) {
-        let target = self
-            .target
-            .as_deref()
-            .expect("a prepared layout has send targets");
-        let old_target = old.target.as_deref().unwrap_or(&old.current);
-        let mut changed = false;
-        for ((current, &target), &index) in self.current.iter_mut().zip(target).zip(previous) {
-            let (level, goal) = index.map_or((0.0, 0.0), |i| (old.current[i], old_target[i]));
-            *current = level;
-            changed |= goal.to_bits() != target.to_bits();
-        }
-        self.left = if changed { fade } else { old.left };
-    }
-
-    pub(crate) fn set(&mut self, target: Box<[f32]>, fade: usize) -> Option<Box<[f32]>> {
-        self.left = fade;
-        self.target.replace(target)
-    }
-
-    pub(crate) fn step(&mut self) -> &[f32] {
-        if self.left > 0 {
-            let target = self
-                .target
-                .as_deref()
-                .expect("an active send fade has targets");
-            if self.left == 1 {
-                self.current.copy_from_slice(target);
-            } else {
-                for (gain, &target) in self.current.iter_mut().zip(target) {
-                    *gain += (target - *gain) / self.left as f32;
-                }
+    pub(crate) fn remap(
+        &mut self,
+        old: &Self,
+        previous: impl Iterator<Item = Option<usize>>,
+        time: AutomationFrame,
+        length: usize,
+    ) {
+        for (slot, index) in self.0.iter_mut().zip(previous) {
+            let old = index.map(|i| &old.0[i]);
+            if let Some(old) = old.filter(|_| !slot.changed) {
+                slot.last_gain = old.last_gain;
+                slot.fade = old.fade;
+            } else if old.is_some() || slot.lane.is_some() || slot.base != 0.0 {
+                let source = old.map_or(0.0, |old| {
+                    if old.fade.is_some() {
+                        old.last_gain
+                    } else {
+                        old.gain_at(time)
+                    }
+                });
+                slot.last_gain = source;
+                slot.fade = Some(SendFade {
+                    source,
+                    left: length,
+                    length,
+                });
             }
-            self.left -= 1;
         }
-        &self.current
     }
 
-    pub(crate) fn retired(&mut self) -> Option<Box<[f32]>> {
-        if self.left == 0 {
-            self.target.take()
-        } else {
-            None
-        }
+    pub(crate) fn step(&mut self, time: AutomationFrame) -> impl Iterator<Item = f32> + '_ {
+        self.0.iter_mut().map(move |slot| slot.step(time))
     }
 }
 

@@ -45,7 +45,10 @@ fn a_lane_can_feed_a_return_on_its_own_and_disable_to_the_base_send() {
     let peak = |audio: &[f32]| audio.iter().map(|x| x.abs()).fold(0.0, f32::max);
     let beat = SAMPLE_RATE as usize;
     edit(&mut doc, "send set", &["t1", "r1", "-6"]);
-    assert!(return_audio(&doc) == automated, "the lane replaces the send");
+    assert!(
+        return_audio(&doc) == automated,
+        "the lane replaces the send"
+    );
     edit(&mut doc, "automation enable", &["t1", "send.r1", "off"]);
     let base = return_audio(&doc);
     edit(&mut doc, "automation clear", &["t1", "send.r1"]);
