@@ -69,7 +69,7 @@ Keep the editor checks separate from the sweep so the lane doesn't mask manual e
 
 ## Installed CLAP effects
 
-Start with a live song with notes or audio on `t1`. Run `fast-forward plugin list --kind effect --json` and use the echo's descriptor ID for `ID`, not the library filename. Substitute the insert, return and effect IDs returned by the add commands. Look up the plugin's names and ranges with `fast-forward plugin param list i1 --find feedback --json` and `fast-forward automation targets t1 --json`, and its presets with `fast-forward plugin preset list i2 --json`. This example assumes `Feedback` takes `0.8`, `Mix` can be automated from `0` to `1`, and the echo has a `Long` preset.
+Start with a live song with notes or audio on `t1`. Run `fast-forward plugin list --kind effect --json` and use the echo's descriptor ID for `ID`, not the library filename. Substitute the insert, return and effect IDs returned by the add commands. After adding the effects below and before setting values or loading a preset, look up the plugin's names and ranges with `fast-forward plugin param list i1 --find feedback --json` and `fast-forward automation targets t1 --json`, and its presets with `fast-forward plugin preset list i2 --json`. This example assumes `Feedback` takes `0.8`, `Mix` can be automated from `0` to `1`, and the echo has a `Long` preset.
 
 ```sh
 fast-forward track insert add t1 clap --plugin ID
@@ -87,7 +87,7 @@ fast-forward render echo.wav
 
 Listen past the last note in the WAV and look for a non-null `rms_dbfs` in `fast-forward measure --return r1 --json`. To hear what the insert adds, compare `fast-forward measure --track t1 --json` and the render with the insert bypassed. Omit `--tail` for automatic tails. Add `-p song.ffp` to edit or render on disk. If `plugin preset list` reports `supported: false`, register the installed preset folder with `fast-forward plugin preset folder set ID /path/to/presets`, then list again. The plugin must still accept file-location loads.
 
-Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect. Find return effect IDs with `mixer --json`. Run `fast-forward plugin show i1` with either effect ID to open or raise its editor in a running session with audio. Insert and return effect IDs are plugin targets, not their track or return IDs. Only track inserts can be automated.
+Use `fast-forward track insert list t1 --json` to see the insert ID, plugin ID and `state_bytes` without the state itself. Use the insert ID to move, bypass or remove the effect. Find return effect IDs with `mixer --json`. Run `fast-forward plugin show i1` with either effect ID to open or raise its editor in a running session with audio. Insert and return effect IDs are plugin targets, not their track or return IDs. Return effects cannot be automated.
 
 Run `fast-forward plugin info i1 --json` to read the plugin's name, vendor, kinds and latency. Pass a track ID for its CLAP instrument. `latency_frames` is the delay reported by the plugin; `buffer_frames` is 64 for a CLAP effect and 0 for an instrument. `latency_ms` is their sum at the project rate, rounded to 0.1 ms. The query reads the live instance when audio is enabled. With `-p` or without live audio, it briefly activates the plugin with its saved state, which can take as long as starting the plugin. Fast Forward reports the delay but does not compensate for it.
 
