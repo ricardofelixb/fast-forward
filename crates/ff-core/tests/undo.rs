@@ -230,6 +230,35 @@ fn write_import_fixtures(patch_file: &Path, kit_file: &Path) {
         .expect("write a kit import fixture");
 }
 
+fn prepare_audio_clip_edit(doc: &mut Document, name: &str) -> Option<String> {
+    if !matches!(
+        name,
+        "audio offset" | "audio gain" | "audio fade" | "audio crossfade"
+    ) {
+        return None;
+    }
+    let Outcome::AudioImport { clip, .. } = doc
+        .execute(prepared_audio_import())
+        .expect("import the audio fixture")
+    else {
+        unreachable!("audio import must return the new clip ID");
+    };
+    if name == "audio crossfade" {
+        let Outcome::Clip { clip } = doc
+            .execute(Command::ClipCopy {
+                clip,
+                start: Ticks::BAR,
+                track: None,
+            })
+            .expect("copy the fixture to the end of its first clip")
+        else {
+            unreachable!("clip copy must return the adjacent clip ID");
+        };
+        return Some(clip);
+    }
+    Some(clip)
+}
+
 #[test]
 fn every_edit_round_trips_through_history() {
     let dir = tempfile::tempdir().unwrap();
@@ -293,15 +322,7 @@ fn every_edit_round_trips_through_history() {
             }
             _ => {}
         }
-        let audio_clip = if matches!(spec.name, "audio offset" | "audio gain") {
-            let Outcome::AudioImport { clip, .. } = doc.execute(prepared_audio_import()).unwrap()
-            else {
-                panic!("audio import must return the new clip ID");
-            };
-            Some(clip)
-        } else {
-            None
-        };
+        let audio_clip = prepare_audio_clip_edit(&mut doc, spec.name);
         let command = if spec.name == "audio import" {
             prepared_audio_import()
         } else if matches!(spec.name, "plugin param set" | "plugin preset load") {
