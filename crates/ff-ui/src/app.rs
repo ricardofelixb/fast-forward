@@ -8,8 +8,8 @@ use std::{
 
 use anyhow::Result;
 use egui::{
-    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, RawInput, Rect,
-    RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
+    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, Rangef, RawInput,
+    Rect, RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
 use ff_core::{Command, Project, Ticks, Track, TrackKind};
 use ff_dsp::MeterFrame;
@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
-    drawer::{Drawer, DrawerContent},
+    drawer::Drawer,
     file_picker::{FilePicker, FilePickerRequest, NativeFilePicker},
     font,
     keys::{self, Action, FileAction, KeyboardMidi},
@@ -139,6 +139,7 @@ pub struct App {
     sound_form: Option<patch_panel::Form>,
     roll: Roll,
     drawer: Drawer,
+    mixer_panel: Drawer,
     mixer: Mixer,
     meter_frame: MeterFrame,
     peak_marks: LiveMeters,
@@ -183,7 +184,8 @@ impl App {
             keyboard_midi: KeyboardMidi::default(),
             sound_form: None,
             roll: Roll::default(),
-            drawer: Drawer::default(),
+            drawer: Drawer::roll(),
+            mixer_panel: Drawer::mixer(),
             mixer: Mixer::default(),
             meter_frame: MeterFrame::default(),
             peak_marks: LiveMeters::default(),
@@ -227,9 +229,13 @@ impl App {
         self
     }
 
-    /// Load and save the preferred drawer height at `path`, without restoring visibility.
+    /// Persist the roll height at `path` and the mixer height at `path` with `.mixer` appended.
+    /// Neither panel's visibility is restored.
     #[must_use]
     pub fn with_drawer_state(mut self, path: PathBuf) -> Self {
+        let mut mixer_path = path.as_os_str().to_owned();
+        mixer_path.push(".mixer");
+        self.mixer_panel.load_height(mixer_path.into());
         self.drawer.load_height(path);
         self
     }
@@ -514,43 +520,47 @@ impl App {
             track.map(AsRef::as_ref),
             char_width,
         );
-        if self.drawer.open {
-            match self.drawer.content {
-                DrawerContent::Roll => {
-                    let target = track
-                        .filter(|track| track.kind() == TrackKind::Notes)
-                        .map(|track| self.roll_target(track, project));
-                    self.draw_roll(ui, status, target);
-                }
-                DrawerContent::Mixer => {
-                    let enabled = self.pane_input_enabled();
-                    let input = self.drawer.show(ui, &self.palette, enabled, |ui| {
-                        if !enabled {
-                            ui.disable();
-                        }
-                        self.mixer.draw(
-                            ui,
-                            project,
-                            self.peak_marks.view(&self.meter_frame),
-                            &self.palette,
-                            char_width,
-                            self.focus == Focus::Mixer,
-                        )
-                    });
-                    if input.focused {
-                        self.focus = Focus::Mixer;
-                        for command in input.commands {
-                            if !matches!(&command, Command::TrackArm { track } if Some(track.as_str()) == armed)
-                            {
-                                self.execute(command.into());
-                            }
-                        }
-                        ui.ctx().request_repaint();
+        let (mixer_limits, roll_limits) = self.drawer_limits(ui.ctx(), ui.available_height());
+        if self.mixer_panel.open {
+            let enabled = self.pane_input_enabled();
+            let input = self
+                .mixer_panel
+                .show(ui, &self.palette, enabled, mixer_limits, |ui| {
+                    if !enabled {
+                        ui.disable();
+                    }
+                    self.mixer.draw(
+                        ui,
+                        project,
+                        self.peak_marks.view(&self.meter_frame),
+                        &self.palette,
+                        char_width,
+                        self.focus == Focus::Mixer,
+                    )
+                });
+            if input.focused {
+                self.focus = Focus::Mixer;
+                for command in input.commands {
+                    if !matches!(&command, Command::TrackArm { track } if Some(track.as_str()) == armed)
+                    {
+                        self.execute(command.into());
                     }
                 }
+                ui.ctx().request_repaint();
             }
         }
+        if self.drawer.open {
+            let target = track
+                .filter(|track| track.kind() == TrackKind::Notes)
+                .map(|track| self.roll_target(track, project));
+            self.draw_roll(ui, status, target, roll_limits);
+        }
         self.arrangement(ui, project, status, generation, track_width, char_width);
+    }
+
+    fn drawer_limits(&self, ctx: &Context, height: f32) -> (Rangef, Rangef) {
+        self.mixer_panel
+            .limits(&self.drawer, ctx, height.max(0.0), self.size + 6.0)
     }
 
     fn draw_inspector(
@@ -626,10 +636,16 @@ impl App {
         }
     }
 
-    fn draw_roll(&mut self, ui: &mut Ui, status: &Status, target: Option<piano_roll::Target<'_>>) {
+    fn draw_roll(
+        &mut self,
+        ui: &mut Ui,
+        status: &Status,
+        target: Option<piano_roll::Target<'_>>,
+        limits: Rangef,
+    ) {
         let mut roll_focused = self.focus == Focus::Roll;
         let enabled = self.pane_input_enabled();
-        let edit = self.drawer.show(ui, &self.palette, enabled, |ui| {
+        let edit = self.drawer.show(ui, &self.palette, enabled, limits, |ui| {
             self.roll.show(
                 ui,
                 target,
@@ -1041,15 +1057,19 @@ impl App {
             Some(Action::Mixer) => self.toggle_mixer(status.armed.as_deref()),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
             Some(Action::ResizeDrawer(direction)) => {
-                self.drawer.nudge(direction, body_height, self.size + 6.0);
+                let (mixer, roll) = self.drawer_limits(ctx, body_height);
+                if self.focus == Focus::Mixer || !self.drawer.open {
+                    self.mixer_panel.nudge(direction, mixer);
+                } else {
+                    self.drawer.nudge(direction, roll);
+                }
             }
             Some(Action::Escape) if self.focus == Focus::Roll => {
-                self.drawer.open = false;
+                self.drawer.close();
                 self.focus = Focus::Timeline;
             }
             Some(Action::Escape) if self.focus == Focus::Mixer => {
-                self.drawer.open = false;
-                self.focus = Focus::Tracks;
+                self.toggle_mixer(status.armed.as_deref());
             }
             Some(Action::Escape) => self.timeline.leave_automation_mode(),
             None => {}
@@ -1057,7 +1077,7 @@ impl App {
     }
 
     fn inspected_return<'a>(&self, project: &'a Project) -> Option<&'a ff_core::Return> {
-        if !self.drawer.open || self.drawer.content != DrawerContent::Mixer {
+        if !self.mixer_panel.open {
             return None;
         }
         let id = self.mixer.selected_return_id(project)?;
@@ -1142,7 +1162,10 @@ impl App {
             return true;
         }
         if escape
-            && (self.drawer.cancel_drag() || self.roll.cancel_drag() || self.mixer.cancel_drag())
+            && (self.drawer.cancel_drag()
+                || self.mixer_panel.cancel_drag()
+                || self.roll.cancel_drag()
+                || self.mixer.cancel_drag())
         {
             return true;
         }
@@ -1156,15 +1179,14 @@ impl App {
     }
 
     fn toggle_mixer(&mut self, armed: Option<&str>) {
-        if self.drawer.open && self.drawer.content == DrawerContent::Mixer {
-            self.drawer.open = false;
+        if self.mixer_panel.open {
+            self.mixer_panel.close();
             self.mixer.cancel_drag();
             if self.focus == Focus::Mixer {
                 self.focus = Focus::Tracks;
             }
         } else {
-            self.drawer.open = true;
-            self.drawer.content = DrawerContent::Mixer;
+            self.mixer_panel.open = true;
             self.mixer.select_armed(armed);
             self.focus = Focus::Mixer;
         }
@@ -1182,10 +1204,8 @@ impl App {
         }
         self.focus = match self.focus {
             Focus::Tracks => Focus::Timeline,
-            Focus::Timeline if self.drawer.open => match self.drawer.content {
-                DrawerContent::Roll => Focus::Roll,
-                DrawerContent::Mixer => Focus::Mixer,
-            },
+            Focus::Timeline if self.drawer.open => Focus::Roll,
+            Focus::Timeline | Focus::Roll if self.mixer_panel.open => Focus::Mixer,
             Focus::Timeline | Focus::Roll | Focus::Mixer if self.patch_panel.visible => {
                 Focus::Patch
             }
@@ -1731,9 +1751,7 @@ impl App {
 
     fn select_audio_track(&mut self, track: &str) {
         self.audio_track = Some(track.to_owned());
-        if self.drawer.content == DrawerContent::Roll {
-            self.drawer.open = false;
-        }
+        self.drawer.close();
         if self.focus == Focus::Roll {
             self.focus = Focus::Timeline;
         }
@@ -1916,7 +1934,6 @@ impl App {
 
     fn open_roll(&mut self) {
         self.drawer.open = true;
-        self.drawer.content = DrawerContent::Roll;
         self.focus = Focus::Roll;
     }
 

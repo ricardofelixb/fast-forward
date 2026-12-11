@@ -149,8 +149,8 @@ Close the window to quit. If there are unsaved changes, use the buttons or press
 S and D also answer the prompt when keyboard MIDI is off.
 
 A and Shift+A work in the track list at startup and in the timeline and mixer.
-Press Tab to cycle through the visible panels: track list, timeline, drawer (piano roll or mixer),
-and patch panel. The focused panel has an accent outline. Press `?` for that panel's shortcuts,
+Press Tab to cycle through the visible panels: track list, timeline, piano roll, mixer, and patch
+panel. The focused panel has an accent outline. Press `?` for that panel's shortcuts,
 then **Show all** for the full list. In the timeline:
 
 | Input | Action |
@@ -287,9 +287,10 @@ above 0 dBFS. It clears on the next reading at or below 0 dBFS, even if the peak
 full scale. This is a live sample-peak indicator (after limiting on the master), not a true-peak
 meter or a latched clip indicator.
 
-Press X to open and focus the mixer in the drawer, replacing the piano roll if it is open. Press X
-again to close the mixer, or Enter on a clip in the timeline to bring back the roll. The mixer shows
-tracks and returns in order with the master pinned on the right.
+Press X to open and focus the mixer, or press X again to close it. The mixer opens below the
+piano roll when both are visible. Drag the mixer's top edge to resize it, or use Alt+Up / Alt+Down
+while it has focus. Fast Forward remembers each height separately and starts with both panels
+closed. The mixer shows tracks and returns in order with the master pinned on the right.
 
 | Mixer keys | Action |
 | --- | --- |

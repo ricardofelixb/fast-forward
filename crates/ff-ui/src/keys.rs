@@ -261,7 +261,7 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::X],
         Modifiers::NONE,
-        ("X", "Show / hide mixer"),
+        ("X", "Toggle separate mixer panel"),
         Action::Mixer,
     ),
     Binding(
@@ -279,19 +279,19 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::ArrowUp],
         Modifiers::ALT,
-        ("Alt+Up", "Grow drawer"),
+        ("Alt+Up", "Grow mixer or piano roll"),
         Action::ResizeDrawer(1),
     ),
     Binding(
         &[Key::ArrowDown],
         Modifiers::ALT,
-        ("Alt+Down", "Shrink drawer"),
+        ("Alt+Down", "Shrink mixer or piano roll"),
         Action::ResizeDrawer(-1),
     ),
     Binding(
         &[Key::Escape],
         Modifiers::NONE,
-        ("Esc", "Dismiss, close drawer, cancel"),
+        ("Esc", "Dismiss, close panel, cancel"),
         Action::Escape,
     ),
 ];

@@ -1,4 +1,4 @@
-//! The keyboard drawer switches between the mixer and the piano roll.
+//! Mixer strips and the mixer's place beside the piano roll.
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
@@ -10,27 +10,35 @@ use ff_ui::Palette;
 use roll::{execute, frame, session};
 
 #[test]
-fn x_toggles_the_mixer_and_enter_on_a_clip_replaces_it_with_the_roll() {
+fn x_toggles_the_mixer_independently_below_the_roll() {
     let handle = session();
     execute(&handle, "note add", &["t1", "C4", "0", "1", "--vel", "127"]);
     let mut ui = frame(&handle);
-    for open in [true, false] {
-        ui.key_press(Key::X);
-        ui.step();
-        assert_eq!(ui.query_by_label("Mixer").is_some(), open);
-    }
-    roll::focus_roll(&mut ui);
-    assert!(roll::notes_painted(&ui).count() > 0);
     ui.key_press(Key::X);
     ui.step();
-    ui.get_by_label("Mixer");
+    let mixer = ui.get_by_label("Mixer").rect();
     assert_eq!(roll::notes_painted(&ui).count(), 0);
-    for key in [Key::Tab, Key::Tab, Key::Enter] {
+
+    // From mixer focus, Tab goes to tracks, then timeline. Enter opens the roll.
+    ui.key_press(Key::Tab);
+    ui.step();
+    roll::focus_roll(&mut ui);
+    assert!(roll::notes_painted(&ui).next().unwrap().bottom() < mixer.top());
+    assert_eq!(ui.get_by_label("Mixer").rect(), mixer);
+
+    // Tab visits the mixer after the roll; Escape closes only the focused panel.
+    for key in [Key::Tab, Key::Escape] {
         ui.key_press(key);
         ui.step();
     }
     assert!(ui.query_by_label("Mixer").is_none());
     assert!(roll::notes_painted(&ui).count() > 0);
+    for open in [true, false] {
+        ui.key_press(Key::X);
+        ui.step();
+        assert_eq!(ui.query_by_label("Mixer").is_some(), open);
+        assert!(roll::notes_painted(&ui).count() > 0);
+    }
 }
 
 #[test]
