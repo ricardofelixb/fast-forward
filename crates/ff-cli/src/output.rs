@@ -210,6 +210,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "automation list" => automation_list(&data),
         "automation targets" => automation_targets(&data),
         "scale check" => scale_checked(&data),
+        "scale detect" | "scale report" => scale_summary(&data),
         "scale fix" => scale_fixed(&data),
         "sample set" => sample_set(&data),
         "save" if let Some(copied @ 1..) = data["copied"].as_u64() => saved(&data, copied),
@@ -385,6 +386,11 @@ fn audio_tempo(report: &TempoReport) -> Result<()> {
         writeln!(out, "No steady pulse found.")?;
     }
     Ok(())
+}
+
+fn scale_summary(report: &Value) -> Result<()> {
+    let text = ff_engine::query::scale_summary(report);
+    Ok(io::stdout().lock().write_all(text.as_bytes())?)
 }
 
 fn audio_scale(report: &Value) -> Result<()> {

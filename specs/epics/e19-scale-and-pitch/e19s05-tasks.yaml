@@ -13,7 +13,7 @@ tasks:
     verify: "cargo nextest run -p ff-core --locked --test scale --test registry"
   - id: 2
     description: "Aggregate audio intervals and note durations without double counting; detect a target or report all IDs, low-confidence and skipped material. Exercise the live window reply overlay and inspect the report scene in both themes."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: high, categories: [analysis]}
     verify: "cargo nextest run -p ff-cli --locked --test scale_detect && cargo nextest run -p ff-ui --locked --test prompt && bash tools/shot.sh scale-report && test -s target/shots/scale-report-dark.png && test -s target/shots/scale-report-light.png"

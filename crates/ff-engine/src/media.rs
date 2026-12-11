@@ -1,5 +1,6 @@
 //! Probe and decode audio files off the audio thread.
 
+pub(crate) mod analysis;
 mod bundle;
 mod import;
 mod lossless;

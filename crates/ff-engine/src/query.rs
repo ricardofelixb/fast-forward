@@ -12,8 +12,8 @@ use anyhow::{Context, Result, bail};
 use ff_clap::StateHandle;
 use ff_core::{
     CatalogFilter, CatalogId, CatalogOrigin, CatalogPayload, ClapSound, Command, CommandError,
-    FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, Mode, ParamSpec, ParamType, Project, Root,
-    Scale, Ticks, Track, TrackKind, block_catalog, registry,
+    FileError, InsertEffect, Kind, Kit, LIBRARY_PREFIX, ParamSpec, ParamType, Project, Ticks,
+    Track, TrackKind, block_catalog, registry,
 };
 use ff_dsp::{
     AudioPool, ClashReading, MeterReading, Render, SAMPLE_RATE, SpectrumReading, StripLevel,
@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use self::plugin_target::Target;
+pub use self::scale::scale_summary;
 
 pub use ff_dsp::{Comparison, Louder, Measurement};
 
@@ -272,6 +273,8 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::ClipList { .. }
             | Command::NoteList { .. }
             | Command::ScaleCheck { .. }
+            | Command::ScaleDetect { .. }
+            | Command::ScaleReport
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::PluginList { .. }
@@ -331,6 +334,8 @@ pub fn execute(
         Command::State => state(project, revision)?,
         Command::Mixer => mixer(project),
         Command::ScaleCheck { track } => scale::check(project, track.as_deref())?,
+        Command::ScaleDetect { target } => scale::detect(project, path, target)?,
+        Command::ScaleReport => scale::report(project, path)?,
         Command::TrackList => track_list(project),
         Command::InsertList { track } => insert_list(project.track(track)?),
         Command::ClipList { track } => {
@@ -618,35 +623,11 @@ fn audio_scale(file: &Path) -> Result<Value> {
     let estimate = chroma
         .as_ref()
         .and_then(|chroma| ff_dsp::estimate_key(&chroma.bins));
-    let scale = |root, minor| Scale {
-        root: Root::from_pitch_class(root),
-        mode: if minor { Mode::Minor } else { Mode::Major },
-    };
-    let key = estimate
-        .as_ref()
-        .filter(|key| key.confidence >= ff_dsp::MIN_KEY_CONFIDENCE)
-        .map(|key| scale(key.root, key.minor));
-    let alternatives: Vec<_> = estimate
-        .iter()
-        .flat_map(|key| &key.alternatives)
-        .map(
-            |&(root, minor, score)| json!({"name": scale(root, minor).to_string(), "score": score}),
-        )
-        .collect();
-    let mut report = json!({
-        "file": media::file_name(file), "seconds": pcm.seconds(),
-        "root": key.map(|key| key.root), "mode": key.map(|key| key.mode),
-        "name": key.map(|key| key.to_string()),
-        "confidence": estimate.map_or(0.0, |key| key.confidence),
-        "tuning_cents": Value::Null, "alternatives": alternatives,
-    });
+    let mut report = scale::key_fields(estimate.as_ref());
+    report["file"] = json!(media::file_name(file));
+    report["seconds"] = json!(pcm.seconds());
+    report["tuning_cents"] = json!(chroma.as_ref().map(scale::tuning_cents));
     if let Some(chroma) = chroma {
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "tuning is rounded in [-50, 50)"
-        )]
-        let cents = chroma.tuning_cents as i8;
-        report["tuning_cents"] = json!(cents);
         report["chroma"] = json!(chroma.bins);
     }
     Ok(report)

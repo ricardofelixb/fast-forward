@@ -1799,11 +1799,7 @@ impl ParamSpec {
             TrackId => self.id(input, 't'),
             ParamType::InsertId => self.id(input, 'i'),
             ParamType::PluginTarget => self.plugin_target(text).map(|()| input),
-            ParamType::TrackOrClip => match text.as_bytes().first() {
-                Some(b't') => self.id(input, 't'),
-                Some(b'c') => self.id(input, 'c'),
-                _ => Err(self.invalid("expected a track or clip ID such as t1 or c1")),
-            },
+            ParamType::TrackOrClip => self.track_or_clip(input),
             ParamType::TrackOrInternal { values } if !values.contains(&text) => self.id(input, 't'),
             NoteId => self.id(input, 'n'),
             ClipId => self.id(input, 'c'),
@@ -1899,6 +1895,13 @@ impl ParamSpec {
                     |max| format!("must be between {min} and {max} {unit}"),
                 ))
             })
+    }
+
+    fn track_or_clip(&self, input: Value) -> Result<Value, CommandError> {
+        match input.as_str().and_then(|text| text.chars().next()) {
+            Some(prefix @ ('t' | 'c')) => self.id(input, prefix),
+            _ => Err(self.invalid("expected a track or clip ID such as t1 or c1")),
+        }
     }
 
     fn id(&self, input: Value, prefix: char) -> Result<Value, CommandError> {

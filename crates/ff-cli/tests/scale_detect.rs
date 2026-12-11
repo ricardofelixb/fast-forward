@@ -35,13 +35,9 @@ fn reply(root: &Path, line: &str) -> Value {
     serde_json::from_slice(&success(root, &format!("{line} --json"))).expect("JSON reply")
 }
 
-#[test]
-fn detects_a_melody_and_only_the_selected_pass_of_an_audio_file() {
-    let temp = live::dirs();
-    let root = temp.path();
+fn seed_mixed_song(root: &Path) {
     let dir = root.join("client");
-    let song = dir.join("song.ffp");
-    live::project::save_empty(&song);
+    live::project::save_empty(&dir.join("song.ffp"));
     let source = dir.join("medley.wav");
     tones::write_chords_wav(&source, &[DM, EM, DM, DM].concat(), 1.0, 48_000, -12.0);
     for command in [
@@ -58,17 +54,26 @@ fn detects_a_melody_and_only_the_selected_pass_of_an_audio_file() {
         "note add t1 E3 12 1",
         "note add t1 D3 13 2.75",
         "note add t1 D#3 15.75 0.25",
+        "clip loop c1 4",
         "audio import medley.wav --length 8",
         "audio offset c2 4",
         "clip loop c2 8",
-        "kit new drums",
-        "track add Drums --patch drums",
+        "kit new beats",
+        "track add Drums --patch beats",
         "note add t3 C2 0 1",
         "track add Empty",
         "clip add t4 0 4",
     ] {
         success(root, command);
     }
+}
+
+#[test]
+fn detects_a_melody_and_only_the_selected_pass_of_an_audio_file() {
+    let temp = live::dirs();
+    let root = temp.path();
+    seed_mixed_song(root);
+    let song = root.join("client/song.ffp");
     let before = fs::read(&song).unwrap();
     for (track, clip, name, kind, relation) in [
         ("t1", "c1", "D minor", "notes", "same"),
@@ -150,7 +155,7 @@ fn detects_a_melody_and_only_the_selected_pass_of_an_audio_file() {
             .all(|row| row.get("match").is_none() && row.get("off_scale").is_none())
     );
 
-    fs::remove_file(source).unwrap();
+    fs::remove_file(root.join("client/medley.wav")).unwrap();
     for command in ["scale detect c2 --json", "scale report --json"] {
         let output = run(root, command);
         assert_eq!(output.status.code(), Some(1));
@@ -180,7 +185,7 @@ fn overall_weights_each_source_once_at_its_played_duration() {
         "note add t2 D#4 1 1",
         "audio import em.wav --start 16 --length 8",
         "audio import dm.wav --track t3 --length 12",
-        "clip loop c3 20",
+        "clip loop c3 16",
     ] {
         success(root, line);
     }
@@ -242,8 +247,6 @@ fn live_queries_do_not_create_undo_steps() {
         call(&["scale", "report", "--json"])["rows"][0]["target"],
         "t1"
     );
-    assert_eq!(
-        call(&["status", "--json"])["undo_depth"],
-        status["undo_depth"]
-    );
+    assert_eq!(status["undo_depth"], 1);
+    assert_eq!(call(&["status", "--json"]), status);
 }
