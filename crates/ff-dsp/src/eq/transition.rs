@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::{BAND_COUNT, EqSettings, Section, process_cascade};
+use super::{EqSettings, Sections, process_cascade};
 use crate::{effects::Stereo, ramp::Ramp};
 
 // A fixed 1 MiB per EQ, including when the stream's rate changes.
@@ -112,18 +112,18 @@ impl Replay {
 #[derive(Debug)]
 pub(super) struct Transition {
     pub(super) target: EqSettings,
-    pub(super) next: [Section; BAND_COUNT],
+    pub(super) next: Sections,
     replay: Option<Replay>,
     blend: Ramp<1>,
 }
 
 impl Transition {
-    pub(super) fn new(target: EqSettings, replay: Replay) -> Self {
+    pub(super) fn new(target: &EqSettings, replay: Replay) -> Self {
         let mut blend = Ramp::new([0.0]);
         blend.set([1.0], target.fade_frames);
         Self {
-            target,
-            next: target.coefficients.map(Section::new),
+            target: *target,
+            next: target.sections(),
             replay: Some(replay),
             blend,
         }

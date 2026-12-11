@@ -1,12 +1,12 @@
 //! Ordered inserts on note and audio tracks, through live and scoped offline mixing.
 #![forbid(unsafe_code)]
 
-use std::{f64::consts::TAU, sync::Arc};
+use std::{f64::consts::TAU, path::Path, sync::Arc};
 
 use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{
     AudioPool, Compressor, CompressorSettings, Master, Mixer, Pcm, Render, SAMPLE_RATE,
-    eq::{EqSettings, Equalizer, FLAT_BANDS},
+    eq::{EqBand, EqBandKind, EqSettings, Equalizer, FLAT_BANDS},
     live_changes,
 };
 
@@ -349,6 +349,64 @@ fn eq_shapes_a_note_or_audio_stem_at_the_render_rate() {
 }
 
 #[test]
+fn legacy_eq_renders_only_the_original_active_bands() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ff-core/tests/fixtures/four-band-eq.ffp");
+    let mut doc = Document::new(Project::load(&path).unwrap());
+    edit(&mut doc, "note add", &["t1", "C4", "0", "1"]);
+    let pool = AudioPool::default();
+    let expanded = samples(track(&doc, &pool, "t1"));
+    edit(&mut doc, "track insert bypass", &["t1", "i1", "on"]);
+    let dry = samples(track(&doc, &pool, "t1"));
+
+    let mut bands = FLAT_BANDS;
+    bands[0] = EqBand {
+        kind: EqBandKind::LowShelf,
+        frequency_hz: 180.0,
+        gain_db: -9.0,
+    };
+    bands[1] = EqBand {
+        kind: EqBandKind::HighShelf,
+        frequency_hz: 5000.0,
+        gain_db: 2.0,
+    };
+    let mut reference = Equalizer::new(&EqSettings::new(SAMPLE_RATE, bands).unwrap());
+    assert_ne!(dry, expanded);
+    assert!(
+        dry.into_iter()
+            .map(|frame| reference.process(frame))
+            .eq(expanded)
+    );
+}
+
+#[test]
+fn eighth_band_pass_shape_reaches_the_track_render() {
+    let (mut doc, pool) = tones(true, SAMPLE_RATE);
+    let dry = samples(track(&doc, &pool, "t1"));
+    edit(&mut doc, "track insert add", &["t1", "eq"]);
+    edit(
+        &mut doc,
+        "track insert eq",
+        &[
+            "t1",
+            "i1",
+            "8",
+            "--shape",
+            "low_pass",
+            "--frequency-hz",
+            "880",
+            "--slope",
+            "48",
+        ],
+    );
+    let wet = samples(track(&doc, &pool, "t1"));
+    let window = BEAT / 2..BEAT;
+    let stopped = amplitude(&wet[window.clone()], SAMPLE_RATE, 1760.0, 1);
+    let original = amplitude(&dry[window], SAMPLE_RATE, 1760.0, 1);
+    assert!((20.0 * (stopped / original).log10() + 48.0).abs() < 3.0);
+}
+
+#[test]
 fn live_eq_keeps_its_history_through_reorder_layout_and_bypass() {
     let (mut doc, pool) = tones(true, SAMPLE_RATE);
     let dry = samples(track(&doc, &pool, "t1"));
@@ -361,7 +419,7 @@ fn live_eq_keeps_its_history_through_reorder_layout_and_bypass() {
     );
     let mut live = Mixer::live_with(doc.project(), SAMPLE_RATE, &pool);
     let mut master = Master::new(doc.project().master(), SAMPLE_RATE);
-    let mut eq = Equalizer::new(EqSettings::flat(SAMPLE_RATE).unwrap());
+    let mut eq = Equalizer::new(&EqSettings::flat(SAMPLE_RATE).unwrap());
     let mut compressor = Compressor::new(
         CompressorSettings {
             threshold_db: -32.0,
@@ -395,7 +453,7 @@ fn live_eq_keeps_its_history_through_reorder_layout_and_bypass() {
                     &["t1", "i1", "2", "--gain-db", text],
                 );
                 bands[1].gain_db = gain;
-                eq.set_settings(EqSettings::new(SAMPLE_RATE, bands).unwrap());
+                eq.set_settings(&EqSettings::new(SAMPLE_RATE, bands).unwrap());
             }
             3_100 => {
                 apply(

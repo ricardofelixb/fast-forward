@@ -8,7 +8,7 @@ use crate::{
     automation::{AutomationFrame, ParamLane, prepare_params},
     clap_effect::{ClapSlot, PrepareEffect},
     effects::Stereo,
-    eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer},
+    eq::{EqBand, EqBandKind as DspBandKind, EqError, EqSettings, Equalizer, frequency_ceiling},
 };
 
 #[derive(Debug, Default)]
@@ -276,9 +276,11 @@ impl Processor {
                         EqBandKind::LowShelf => DspBandKind::LowShelf,
                         EqBandKind::Peak { q } => DspBandKind::Peak { q },
                         EqBandKind::HighShelf => DspBandKind::HighShelf,
+                        EqBandKind::HighPass { slope_db } => DspBandKind::HighPass { slope_db },
+                        EqBandKind::LowPass { slope_db } => DspBandKind::LowPass { slope_db },
                     },
                     // Preserve the saved frequency when a device has a low Nyquist limit.
-                    frequency_hz: band.frequency_hz.min(0.49 * f64::from(rate)),
+                    frequency_hz: band.frequency_hz.min(frequency_ceiling(f64::from(rate))),
                     gain_db: band.gain_db,
                 });
                 let settings = match EqSettings::new(rate, bands) {
@@ -287,7 +289,7 @@ impl Processor {
                 };
                 Self::Eq(Box::new(EqProcessor {
                     settings,
-                    dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(settings))),
+                    dsp: (!reuse_eq).then(|| Box::new(Equalizer::new(&settings))),
                 }))
             }
             InsertEffect::Clap(sound) => Self::Clap(Box::new(
@@ -308,7 +310,7 @@ impl Processor {
                     eq.dsp
                         .as_mut()
                         .expect("installed EQ owns its processor")
-                        .set_settings(eq.settings);
+                        .set_settings(&eq.settings);
                 }
             }
             (Self::Clap(clap), Self::Clap(old)) => clap.carry_state(old),
