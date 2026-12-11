@@ -158,6 +158,84 @@ fn clip_offset_and_gain_reject_invalid_edits_without_touching_history() {
 }
 
 #[test]
+fn pitch_edits_validate_and_undo_without_changing_unshifted_files() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = document_with_audio();
+    doc.project().save(&path).unwrap();
+    let unshifted = fs::read(&path).unwrap();
+
+    edit(&mut doc, "audio pitch", &["c2", "-2", "--cents", "15"]).unwrap();
+    let audio = doc.project().clip("c2").unwrap().1.audio().unwrap();
+    assert_eq!(json!(audio)["pitch_cents"], -185);
+    doc.project().save(&path).unwrap();
+    assert_eq!(&Project::load(&path).unwrap(), doc.project());
+    doc.undo().unwrap();
+    assert_eq!(doc.history_depths(), (0, 1));
+
+    let error = edit(&mut doc, "audio pitch", &["c2", "12", "--cents", "15"]).unwrap_err();
+    assert_eq!(
+        error.message(),
+        "audio pitch: pitch must stay within one octave (-1200 to 1200 cents)."
+    );
+    for args in [&["c2", "13"][..], &["c2", "0", "--cents", "100"]] {
+        assert_eq!(
+            edit(&mut doc, "audio pitch", args).unwrap_err().code(),
+            "invalid_argument"
+        );
+    }
+    assert_eq!(
+        edit(&mut doc, "audio pitch", &["c1", "1"])
+            .unwrap_err()
+            .code(),
+        "note_clip"
+    );
+    assert_eq!(doc.history_depths(), (0, 1));
+    doc.project().save(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), unshifted);
+    doc.redo().unwrap();
+    edit(&mut doc, "audio pitch", &["c2", "0"]).unwrap();
+    doc.project().save(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), unshifted);
+}
+
+#[test]
+fn pitch_batch_is_one_undo_step() {
+    let mut doc = document_with_audio();
+    let before = doc.project().clone();
+    let commands = [
+        json!({"cmd":"audio pitch","args":{"clip":"c2","semitones":7}}),
+        json!({"cmd":"audio pitch","args":{"clip":"c2","semitones":-2,"cents":15}}),
+    ];
+    doc.execute_batch(
+        commands
+            .map(|value| Command::parse_wire(value).unwrap())
+            .into(),
+    )
+    .unwrap();
+    assert_eq!(
+        json!(doc.project().clip("c2").unwrap().1.audio())["pitch_cents"],
+        -185
+    );
+    assert_eq!(doc.history_depths(), (1, 0));
+    doc.undo().unwrap();
+    assert_eq!(doc.project(), &before);
+}
+
+#[test]
+fn loading_rejects_out_of_range_clip_pitch() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut input = song();
+    input["tracks"][1]["clips"][0]["audio"]["pitch_cents"] = json!(1300);
+    write(&path, &input);
+    assert_eq!(
+        Project::load(&path).unwrap_err().to_string(),
+        "invalid project: clip c2 has audio pitch outside -1200 to 1200 cents"
+    );
+}
+
+#[test]
 fn fade_edits_validate_lengths_and_undo_independently() {
     let mut doc = document_with_audio();
     let initial = doc.project().clone();
