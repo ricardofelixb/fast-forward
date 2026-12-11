@@ -523,7 +523,66 @@ fn extend_interleaved(output: &mut Frames, samples: &[f32], channels: u16) {
 mod tests {
     use ff_core::{CatalogEntry, CatalogPayload, Command, Document, Project};
 
-    use super::{fs, sampler_references};
+    use super::{Arc, AudioCache, fs, prepare_for_project, sampler_references};
+
+    #[test]
+    fn shifted_buffers_are_shared_retained_by_use_and_invalidated_by_source_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.ffp");
+        let source = dir.path().join("tone.wav");
+        fs::write(&source, include_bytes!("../tests/fixtures/tone-mono.wav")).unwrap();
+        let mut doc = Document::new(Project::new("pitch cache"));
+        let mut import = Command::parse_text("audio import", &[source.to_str().unwrap()]).unwrap();
+        prepare_for_project(&mut import, Some(dir.path()), doc.project()).unwrap();
+        doc.execute(import).unwrap();
+        for (name, args) in [
+            ("audio pitch", &["c1", "7"][..]),
+            ("clip copy", &["c1", "4"]),
+        ] {
+            doc.execute(Command::parse_text(name, args).unwrap())
+                .unwrap();
+        }
+        let audio = |project: &Project, index: usize| {
+            project.tracks()[0].clips()[index].audio().unwrap().clone()
+        };
+        let first = audio(doc.project(), 0);
+        let second = audio(doc.project(), 1);
+        let mut cache = AudioCache::default();
+        cache.set_project_path(Some(&path));
+        let pool = cache.sync(doc.project(), 48_000);
+        let shifted = pool.clip(&first).unwrap();
+        assert!(Arc::ptr_eq(shifted, pool.clip(&second).unwrap()));
+        assert!(!Arc::ptr_eq(shifted, pool.get(first.file()).unwrap()));
+        let other_rate = cache.sync(doc.project(), 44_100);
+        assert_eq!(other_rate.clip(&first).unwrap().rate, 44_100);
+        let warm = cache.sync(doc.project(), 48_000);
+        assert!(Arc::ptr_eq(shifted, warm.clip(&first).unwrap()));
+
+        let spec = hound::WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut wav = hound::WavWriter::create(dir.path().join(first.file()), spec).unwrap();
+        for _ in 0..12_000 {
+            wav.write_sample(0_i16).unwrap();
+        }
+        wav.finalize().unwrap();
+        let updated = cache.sync(doc.project(), 48_000);
+        let fresh = updated.clip(&first).unwrap();
+        assert!(!Arc::ptr_eq(shifted, fresh));
+        assert_eq!(fresh.frames.len(), 12_000);
+
+        for clip in ["c1", "c2"] {
+            doc.execute(Command::parse_text("audio pitch", &[clip, "0"]).unwrap())
+                .unwrap();
+        }
+        let cleared = cache.sync(doc.project(), 48_000);
+        assert!(cleared.get(first.file()).is_some());
+        assert!(cleared.clip(&first).is_none());
+        assert!(cache.entries[first.file()].shifted.is_empty());
+    }
 
     #[test]
     fn shadowed_factory_sampler_media_is_used_only_by_the_factory_track() {

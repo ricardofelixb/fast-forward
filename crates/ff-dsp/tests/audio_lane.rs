@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{AudioPool, Mixer, Pcm, Render, SAMPLE_RATE, render};
+use ff_dsp::{AudioPool, Mixer, Pcm, Render, SAMPLE_RATE, live_changes, render};
 use serde_json::json;
 
 fn song(length: f64, loops: u32, offset: f64, gain: f64, volume: f64, muted: bool) -> Project {
@@ -180,6 +180,68 @@ fn crossfade_reads_both_sources_across_the_joint_and_leaves_gaps_alone() {
     let out = playback(doc.project(), &pool);
     assert!(silent(&out[72_000..96_000]));
     near(out[120_000][1], 0.5 * std::f32::consts::FRAC_1_SQRT_2);
+}
+
+#[test]
+fn shared_file_plays_plain_or_shifted_pcm_and_detects_a_replacement() {
+    let mut doc = Document::new(joint(0.0, 0.0));
+    doc.execute(Command::parse_text("audio pitch", &["c2", "7"]).unwrap())
+        .unwrap();
+    let mut project = json!(doc.project());
+    project["tracks"][0]["clips"][1]["audio"]["file"] = json!("audio/ramp.wav");
+    let project = serde_json::from_value(project).unwrap();
+    let mut pool = constant_pair();
+    let shifted = Arc::clone(pool.get("audio/second.wav").unwrap());
+    pool.insert_shifted("audio/ramp.wav".into(), 700, shifted);
+    let out = playback(&project, &pool);
+    assert_eq!(out[72_000], [0.5, 0.0]);
+    assert_eq!(out[120_000], [0.0, 0.5]);
+
+    assert!(live_changes(&project, &project, SAMPLE_RATE, (&pool, &pool)).is_empty());
+    let mut updated = pool.clone();
+    let plain = Arc::clone(pool.get("audio/ramp.wav").unwrap());
+    updated.insert_shifted("audio/ramp.wav".into(), 700, plain);
+    assert_eq!(
+        live_changes(&project, &project, SAMPLE_RATE, (&pool, &updated)).len(),
+        1
+    );
+}
+
+#[test]
+fn a_crossfade_uses_each_clips_shifted_pcm_with_the_original_timing_and_envelope() {
+    let original = joint(1.0, 0.25);
+    let mut distinct = AudioPool::default();
+    let pcm = |channel| {
+        Arc::new(Pcm {
+            rate: SAMPLE_RATE,
+            frames: (0..48_000_u16)
+                .map(|i| {
+                    let mut frame = [0.0; 2];
+                    frame[channel] = f32::from(i) / 96_000.0 + 0.125;
+                    frame
+                })
+                .cycle()
+                .take(96_000)
+                .collect(),
+        })
+    };
+    let (left, right) = (pcm(0), pcm(1));
+    distinct.insert("audio/ramp.wav".into(), Arc::clone(&left));
+    distinct.insert("audio/second.wav".into(), Arc::clone(&right));
+    let expected = playback(&original, &distinct);
+
+    let mut shared = json!(original);
+    let clips = &mut shared["tracks"][0]["clips"];
+    clips[0]["audio"]["pitch_cents"] = json!(-185);
+    clips[1]["audio"]["pitch_cents"] = json!(700);
+    clips[1]["audio"]["file"] = json!("audio/ramp.wav");
+    let mut pool = ramp();
+    pool.insert_shifted("audio/ramp.wav".into(), -185, left);
+    pool.insert_shifted("audio/ramp.wav".into(), 700, right);
+    assert_eq!(
+        playback(&serde_json::from_value(shared).unwrap(), &pool),
+        expected
+    );
 }
 
 #[test]

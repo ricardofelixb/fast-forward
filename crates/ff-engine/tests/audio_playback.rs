@@ -4,7 +4,7 @@
 use std::{fs, path::Path, sync::Arc};
 
 use ff_core::{Command, CommandError, Document, Project};
-use ff_dsp::SAMPLE_RATE;
+use ff_dsp::{PitchDetector, SAMPLE_RATE};
 use ff_engine::{
     Session,
     audio::AudioOptions,
@@ -115,7 +115,68 @@ fn live_plays_and_seeks_a_repeated_flac_in_phase_with_the_render() {
 }
 
 #[test]
-fn a_live_fade_edit_matches_the_offline_joint_without_callback_allocation() {
+fn pitch_shifts_a_tone_in_live_and_offline_without_retiming_it() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let source = dir.path().join("tone.wav");
+    let mut wav = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
+    )
+    .unwrap();
+    for frame in 0..48_000_u16 {
+        let radians = std::f32::consts::TAU * 220.0 * f32::from(frame) / 48_000.0;
+        wav.write_sample(0.5 * radians.sin()).unwrap();
+    }
+    wav.finalize().unwrap();
+    let mut doc = Document::new(Project::new("pitch playback"));
+    doc.execute(command("master limiter", &["off"])).unwrap();
+    let mut cmd = command("audio import", &[source.to_str().unwrap(), "--start", "2"]);
+    media::prepare_for_project(&mut cmd, Some(dir.path()), doc.project()).unwrap();
+    doc.execute(cmd).unwrap();
+    let original = offline(&doc, &path, "48000");
+
+    doc.execute(command("audio pitch", &["c1", "-2", "--cents", "15"]))
+        .unwrap();
+    let shifted = offline(&doc, &path, "48000");
+    assert_eq!(shifted.frames.len(), original.frames.len());
+    let onset = |pcm: &ff_dsp::Pcm| {
+        pcm.frames
+            .iter()
+            .position(|frame| frame[0].abs() > f32::EPSILON)
+    };
+    assert_eq!(onset(&shifted), onset(&original));
+    let detector = PitchDetector::new(SAMPLE_RATE).unwrap();
+    let center = 3 * BEAT;
+    let mono: Vec<_> = shifted.frames[center..center + detector.window_frames()]
+        .iter()
+        .map(|frame| frame[0])
+        .collect();
+    let pitch = detector.estimate(&mono).unwrap().hz;
+    let cents = 1200.0 * (pitch / 220.0).log2();
+    assert!((cents + 185.0).abs() < 3.0, "measured {cents} cents");
+
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
+    input.transport(TransportCommand::Play);
+    let live = play(&mut engine, shifted.frames.len() + LOOKAHEAD);
+    assert_same_audio(&live[LOOKAHEAD..], &shifted.frames);
+
+    doc.execute(command("audio pitch", &["c1", "0"])).unwrap();
+    assert_same_audio(&offline(&doc, &path, "48000").frames, &original.frames);
+    input.update(doc.project());
+    input.transport(TransportCommand::Seek("0".parse().unwrap()));
+    let live = play(&mut engine, original.frames.len() + LOOKAHEAD);
+    assert_same_audio(&live[LOOKAHEAD..], &original.frames);
+}
+
+#[test]
+fn live_fade_and_pitch_edits_match_the_offline_joint_without_callback_allocation() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
     let mut doc = song(&path);
@@ -151,14 +212,27 @@ fn a_live_fade_edit_matches_the_offline_joint_without_callback_allocation() {
     assert_eq!(count.count_current, 0, "free in crossfade callback");
     assert_same_audio(&live[LOOKAHEAD..], &expected.frames[cursor..]);
 
+    let before = doc.project().clone();
+    doc.execute(command("audio pitch", &["c2", "7"])).unwrap();
+    let joint_audio = |project: &Project| json!(project.clip("c2").unwrap().1.audio());
+    let mut old = joint_audio(&before);
+    old["pitch_cents"] = json!(700);
+    assert_eq!(joint_audio(doc.project()), old);
+    input.update(doc.project());
+    let shifted = offline(&doc, &path, "48000");
+
     input.transport(TransportCommand::Seek("5.875".parse().unwrap()));
     let seek_frame = 47 * BEAT / 8;
-    let jump = play(&mut engine, 256 + LOOKAHEAD);
+    let mut jump = vec![[0.0; 2]; 256 + LOOKAHEAD];
+    let count = allocation_counter::measure(|| engine.process(jump.as_flattened_mut()));
+    assert_eq!(count.count_total, 0, "allocation in pitch edit callback");
+    assert_eq!(count.count_current, 0, "free in pitch edit callback");
     assert_eq!(jump[LOOKAHEAD], [0.0; 2]);
     assert_same_audio(
         &jump[LOOKAHEAD + 64..],
-        &expected.frames[seek_frame + 64..seek_frame + 256],
+        &shifted.frames[seek_frame + 64..seek_frame + 256],
     );
+    assert_ne!(shifted.frames[6 * BEAT], expected.frames[6 * BEAT]);
 }
 
 #[test]
