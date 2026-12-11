@@ -1,19 +1,19 @@
 story_id: e16s18
 title: "Run the whole effect workflow on the fixture and qualify Outer Space 2"
 spec: e16s18-outer-space-check.md
-status: failing
+status: passing
 bcps: 3
 verify: "cargo nextest run --locked -p ff-cli --all-features --test effect_song && cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
 tasks:
   - id: 1
     description: Add the end-to-end fixture effect song test covering an insert, a return effect, parameters, a preset, an insert lane, an editor edit, save, reopen, undo and disk render.
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [round-trip, qualification]}
     verify: "cargo nextest run --locked -p ff-cli --all-features --test effect_song"
   - id: 2
     description: Write the Installed CLAP effects worked sequence and the manual Outer Space 2 qualification steps into sound-and-mix.md, keeping commands.md consistent. Automated results don't close the manual gate.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [docs, skill, qualification]}
     verify: "cargo nextest run --locked -p ff-cli -E 'test(skill_)'"
