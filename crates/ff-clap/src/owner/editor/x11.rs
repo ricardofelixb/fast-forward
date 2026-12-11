@@ -82,7 +82,13 @@ impl X11 {
         // Tiling window managers can float dialogs without fixed size hints.
         window
             .connection
-            .change_property32(PropMode::REPLACE, id, window_type, AtomEnum::ATOM, &[dialog])?
+            .change_property32(
+                PropMode::REPLACE,
+                id,
+                window_type,
+                AtomEnum::ATOM,
+                &[dialog],
+            )?
             .check()?;
         window
             .connection
