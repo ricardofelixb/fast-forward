@@ -198,14 +198,7 @@ fn search_includes_insert_parameters_after_the_instrument_and_edits_the_insert()
     key(&mut ui, Key::Enter);
     ui.run();
     assert!(readout(&ui, "Fixture Effect · Feedback "));
-    assert!(
-        handle
-            .snapshot()
-            .track("t1")
-            .unwrap()
-            .automation()
-            .is_empty()
-    );
+    assert_eq!(handle.snapshot().track("t1").unwrap().automation(), []);
 
     let row = ui.get_by_label_contains("t1 ").rect();
     let click = ui

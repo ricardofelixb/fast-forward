@@ -234,8 +234,9 @@ impl Timeline {
     pub(super) fn envelope<'a>(&'a self, project: &Project, track: &'a Track) -> ShownEnvelope<'a> {
         let name = self.shown_target(track);
         let lane = track.automation().iter().find(|lane| lane.target() == name);
+        let param = lane.and_then(AutomationLane::param);
         let resolved = project.resolve_automation_target(track, name);
-        let (target, label) = if let Some(param) = lane.and_then(AutomationLane::param) {
+        let (target, label) = if let Some(param) = param {
             (
                 resolved,
                 param_catalog::label(&param.module, &param.name).into(),
@@ -248,9 +249,13 @@ impl Timeline {
             (resolved, Cow::Borrowed(name))
         };
         let insert_plugin = split_param_target(name)
-            .filter(|_| lane.is_none())
             .and_then(|(insert, _)| insert)
-            .and_then(|id| track.clap_insert(id).map(|sound| (id, sound.clap_id())));
+            .and_then(|id| {
+                let plugin = param
+                    .map(|param| param.plugin.as_str())
+                    .or_else(|| track.clap_insert(id).map(ff_core::ClapSound::clap_id))?;
+                Some((id, plugin))
+            });
         ShownEnvelope {
             name,
             label,

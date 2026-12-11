@@ -1213,9 +1213,7 @@ impl App {
                     let selected = self
                         .selected_index(&fresh, armed.as_deref())
                         .map(|index| fresh.tracks()[index].id());
-                    let result = self
-                        .timeline
-                        .key(shortcut, &fresh, selected, armed.as_deref());
+                    let result = self.timeline.key(shortcut, &fresh, selected);
                     self.apply_timeline(ctx, result, generation);
                     if self.prompt.active
                         || self.param_search.is_some()

@@ -189,12 +189,12 @@ impl ParamCatalog {
     pub(crate) fn target(&self, track: &Track, key: &str) -> Option<(AutomationTarget, &str)> {
         let (insert, selector) = split_param_target(key)?;
         let id: u32 = selector.parse().ok()?;
-        let plugin = match insert {
-            Some(insert) => track.clap_insert(insert)?.clap_id(),
-            None => track.clap_id()?,
+        let (target, plugin) = match insert {
+            Some(insert) => (insert, track.clap_insert(insert)?.clap_id()),
+            None => (track.id(), track.clap_id()?),
         };
         let param = self
-            .listing(insert.unwrap_or(track.id()), plugin)?
+            .listing(target, plugin)?
             .params
             .iter()
             .find(|param| param.id == id)?;

@@ -186,7 +186,6 @@ impl Timeline {
         shortcut: Shortcut,
         project: &Project,
         selected: Option<&str>,
-        armed: Option<&str>,
     ) -> Result<Option<TimelineAction>, ValueError> {
         match shortcut {
             Shortcut::Move(step) if self.in_automation_mode() => {
@@ -200,7 +199,7 @@ impl Timeline {
                 Ok(None)
             }
             Shortcut::JumpPoint(step) => {
-                if let Some(track) = armed.and_then(|id| project.track(id).ok()) {
+                if let Some(track) = selected.and_then(|id| project.track(id).ok()) {
                     self.jump_point(project, track, step);
                 }
                 Ok(None)
@@ -227,7 +226,7 @@ impl Timeline {
             }
             Shortcut::NextAutomationTarget => {
                 if self.in_automation_mode()
-                    && let Some(track) = armed.and_then(|id| project.track(id).ok())
+                    && let Some(track) = selected.and_then(|id| project.track(id).ok())
                 {
                     self.next_target(project, track);
                 }
@@ -247,9 +246,9 @@ impl Timeline {
                     ),
             )),
             Shortcut::Automation(edit) => {
-                let Some(track) = armed.and_then(|id| project.track(id).ok()) else {
+                let Some(track) = selected.and_then(|id| project.track(id).ok()) else {
                     return Ok(Some(TimelineAction::Refused(
-                        "Arm a note track first.".into(),
+                        "Select a track first.".into(),
                     )));
                 };
                 self.automation_edit(project, track, edit).map(Some)
