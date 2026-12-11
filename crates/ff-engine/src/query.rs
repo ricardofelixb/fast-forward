@@ -3,6 +3,7 @@
 pub(crate) mod automation;
 pub(crate) mod plugin_params;
 pub(crate) mod plugin_target;
+mod scale;
 
 use std::{collections::BTreeMap, fs, io, path::Path};
 
@@ -268,6 +269,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::InsertList { .. }
             | Command::ClipList { .. }
             | Command::NoteList { .. }
+            | Command::ScaleCheck { .. }
             | Command::PatchList { .. }
             | Command::PatchShow { .. }
             | Command::PluginList { .. }
@@ -325,6 +327,7 @@ pub fn execute(
         }
         Command::State => state(project, revision)?,
         Command::Mixer => mixer(project),
+        Command::ScaleCheck { track } => scale::check(project, track.as_deref())?,
         Command::TrackList => track_list(project),
         Command::InsertList { track } => insert_list(project.track(track)?),
         Command::ClipList { track } => {

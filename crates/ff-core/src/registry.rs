@@ -741,6 +741,9 @@ commands! {
         mode: Mode => param("mode", ParamType::OneOf { values: Mode::VALUES }, true, None, Positional, "Scale mode"),
     } => "scale set", Edit, "Set the song scale", "fast-forward scale set D minor";
     ScaleClear => "scale clear", Edit, "Clear the song scale", "fast-forward scale clear";
+    ScaleCheck {
+        track: Option<String> => param("track", TrackId, false, None, Positional, "Check only this pitched note track"),
+    } => "scale check", Query, "List notes outside the song scale", "fast-forward scale check t1 --json";
     ScaleFix {
         track: String => TRACK,
         note: Option<Vec<String>> => param("note", NoteId, false, None, Rest, "Fix only these note IDs"),
@@ -1473,6 +1476,7 @@ impl Command {
             | Self::TempoSet { .. }
             | Self::ScaleSet { .. }
             | Self::ScaleClear
+            | Self::ScaleCheck { .. }
             | Self::ScaleFix { .. }
             | Self::NoteRemove { .. }
             | Self::NoteQuantize { .. }

@@ -72,7 +72,7 @@ fn check_and_fix_agree_on_disk_and_live() {
             json!({
                 "scale": {"root": "D", "mode": "minor", "name": "D minor"},
                 "tracks": [{"track": "t1", "notes": 3, "off_scale": [
-                    {"note": "n3", "clip": "c1", "pitch": "G#3", "start": 2, "length": 1, "down": "G3", "up": "A3"},
+                    {"note": "n3", "clip": "c1", "pitch": "G#3", "start": 2.0, "length": 1.0, "down": "G3", "up": "A3"},
                     {"note": "n2", "clip": "c1", "pitch": "D#3", "start": 3.5, "length": 0.5, "down": "D3", "up": "E3"}
                 ]}, {"track": "t2", "notes": 0, "off_scale": []}],
                 "skipped": [{"track": "t3", "reason": "kit"}]
@@ -161,21 +161,27 @@ fn live_batch_fixes_the_song_in_one_step_and_rolls_back_on_error() {
     ] {
         run(&command.split_whitespace().collect::<Vec<_>>());
     }
-    let before = run(&["state"]);
+    let project = || {
+        let mut state = run(&["state"]);
+        state.as_object_mut().unwrap().remove("revision");
+        state
+    };
+    let before = project();
     let depth = run(&["status"])["undo_depth"].as_u64().unwrap();
     run(&["scale", "fix", "t1"]);
     run(&["scale", "fix", "t2"]);
     assert_eq!(run(&["status"])["undo_depth"], depth + 2);
     run(&["undo"]);
-    assert_ne!(run(&["state"]), before);
+    assert_ne!(project(), before);
     run(&["undo"]);
-    assert_eq!(run(&["state"]), before);
+    assert_eq!(project(), before);
 
+    let before_rejection = run(&["state"]);
     let rejected = batch(root, &format!("{FIX_LEAD}{FIX_LEAD}"));
     assert!(!rejected.status.success());
     let reply: Value = serde_json::from_slice(&rejected.stderr).unwrap();
     assert_eq!(reply["error"]["code"], "nothing_to_fix");
-    assert_eq!(run(&["state"]), before);
+    assert_eq!(run(&["state"]), before_rejection);
     assert_eq!(run(&["status"])["undo_depth"], depth);
 
     let add = "{\"cmd\":\"note add\",\"args\":{\"track\":\"t1\",\"pitch\":\"C4\",\"start\":1,\"length\":1}}\n";
@@ -191,5 +197,5 @@ fn live_batch_fixes_the_song_in_one_step_and_rolls_back_on_error() {
     );
     assert_eq!(run(&["status"])["undo_depth"], depth + 1);
     run(&["undo"]);
-    assert_eq!(run(&["state"]), before);
+    assert_eq!(project(), before);
 }

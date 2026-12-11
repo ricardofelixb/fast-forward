@@ -1089,6 +1089,7 @@ impl Project {
             | Command::PatchAudition { .. }
             | Command::KitAudition { .. }
             | Command::NoteList { .. }
+            | Command::ScaleCheck { .. }
             | Command::ClipList { .. }
             | Command::State
             | Command::Mixer
