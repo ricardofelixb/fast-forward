@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, RwLock, mpsc},
+    sync::{Arc, Mutex, RwLock, mpsc},
     thread,
     time::Duration,
 };
@@ -157,6 +157,7 @@ enum Message {
 #[derive(Clone, Debug)]
 pub struct SessionHandle {
     send: mpsc::Sender<Message>,
+    owner: Arc<Mutex<Option<thread::JoinHandle<()>>>>,
     snapshot: Arc<RwLock<Snapshot>>,
     controller: Arc<RwLock<ControllerStatus>>,
     meters: Option<Arc<MeterBank>>,
@@ -301,7 +302,7 @@ impl Session {
         let (send, receive) = mpsc::channel();
         let meters = (!audio.no_audio).then_some(meters);
         let published_meters = meters.clone();
-        thread::Builder::new()
+        let owner = thread::Builder::new()
             .name("ff-session".into())
             .spawn(move || {
                 let mut callbacks: Vec<Callback> = Vec::new();
@@ -361,6 +362,7 @@ impl Session {
             })?;
         Ok(SessionHandle {
             send,
+            owner: Arc::new(Mutex::new(Some(owner))),
             snapshot,
             controller,
             meters,
@@ -1639,6 +1641,19 @@ impl SessionHandle {
         let _sent = self.send.send(Message::Shutdown);
     }
 
+    /// Quit the session for all handles, discarding unsaved work, and wait for audio teardown.
+    /// This can block on an audio device or plugin. Do not call it from a session callback.
+    pub fn shutdown_and_wait(self) {
+        self.request_shutdown();
+        let mut owner = self
+            .owner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(thread) = owner.take() {
+            drop(thread.join());
+        }
+    }
+
     /// Whether the session has begun quitting.
     pub fn is_quitting(&self) -> bool {
         self.view().quitting
@@ -1646,7 +1661,7 @@ impl SessionHandle {
 
     /// Registers a callback for project revisions, status changes, and when stopped meters wake.
     /// The callback runs on the owner thread and must not execute commands, read `status`,
-    /// attach input or MIDI, or panic.
+    /// attach input or MIDI, call `shutdown_and_wait`, or panic.
     pub fn subscribe(&self, callback: impl Fn(&Status) + Send + 'static) {
         let _sent = self.send.send(Message::Subscribe(Box::new(callback)));
     }
