@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use egui::{Color32, Painter, Rect};
-use ff_core::{AudioClip, CLIP_GAIN, Clip, Command, Ticks, ValueError};
+use ff_core::{AudioClip, CLIP_GAIN, Clip, Command, FadeCurve, Ticks, ValueError};
 use ff_engine::{Request, SessionHandle, Status, media::Peaks};
 
 use super::{
@@ -12,6 +12,14 @@ use super::{
 };
 
 const SOURCE_ROUNDOFF_SECONDS: f64 = 1e-9;
+
+pub(crate) const fn curve_name(curve: FadeCurve) -> &'static str {
+    match curve {
+        FadeCurve::Linear => "linear",
+        FadeCurve::EqualPower => "equal_power",
+        FadeCurve::Exponential => "exponential",
+    }
+}
 
 pub(crate) fn step_gain(clip: &Clip, step: i8) -> Option<Command> {
     let current = clip.audio()?.gain_db();

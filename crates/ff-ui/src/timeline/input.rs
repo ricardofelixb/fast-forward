@@ -344,6 +344,27 @@ impl Timeline {
                     )
                 }));
             }
+            Shortcut::AudioFade => {
+                return Ok(clip.audio().map(|audio| {
+                    TimelineAction::Prompt(
+                        format!("audio fade {}", clip.id()),
+                        Some(format!(
+                            "--in {} --out {} --curve {}",
+                            audio.fade_in(),
+                            audio.fade_out(),
+                            audio::curve_name(audio.curve())
+                        )),
+                    )
+                }));
+            }
+            Shortcut::AudioCrossfade => {
+                return Ok(clip.audio().map(|audio| {
+                    TimelineAction::Prompt(
+                        format!("audio crossfade {}", clip.id()),
+                        Some(audio.crossfade().to_string()),
+                    )
+                }));
+            }
             Shortcut::StepAudioGain(step) => {
                 return Ok(audio::step_gain(clip, step).map(TimelineAction::run));
             }

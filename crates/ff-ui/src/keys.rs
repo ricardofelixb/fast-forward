@@ -392,6 +392,8 @@ pub(crate) enum TimelineShortcut {
     Enter,
     ImportAudio,
     AudioGain,
+    AudioFade,
+    AudioCrossfade,
     StepAudioGain(i8),
     TrimStart(i8),
     Remove,
@@ -463,6 +465,18 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
             &[(Key::G, S::AudioGain)],
             ("G", "Set audio clip gain"),
             &["audio gain"],
+        ),
+        TimelineBinding(
+            Modifiers::NONE,
+            &[(Key::F, S::AudioFade)],
+            ("F", "Set audio clip fades"),
+            &["audio fade"],
+        ),
+        TimelineBinding(
+            Modifiers::SHIFT,
+            &[(Key::F, S::AudioCrossfade)],
+            ("Shift+F", "Set incoming crossfade"),
+            &["audio crossfade"],
         ),
         TimelineBinding(
             Modifiers::CTRL,

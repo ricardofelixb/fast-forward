@@ -7,7 +7,7 @@ verify: "cargo nextest run --locked -p ff-ui -E 'binary(timeline_keys) | binary(
 tasks:
   - id: 1
     description: Add F and Shift+F timeline shortcuts that open prefilled `audio fade` and `audio crossfade` prompts for the selected audio clip.
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [ui, keys]}
     verify: "cargo nextest run --locked -p ff-ui -E 'binary(timeline_keys) | binary(shell)'"
