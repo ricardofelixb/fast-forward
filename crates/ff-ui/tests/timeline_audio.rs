@@ -16,7 +16,7 @@ use egui::{
 };
 use egui_kittest::{
     Harness,
-    kittest::{By, Queryable},
+    kittest::{By, NodeT, Queryable},
 };
 use ff_core::{Command, Ticks, TrackKind};
 use ff_engine::SessionHandle;
