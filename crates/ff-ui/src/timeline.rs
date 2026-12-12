@@ -169,7 +169,12 @@ impl Timeline {
 
 fn clip_label(clip: &Clip) -> String {
     if clip.loops() > 1 {
-        format!("{} ×{}", clip.id(), clip.loops())
+        let passes = clip.loops();
+        if clip.last_pass_length() == clip.length() {
+            format!("{} ×{passes}", clip.id())
+        } else {
+            format!("{} ×{}+", clip.id(), passes - 1)
+        }
     } else {
         clip.id().to_owned()
     }

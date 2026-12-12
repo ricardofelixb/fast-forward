@@ -32,7 +32,7 @@ pub(super) fn clip_frames<'a>(pcm: &'a Pcm, clip: &Clip, tempo: f64) -> &'a [[f3
     };
     let seconds_per_beat = 60.0 / tempo;
     let start = clip.start().beats();
-    let end = start + clip.length().beats();
+    let end = clip.pass_boundary(1).beats();
     // Round the timeline boundaries as playback does, not the duration alone.
     let length =
         frames(end * seconds_per_beat, pcm.rate) - frames(start * seconds_per_beat, pcm.rate);
@@ -44,9 +44,12 @@ pub(super) fn clip_frames<'a>(pcm: &'a Pcm, clip: &Clip, tempo: f64) -> &'a [[f3
 pub(crate) fn note_bins<'a>(clips: impl Iterator<Item = &'a Clip>) -> [f64; 12] {
     let mut bins = [0.0; 12];
     for clip in clips {
+        let full = f64::from(clip.loops() - 1);
         for note in clip.notes() {
+            let start = note.start().beats() - clip.start().beats();
+            let held = |end: f64| (end - start).clamp(0.0, note.length().beats());
             bins[usize::from(note.pitch().midi() % 12)] +=
-                note.length().beats() * f64::from(clip.loops());
+                full * held(clip.length().beats()) + held(clip.last_pass_length().beats());
         }
     }
     bins

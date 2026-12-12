@@ -124,6 +124,7 @@ fn releases_at_next_clip_even_if_the_stored_note_is_longer() {
     let clips = reference["tracks"][0]["clips"].as_array_mut().unwrap();
     let next = clips.pop().unwrap();
     clips[0]["length"] = json!(12);
+    clips[0]["span_ticks"] = json!(11520);
     clips[0]["notes"][0]["length"] = json!(8);
     clips[0]["notes"]
         .as_array_mut()

@@ -16,7 +16,7 @@ pub(super) fn window(clip: &Clip) -> Range<f64> {
 /// Beats where the roll cursor can place a note for this clip or empty bar.
 pub fn cursor_range(clip: Option<&Clip>, bar: f64, next_start: Option<f64>) -> Range<f64> {
     let (start, end) = match clip {
-        Some(clip) if clip.loops() > 1 => return window(clip),
+        Some(clip) if clip.span() != clip.length() => return window(clip),
         Some(clip) => (
             clip.start().beats(),
             clip.end().beats() + Ticks::BAR.beats(),

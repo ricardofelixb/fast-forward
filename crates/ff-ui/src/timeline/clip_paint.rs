@@ -277,17 +277,18 @@ impl Fade {
         );
         let start = clip.start().beats();
         let end = clip.end().beats();
-        let length = clip.length().beats();
+        let first = clip.first_pass_length().beats();
+        let last = clip.last_pass_length().beats();
         let [authored_in, authored_out] = [
             (fade_in > 0.0).then(|| Self {
                 start,
-                end: start + fade_in.min(length),
+                end: start + fade_in.min(first),
                 curve: audio.curve(),
                 rising: true,
                 joint: false,
             }),
             (fade_out > 0.0).then(|| Self {
-                start: end - fade_out.min(length),
+                start: end - fade_out.min(last),
                 end,
                 curve: audio.curve(),
                 rising: false,

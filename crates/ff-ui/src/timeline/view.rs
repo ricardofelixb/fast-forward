@@ -289,9 +289,7 @@ impl View {
         clip: &Clip,
         lane: Rect,
     ) -> impl Iterator<Item = (Rect, f64, u32)> {
-        let start = clip.start().beats();
-        let length = clip.length().beats();
-        let beat = move |pass| length.mul_add(f64::from(pass), start);
+        let beat = move |pass| clip.pass_boundary(pass).beats();
         (0..clip.loops())
             .map_while(move |pass| {
                 let start = beat(pass);

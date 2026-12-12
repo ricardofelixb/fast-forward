@@ -55,8 +55,9 @@ fn mixed_clips_match_the_offline_render_bit_for_bit() {
         ("note add", &["t1", "G4", "16.1", "0.77"]),
         ("track add", &["keys", "--patch", "keys"]),
         ("clip add", &["t2", "2.135", "3.75"]),
-        ("clip loop", &["c3", "3"]),
+        ("clip span", &["c3", "9.375"]),
         ("note add", &["t2", "E3", "2.23", "3.59"]),
+        ("note add", &["t2", "G3", "4.135", "0.5"]),
     ] {
         edit(&mut doc, name, args);
     }
