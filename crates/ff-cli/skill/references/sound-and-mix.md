@@ -174,7 +174,7 @@ A lower `centroid_hz` means the track got darker by that measure. It doesn't tel
 
 ## Audio clips and tempo
 
-Audio imports record the song tempo as the clip's source BPM. Changing the song tempo stretches the clip without changing its pitch, live and in renders. Starts and lengths stay in beats, `audio offset` still takes seconds from the original file, and the clip's pitch shift still applies. Use `audio source-tempo c4 125` if the file was made at 125 BPM, or `audio source-tempo c4` to restore native speed. Older clips play at native speed unless you set a source tempo. A live tempo edit on a long file may take time to prepare.
+Audio imports record the song tempo as the clip's source BPM. Changing the song tempo stretches the clip without changing its pitch, live and in renders. Starts and lengths stay in beats, `audio offset` still takes seconds from the original file, and the clip's pitch shift still applies. Use `audio source-tempo c4 125` if the file was made at 125 BPM, or `audio source-tempo c4` to restore native speed. Older clips play at native speed unless you set a source tempo. A live tempo edit on a long file may take time to prepare. To swing a recorded loop, set its source tempo first if needed, then run `fast-forward audio swing c4 --grid 1/16 --amount 60` or click Swing in the audio clip inspector. The edit changes playback, render and measurement, but not the source waveform.
 
 ## Worked example: Darker bass
 

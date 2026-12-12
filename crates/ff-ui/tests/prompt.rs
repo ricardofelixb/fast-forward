@@ -525,6 +525,46 @@ fn clip_pitch_prompt_accepts_signed_cents_but_rejects_a_replaced_project() {
 }
 
 #[test]
+fn clip_swing_prompt_edits_the_grid_and_amount() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("swing.ffp");
+    let media =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../ff-engine/tests/fixtures/tone-stereo.flac");
+    let handle = silent_session();
+    for (name, arg) in [("save", path.as_path()), ("audio import", media.as_path())] {
+        handle
+            .execute(
+                Command::parse_text(name, &[arg.to_str().unwrap()])
+                    .unwrap()
+                    .into(),
+            )
+            .result
+            .unwrap();
+    }
+
+    let mut ui = window(handle);
+    ui.get_by_label_contains("t1 ").click();
+    ui.step();
+    ui.key_press(Key::I);
+    ui.step();
+    ui.get_by_label("Off").click();
+    ui.run_steps(2);
+    ui.get(
+        By::new()
+            .role(Role::TextInput)
+            .value("audio swing c1 --grid 1/16 --amount 0"),
+    );
+    ui.event(Event::Text("--grid 1/8 --amount 65".into()));
+    ui.step();
+    ui.key_press(Key::Enter);
+    ui.step();
+    ui.get_by_label("1/8 · 65%");
+    ui.get_by_label("Decrease swing").click();
+    ui.run_steps(2);
+    ui.get_by_label("1/8 · 55%");
+}
+
+#[test]
 fn terminal_only_commands_are_not_available_in_the_prompt() {
     let mut harness = dirty_prompt();
     for command in [

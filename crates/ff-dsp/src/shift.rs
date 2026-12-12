@@ -8,6 +8,11 @@ use rubato::{
 
 use crate::{Pcm, effects::Stereo, spectrum::hann};
 
+mod swing;
+
+use swing::SwingAnalysis;
+pub(crate) use swing::SwingWarp;
+
 /// Largest supported transposition in either direction, in cents.
 pub const MAX_SHIFT_CENTS: i32 = 1200;
 
@@ -18,10 +23,10 @@ pub const MAX_SHIFT_CENTS: i32 = 1200;
 /// Shifted samples are clamped to `-1.0..=1.0`.
 #[must_use]
 pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
-    transform(pcm, cents, 1.0)
+    transform(pcm, cents, 1.0, None)
 }
 
-/// Prepares stereo PCM for a clip's independent duration and pitch changes.
+/// Prepares stereo PCM for a clip's independent duration, pitch and swing changes.
 ///
 /// `duration_scale` is the positive ratio of source BPM to project BPM.
 #[must_use]
@@ -30,8 +35,15 @@ pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
     clippy::cast_sign_loss,
     reason = "the output length is the sample count scaled by a positive tempo ratio"
 )]
-pub(crate) fn transform(pcm: &Pcm, cents: i32, duration_scale: f64) -> Pcm {
-    if (cents == 0 && duration_scale.to_bits() == 1.0_f64.to_bits()) || pcm.frames.is_empty() {
+pub(crate) fn transform(
+    pcm: &Pcm,
+    cents: i32,
+    duration_scale: f64,
+    swing: Option<&SwingWarp>,
+) -> Pcm {
+    if (cents == 0 && duration_scale.to_bits() == 1.0_f64.to_bits() && swing.is_none())
+        || pcm.frames.is_empty()
+    {
         return pcm.clone();
     }
     let cents = cents.clamp(-MAX_SHIFT_CENTS, MAX_SHIFT_CENTS);
@@ -44,13 +56,10 @@ pub(crate) fn transform(pcm: &Pcm, cents: i32, duration_scale: f64) -> Pcm {
         &pitched
     };
     let len = (pcm.frames.len() as f64 * duration_scale).round() as usize;
+    let window = window_size(pcm.rate);
     Pcm {
         rate: pcm.rate,
-        frames: Vocoder::new(window_size(pcm.rate)).stretch(
-            input,
-            len,
-            pitch_ratio * duration_scale,
-        ),
+        frames: Vocoder::new(window).stretch(input, len, pitch_ratio * duration_scale, swing),
     }
 }
 
@@ -124,20 +133,35 @@ impl Vocoder {
         clippy::cast_sign_loss,
         reason = "rounded analysis centres are nonnegative and bounded by the resampled clip plus one hop"
     )]
-    fn stretch(&mut self, input: &[Stereo], len: usize, ratio: f64) -> Box<[Stereo]> {
+    fn stretch(
+        &mut self,
+        input: &[Stereo],
+        len: usize,
+        ratio: f64,
+        swing: Option<&SwingWarp>,
+    ) -> Box<[Stereo]> {
         let size = self.window.len();
+        let swing = swing.map(|warp| SwingAnalysis::new(warp, input, ratio, size));
         // Keep analysis windows overlapping even during strong compression.
-        let hop = ((size / 4) as f64 * (2.0 * ratio).min(1.0)).floor() as usize;
+        let min_ratio = swing.as_ref().map_or(ratio, SwingAnalysis::min_ratio);
+        let hop = ((size / 4) as f64 * (2.0 * min_ratio).min(1.0)).floor() as usize;
         let hop = hop.max(1);
+        // Aligned attack windows already agree on timing. Only reset at a much
+        // stronger rise so an attack does not also reset the phase of a held note.
+        let reset_rise = if swing.is_some() { 2.0 } else { 0.125 };
         let mut output = vec![[0.0; 2]; len].into_boxed_slice();
         let mut weights = vec![0.0; len];
         let mut previous = 0;
         for step in 0..=len.div_ceil(hop) {
             let synthesis = step * hop;
-            let analysis = (synthesis as f64 / ratio).round() as usize;
+            let frame = synthesis as f64;
+            let analysis = swing
+                .as_ref()
+                .map_or_else(|| frame / ratio, |map| map.input_frame(frame))
+                .round() as usize;
             self.analyse(input, analysis);
             self.phases
-                .apply(&mut self.bins, size, analysis - previous, hop);
+                .apply(&mut self.bins, size, analysis - previous, hop, reset_rise);
             self.overlap_add(&mut output, &mut weights, synthesis);
             previous = analysis;
         }
@@ -226,6 +250,7 @@ impl PhaseLock {
         size: usize,
         analysis: usize,
         synthesis: usize,
+        reset_rise: f32,
     ) {
         let mut total_rise = 0.0;
         let mut squared_rises = 0.0;
@@ -255,7 +280,7 @@ impl PhaseLock {
         // sum of squared rises is k. Require a rise spread over a fraction
         // of the spectrum, rather than a gain change on a set of harmonics.
         let spread_floor = self.power.len() as f32 / 16.0;
-        if total_rise > 0.125 * previous_magnitude
+        if total_rise > reset_rise * previous_magnitude
             && total_rise.powi(2) > spread_floor * squared_rises
         {
             self.rotations.fill(Complex32::new(1.0, 0.0));

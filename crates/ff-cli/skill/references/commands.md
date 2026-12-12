@@ -143,11 +143,12 @@ Use automation when a mix or sound setting should change over the course of the 
 @ automation remove
 @ automation clear
 ## Audio files
-`audio tempo FILE` estimates a file's BPM without editing the song. See [Audio clips and tempo](sound-and-mix.md#audio-clips-and-tempo) to set or clear a clip's source tempo. `clip list --json` and the clip's `audio` object in `state --json` include `source_tempo` only when set. `audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`.
+`audio tempo FILE` estimates a file's BPM without editing the song. See [Audio clips and tempo](sound-and-mix.md#audio-clips-and-tempo) to set or clear a clip's source tempo. `clip list --json` and the clip's `audio` object in `state --json` include `source_tempo` only when set. `audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`. Swing works on recorded clips with `audio swing` and on MIDI with `note swing`. Both take `--grid 1/8` or `--grid 1/16` and a 0 to 100 percent amount. Audio swing delays odd steps from the source offset on each pass without changing clip length or pitch. Set `--amount 0` to turn it off. `clip list --json` and the `audio` object in `state --json` include `swing` with `grid` and `amount` when set.
 @ audio info
 @ audio tempo
 @ audio import
 @ audio source-tempo
+@ audio swing
 @ audio list
 @ audio offset
 @ audio gain
@@ -190,7 +191,6 @@ Mix section by section with `overview --json`; it renders the mix once and each 
 @ count-in on
 @ count-in off
 @ record
-
 ## App
 @ launcher install
 @ launcher remove

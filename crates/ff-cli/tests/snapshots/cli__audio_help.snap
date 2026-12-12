@@ -25,6 +25,7 @@ Commands:
   offset        Set where an audio clip starts in its source file
   gain          Set the gain of an audio clip
   source-tempo  Set or clear the source tempo of an audio clip
+  swing         Delay every second grid step of an audio clip
   pitch         Shift an audio clip's pitch without changing its speed
   fade          Set an audio clip's fade in, fade out and curve
   crossfade     Crossfade an audio clip with the clip ending where it starts
@@ -47,6 +48,7 @@ Examples:
   fast-forward audio offset c4 0.35
   fast-forward audio gain c4 -4.5
   fast-forward audio source-tempo c4 125
+  fast-forward audio swing c4 --grid 1/16 --amount 60
   fast-forward audio pitch c3 -2 --cents 15
   fast-forward audio fade c4 --in 0.5 --out 2 --curve equal_power
   fast-forward audio crossfade c5 1

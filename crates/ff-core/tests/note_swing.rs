@@ -83,7 +83,7 @@ fn makes_sixteenths_shuffle_without_stacking_the_delay() {
     assert_eq!(doc.project(), &before);
     doc.redo().unwrap();
 
-    swing(&mut doc, &ids, "0.25", "100");
+    swing(&mut doc, &ids, "1/16", "100");
     assert_eq!(starts(&doc), triplets);
     swing(&mut doc, &ids, "0.25", "50");
     assert_eq!(

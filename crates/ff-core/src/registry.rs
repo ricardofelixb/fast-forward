@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
-    EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Round, Scale, Ticks,
+    EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Round, Scale, SwingGrid, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
     },
@@ -265,7 +265,7 @@ pub const LIMITER_GAIN: std::ops::RangeInclusive<f64> = 0.0..=18.0;
 /// Valid pan from hard left to hard right.
 pub const PAN: std::ops::RangeInclusive<f64> = -1.0..=1.0;
 pub(crate) const VELOCITY: std::ops::RangeInclusive<u8> = 1..=127;
-const TIMING_AMOUNT: std::ops::RangeInclusive<f64> = 0.0..=100.0;
+pub(crate) const TIMING_AMOUNT: std::ops::RangeInclusive<f64> = 0.0..=100.0;
 const MAX_GENERATION_BARS: i64 = u32::MAX as i64;
 const MAX_GENERATION_CFG: f64 = f32::MAX as f64;
 /// Accepted audio clip gain in decibels.
@@ -646,6 +646,11 @@ commands! {
         clip: String => CLIP,
         bpm: Option<f64> => param("bpm", Float { min: *TEMPO.start(), max: Some(*TEMPO.end()), unit: "BPM" }, false, None, Positional, "Source BPM; omit to restore native-speed playback"),
     } => "audio source-tempo", Edit, "Set or clear the source tempo of an audio clip", "fast-forward audio source-tempo c4 125";
+    AudioSwing {
+        clip: String => CLIP,
+        grid: SwingGrid => param("grid", ParamType::OneOf { values: SwingGrid::VALUES }, true, None, Flag("GRID"), "Eighth or sixteenth note grid"),
+        amount: f64 => param("amount", Float { min: *TIMING_AMOUNT.start(), max: Some(*TIMING_AMOUNT.end()), unit: "percent" }, true, None, Flag("PERCENT"), "Swing amount: 0 is straight, 100 is triplet feel"),
+    } => "audio swing", Edit, "Delay every second grid step of an audio clip", "fast-forward audio swing c4 --grid 1/16 --amount 60";
     AudioPitch {
         clip: String => CLIP,
         semitones: i32 => param("semitones", Integer { min: -12, max: 12 }, true, None, Positional, "Pitch shift in semitones; zero without cents clears it"),
@@ -957,7 +962,7 @@ commands! {
     } => "note quantize", Edit, "Move note starts to the nearest grid line", "fast-forward note quantize n1 n2 --grid 0.25";
     NoteSwing {
         note: Vec<String> => param("note", NoteId, true, None, Rest, "One or more note IDs"),
-        grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, at least one tick"),
+        grid: Ticks => param("grid", Beats, true, None, Flag("BEATS"), "Grid spacing in beats, 1/8 or 1/16 also accepted"),
         amount: f64 => param("amount", Float { min: *TIMING_AMOUNT.start(), max: Some(*TIMING_AMOUNT.end()), unit: "percent" }, true, None, Flag("PERCENT"), "Swing amount: 0 is straight, 100 is triplet feel"),
     } => "note swing", Edit, "Delay every second grid step for a swing feel", "fast-forward note swing n1 n2 n3 --grid 0.25 --amount 60";
     NoteCopy {
@@ -1347,7 +1352,9 @@ impl Command {
                     .spec()
                     .arg_error("grid must round to at least one tick"))
             }
-            Self::NoteQuantize { amount, .. } | Self::NoteSwing { amount, .. }
+            Self::NoteQuantize { amount, .. }
+            | Self::NoteSwing { amount, .. }
+            | Self::AudioSwing { amount, .. }
                 if !TIMING_AMOUNT.contains(amount) =>
             {
                 Err(self
@@ -1561,6 +1568,7 @@ impl Command {
             | Self::ReturnEffectSet { .. }
             | Self::SendRemove { .. }
             | Self::AudioSourceTempo { .. }
+            | Self::AudioSwing { .. }
             | Self::TempoSet { .. }
             | Self::ScaleSet { .. }
             | Self::ScaleClear
@@ -1800,7 +1808,15 @@ impl CommandSpec {
                 .remove(param.name)
                 .filter(|v| !v.is_null())
                 .or_else(|| param.default.map(Value::from));
-            if let Some(input) = input {
+            if let Some(mut input) = input {
+                if self.name == "note swing" && param.name == "grid" {
+                    for grid in [SwingGrid::Eighth, SwingGrid::Sixteenth] {
+                        if input.as_str() == Some(grid.name()) {
+                            input = Value::from(grid.step().beats());
+                            break;
+                        }
+                    }
+                }
                 values.insert(param.name.into(), param.parse(input)?);
             } else if param.required {
                 return Err(self.arg_error(&format!("missing {}", param.name)));

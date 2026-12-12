@@ -786,6 +786,10 @@ impl Project {
                 self.clip_mut(&clip)?.audio_mut()?.set_source_tempo(bpm);
                 changed
             }
+            Command::AudioSwing { clip, grid, amount } => {
+                self.clip_mut(&clip)?.audio_mut()?.set_swing(grid, amount);
+                changed
+            }
             Command::AudioPitch {
                 clip,
                 semitones,

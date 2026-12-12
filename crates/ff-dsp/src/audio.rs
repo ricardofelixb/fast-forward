@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, sync::Arc};
 
-use ff_core::{AudioClip, Clip, FadeCurve, Track};
+use ff_core::{AudioClip, Clip, FadeCurve, SwingGrid, Track};
 
 use crate::{effects::Stereo, frames};
 
@@ -22,27 +22,58 @@ impl Pcm {
     }
 }
 
-/// A non-native clip playback variant, keyed by pitch and exact duration scale.
+/// A non-native clip playback variant, keyed by pitch, duration scale and swing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ClipTransform {
     cents: i32,
     duration_scale: u64,
+    swing: Option<SwingTransform>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct SwingTransform {
+    grid: SwingGrid,
+    amount: u64,
+    seconds_per_beat: u64,
+    offset: u64,
 }
 
 impl ClipTransform {
     /// Returns the required transform, or `None` when the original PCM can be used.
     pub fn for_clip(audio: &AudioClip, tempo: f64) -> Option<Self> {
         let cents = audio.pitch_cents();
-        let duration_scale = audio.duration_scale(tempo).to_bits();
-        (cents != 0 || duration_scale != 1.0_f64.to_bits()).then_some(Self {
+        let duration_scale = audio.duration_scale(tempo);
+        let swing = audio.swing().map(|swing| SwingTransform {
+            grid: swing.grid,
+            amount: swing.amount.to_bits(),
+            seconds_per_beat: (60.0 / tempo).to_bits(),
+            offset: (audio.offset() * duration_scale).to_bits(),
+        });
+        let duration_scale = duration_scale.to_bits();
+        (cents != 0 || duration_scale != 1.0_f64.to_bits() || swing.is_some()).then_some(Self {
             cents,
             duration_scale,
+            swing,
         })
     }
 
     /// Prepares a variant away from the processing thread.
     pub fn prepare(self, pcm: &Pcm) -> Pcm {
-        crate::shift::transform(pcm, self.cents, f64::from_bits(self.duration_scale))
+        let swing = self.swing.and_then(|swing| {
+            let delay = swing.grid.delay(f64::from_bits(swing.amount)).beats();
+            let frames_per_beat = f64::from_bits(swing.seconds_per_beat) * f64::from(pcm.rate);
+            (delay > 0.0).then(|| crate::shift::SwingWarp {
+                origin: frames(f64::from_bits(swing.offset), pcm.rate) as f64,
+                step: swing.grid.step().beats() * frames_per_beat,
+                delay: delay * frames_per_beat,
+            })
+        });
+        crate::shift::transform(
+            pcm,
+            self.cents,
+            f64::from_bits(self.duration_scale),
+            swing.as_ref(),
+        )
     }
 }
 

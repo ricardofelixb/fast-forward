@@ -1181,6 +1181,53 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward audio swing c4 --grid 1/16 --amount 60",
+      "group": "audio",
+      "kind": "edit",
+      "name": "audio swing",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Eighth or sixteenth note grid",
+          "max": null,
+          "min": null,
+          "name": "grid",
+          "required": true,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "1/8",
+            "1/16"
+          ]
+        },
+        {
+          "default": null,
+          "help": "Swing amount: 0 is straight, 100 is triplet feel",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "amount",
+          "required": true,
+          "type": "float",
+          "unit": "percent",
+          "values": null
+        }
+      ],
+      "summary": "Delay every second grid step of an audio clip",
+      "undoable": true
+    },
+    {
       "example": "fast-forward audio pitch c3 -2 --cents 15",
       "group": "audio",
       "kind": "edit",
@@ -3168,7 +3215,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "Grid spacing in beats, at least one tick",
+          "help": "Grid spacing in beats, 1/8 or 1/16 also accepted",
           "max": null,
           "min": null,
           "name": "grid",

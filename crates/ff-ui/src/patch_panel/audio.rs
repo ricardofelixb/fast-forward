@@ -1,5 +1,8 @@
 use egui::{Button, Frame as Surface, Grid, Label, Margin, RichText, Role, Sense, Ui, WidgetInfo};
-use ff_core::{AudioClip, CLIP_PITCH_CENTS, Clip, Command, Track, shift_label, split_shift};
+use ff_core::{
+    AudioClip, AudioSwing, CLIP_PITCH_CENTS, Clip, Command, SwingGrid, Track, shift_label,
+    split_shift,
+};
 
 use super::{Edit, Frame, graphs, heading};
 use crate::{
@@ -123,6 +126,7 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 },
                 generation,
             );
+            let swing = swing_control(ui, clip.id(), audio.swing(), generation);
             let source_tempo = audio
                 .source_tempo()
                 .map_or_else(|| "Native speed".to_owned(), |bpm| format!("{bpm} BPM"));
@@ -138,9 +142,42 @@ fn controls(ui: &mut Ui, clip: &Clip, audio: &AudioClip, generation: u64) -> Opt
                 ui.label(value);
                 ui.end_row();
             }
-            gain.or(offset).or(pitch)
+            gain.or(offset).or(pitch).or(swing)
         })
         .inner
+}
+
+fn swing_control(
+    ui: &mut Ui,
+    clip: &str,
+    swing: Option<AudioSwing>,
+    generation: u64,
+) -> Option<Edit> {
+    let AudioSwing { grid, amount } = swing.unwrap_or(AudioSwing {
+        grid: SwingGrid::Sixteenth,
+        amount: 0.0,
+    });
+    let name = grid.name();
+    let value = swing.map_or_else(|| "Off".to_owned(), |_| format!("{name} · {amount}%"));
+    control(
+        ui,
+        "Swing",
+        value,
+        [-10.0, 10.0].map(|step| {
+            let next = (amount + step).clamp(0.0, 100.0);
+            (next.to_bits() != amount.to_bits()).then(|| Command::AudioSwing {
+                clip: clip.to_owned(),
+                grid,
+                amount: next,
+            })
+        }),
+        Edit::Prompt {
+            prefix: format!("audio swing {clip}"),
+            value: Some(format!("--grid {name} --amount {amount}")),
+            generation: Some(generation),
+        },
+        generation,
+    )
 }
 
 fn step_pitch(clip: &str, cents: i32, step: i32) -> Option<Command> {

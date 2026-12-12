@@ -3,7 +3,9 @@
 
 use std::f64::consts::TAU;
 
-use ff_dsp::{MAX_SHIFT_CENTS, Pcm, PitchDetector, shift_pitch};
+use ff_core::AudioClip;
+use ff_dsp::{ClipTransform, MAX_SHIFT_CENTS, Pcm, PitchDetector, shift_pitch};
+use serde_json::json;
 
 const RATE: u32 = 48_000;
 
@@ -152,6 +154,42 @@ fn preserves_tremolo_level() {
             assert!(
                 worst <= limit_db,
                 "{harmonics} harmonics, {cents} cents, {hz} Hz tremolo at depth {depth}: {worst} dB"
+            );
+        }
+    }
+}
+
+#[test]
+fn swing_keeps_sustained_bass_level_with_and_without_transposition() {
+    let input = Pcm {
+        rate: RATE,
+        frames: (0..4 * RATE)
+            .map(|frame| [sine(frame, RATE, 55.0) + sine(frame, RATE, 220.0); 2])
+            .collect(),
+    };
+    for (cents, period) in [(0, 873), (200, 778)] {
+        for amount in [1.0, 60.0] {
+            let clip: AudioClip = serde_json::from_value(json!({
+                "file": "bass.wav", "seconds": 4.0, "offset": 0.0, "gain_db": 0.0,
+                "pitch_cents": cents, "swing": {"grid": "1/16", "amount": amount}
+            }))
+            .unwrap();
+            let swung = ClipTransform::for_clip(&clip, 120.0)
+                .unwrap()
+                .prepare(&input);
+            // Slide a one-period RMS window through the middle two seconds to
+            // catch brief dips without measuring the clip's start and end ramps.
+            let (low, high) = swung.frames[RATE as usize..3 * RATE as usize]
+                .windows(period)
+                .step_by(24)
+                .map(rms)
+                .fold((f64::INFINITY, 0.0_f64), |(low, high), value| {
+                    (low.min(value), high.max(value))
+                });
+            let variation = 20.0 * (high / low).log10();
+            assert!(
+                variation <= 1.0,
+                "{amount}% swing at {cents} cents: {variation:.2} dB"
             );
         }
     }
