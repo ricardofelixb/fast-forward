@@ -235,6 +235,7 @@ fn prepare_audio_clip_edit(doc: &mut Document, name: &str) -> Option<String> {
         name,
         "audio offset"
             | "audio gain"
+            | "audio source-tempo"
             | "audio pitch"
             | "audio fade"
             | "audio crossfade"
