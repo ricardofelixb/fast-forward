@@ -100,7 +100,7 @@ impl Drag {
             ClipPart::LeftEdge => {
                 start = Ticks::try_from(clip.start().beats() + snap(delta)).ok()?;
                 let change = Trim::at(clip, start, Ticks::try_from(step).ok()?, tempo).ok()??;
-                span = clip.span_with_length(change.length);
+                span = change.span;
                 trim = Some(change);
                 source
             }
