@@ -260,6 +260,79 @@ fn imported_loop_follows_the_grid_with_independent_pitch_and_offset_in_live_and_
 }
 
 #[test]
+fn swing_delays_odd_sixteenths_without_moving_even_clicks_in_live_and_render() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let source = dir.path().join("clicks.wav");
+    let mut wav = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 1,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
+    )
+    .unwrap();
+    let step = BEAT / 4;
+    for frame in 0..16 * step {
+        let at = u16::try_from(frame % step).unwrap();
+        let click = 0.85 * (1.0 - f32::from(at) / 48.0).max(0.0);
+        wav.write_sample(click).unwrap();
+    }
+    wav.finalize().unwrap();
+    let mut doc = Document::new(Project::new("audio swing"));
+    doc.execute(command("master limiter", &["off"])).unwrap();
+    let mut cmd = command("audio import", &[source.to_str().unwrap()]);
+    media::prepare_for_project(&mut cmd, Some(dir.path()), doc.project()).unwrap();
+    doc.execute(cmd).unwrap();
+    let straight = offline(&doc, &path, "48000");
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
+
+    // 75% swing moves the odd slot by one quarter of a grid step.
+    doc.execute(command(
+        "audio swing",
+        &["c1", "--grid", "1/16", "--amount", "75"],
+    ))
+    .unwrap();
+    let swung = offline(&doc, &path, "48000");
+    assert_eq!(swung.frames.len(), straight.frames.len());
+    for slot in 1..16 {
+        let grid = slot * step;
+        let onset = |pcm: &ff_dsp::Pcm| {
+            pcm.frames[grid - step / 2..grid + step / 2]
+                .iter()
+                .position(|frame| frame[0].abs() > 0.2)
+                .expect("each grid step has an audible click")
+                + grid
+                - step / 2
+        };
+        let expected = onset(&straight) + slot % 2 * step / 4;
+        let actual = onset(&swung);
+        assert!(
+            actual.abs_diff(expected) <= 96,
+            "slot {slot} onset at {actual}, expected {expected} within 2 ms"
+        );
+    }
+
+    input.update(doc.project());
+    input.transport(TransportCommand::Play);
+    let mut live = vec![[0.0; 2]; swung.frames.len() + LOOKAHEAD];
+    let count = allocation_counter::measure(|| engine.process(live.as_flattened_mut()));
+    assert_eq!(count.count_total, 0, "allocation in swing edit callback");
+    assert_eq!(count.count_current, 0, "free in swing edit callback");
+    assert_same_audio(&live[LOOKAHEAD..], &swung.frames);
+
+    doc.execute(command(
+        "audio swing",
+        &["c1", "--grid", "1/16", "--amount", "0"],
+    ))
+    .unwrap();
+    assert_same_audio(&offline(&doc, &path, "48000").frames, &straight.frames);
+}
+
+#[test]
 fn live_fade_and_pitch_edits_match_the_offline_joint_without_callback_allocation() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
