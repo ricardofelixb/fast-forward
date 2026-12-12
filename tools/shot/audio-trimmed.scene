@@ -1,0 +1,20 @@
+# Trim both edges of the bounced region. It should finish at beat eight.
+ff track add Keys
+ff clip add t1 0 8
+ff note add t1 C4 0 1.5
+ff note add t1 E4 2 0.75
+ff note add t1 G4 3 0.75
+ff note add t1 C5 4 2.5
+ff render phrase.wav --to 8 --tail 0
+ff track add Bounce --audio
+ff audio import phrase.wav --track t2 --length 12
+ff clip span c2 8
+ff audio gain c2 -3
+ff audio offset c2 0.075
+ff tempo set 124
+key Down
+key Tab
+key alt+shift+Right
+key i
+expect has selection
+expect has accent
