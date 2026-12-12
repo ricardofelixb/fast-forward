@@ -1960,9 +1960,6 @@ impl App {
                 }
                 match next {
                     PointAction::Stay => {}
-                    PointAction::Seek(command) => {
-                        self.execute(command.into());
-                    }
                     PointAction::Add(start) => {
                         self.execute(
                             Command::ClipAdd {
@@ -1973,7 +1970,7 @@ impl App {
                             .into(),
                         );
                     }
-                    PointAction::EditAutomation(Ok(command)) => {
+                    PointAction::Seek(command) | PointAction::EditAutomation(Ok(command)) => {
                         self.execute(command.into());
                     }
                     PointAction::EditAutomation(Err(message)) => self.fail(message.into()),
