@@ -113,6 +113,47 @@ fn the_walk_repeats_and_cuts_notes_in_every_pass() {
 }
 
 #[test]
+fn a_partial_last_pass_plays_only_the_notes_that_fit() {
+    let mut doc = phrase();
+    edit(&mut doc, "note add", &["t1", "C4", "1", "2"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "E4", "3", "1"]).unwrap();
+    edit(&mut doc, "clip span", &["c1", "10"]).unwrap();
+    edit(&mut doc, "clip add", &["t1", "10", "4"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "G4", "10", "1"]).unwrap();
+
+    let track = doc.project().track("t1").unwrap();
+    let mut cursor = Cursor::default();
+    for (pass, start, end) in [
+        (0, 1.0, 3.0),
+        (0, 3.0, 4.0),
+        (1, 5.0, 7.0),
+        (1, 7.0, 8.0),
+        (2, 9.0, 10.0),
+        (0, 10.0, 11.0),
+    ] {
+        let note = track.sounding(cursor).unwrap();
+        assert_eq!(
+            (note.pass, note.start, note.end),
+            (pass, beat(start), beat(end))
+        );
+        cursor = track.after(cursor);
+    }
+    assert!(track.sounding(cursor).is_none());
+    let cursor = track.seek(|start| start < beat(9.5));
+    assert_eq!(track.sounding(cursor).unwrap().note.id(), "n3");
+    assert!(track.sounding_note("n2", 2).is_none());
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    doc.project().save(&path).unwrap();
+    let reopened = Project::load(&path).unwrap();
+    assert_eq!(
+        reopened.clip("c1").unwrap().1,
+        doc.project().clip("c1").unwrap().1
+    );
+}
+
+#[test]
 fn note_edits_fold_repeats_into_the_window_without_growing_it() {
     let mut doc = phrase();
     edit(&mut doc, "clip loop", &["c1", "3"]).unwrap();
