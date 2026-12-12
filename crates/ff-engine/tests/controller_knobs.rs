@@ -145,6 +145,7 @@ impl Keyboard {
                         name: Some(name.into()),
                         patch: Some(patch.into()),
                         audio: false,
+                        position: None,
                     }
                     .into(),
                 )

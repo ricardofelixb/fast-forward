@@ -42,6 +42,7 @@ fn window_restores_keyboard_on_shutdown_signals() -> Result<()> {
                         name: Some("unsaved".into()),
                         patch: None,
                         audio: false,
+                        position: None,
                     };
                     session
                         .execute(edit.into())

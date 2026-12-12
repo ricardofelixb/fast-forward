@@ -179,7 +179,10 @@ fn clip_and_base_edits_do_not_touch_lanes() {
     }
     let before = doc.project().clone();
     edit(&mut doc, "track remove", &["t1"]);
-    assert!(doc.project().track("t1").is_err());
+    assert_eq!(doc.project().tracks().len(), 1);
+    let survivor = doc.project().track("t1").unwrap();
+    assert_eq!(survivor.name(), "bass");
+    assert!(survivor.automation().is_empty());
     doc.undo().unwrap();
     assert_eq!(doc.project(), &before);
 }
@@ -241,6 +244,7 @@ fn a_lane_holds_its_ends_and_interpolates_in_db() {
         name: None,
         patch: None,
         audio: false,
+        position: None,
     })
     .unwrap();
     let mut data = serde_json::to_value(doc.project()).unwrap();

@@ -396,7 +396,7 @@ impl Document {
     /// use ff_core::{Command, Document, Project};
     ///
     /// let mut doc = Document::new(Project::new("song"));
-    /// doc.execute(Command::TrackAdd { name: Some("lead".into()), patch: None, audio: false })?;
+    /// doc.execute(Command::TrackAdd { name: Some("lead".into()), patch: None, audio: false, position: None })?;
     /// assert_eq!(doc.project().tracks()[0].id(), "t1");
     /// assert_eq!(doc.revision(), 1);
     /// # Ok::<(), ff_core::CommandError>(())
@@ -616,7 +616,7 @@ impl Project {
         let mut project = Self::new(name);
         for (name, kind) in [("MIDI", TrackKind::Notes), ("Audio", TrackKind::Audio)] {
             project
-                .add_track(Some(name.into()), kind, None)
+                .add_track(Some(name.into()), kind, None, None)
                 .expect("a new project has the factory sounds and unused track IDs");
         }
         project
@@ -627,13 +627,39 @@ impl Project {
         name: Option<String>,
         kind: TrackKind,
         patch: Option<String>,
+        position: Option<usize>,
     ) -> Result<String, CommandError> {
+        let last = self.tracks.len() + 1;
+        let index = track_slot(position.unwrap_or(last), last)?;
         let patch = patch.unwrap_or_else(|| self.default_track_patch(kind));
         self.resolve_sound(&patch)?;
-        let track = next_id(&mut self.next_id.track, 't')?;
-        self.tracks
-            .push(Arc::new(empty_track(track.clone(), name, kind, patch)));
-        Ok(track)
+        let track = empty_track(index, name, kind, patch);
+        Ok(self.insert_track(index, track))
+    }
+
+    fn insert_track(&mut self, index: usize, track: Track) -> String {
+        self.tracks.insert(index, Arc::new(track));
+        self.renumber_tracks();
+        self.tracks[index].id.clone()
+    }
+
+    fn renumber_tracks(&mut self) {
+        // Read every old ID before writing any new ID. An old ID can already belong
+        // to a different track in the new order, including after a removal.
+        let ids: BTreeMap<_, _> = self
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(index, track)| (track.id.clone(), positional_track_id(index)))
+            .collect();
+        for track in &mut self.tracks {
+            let id = &ids[track.id()];
+            if track.id() != id {
+                Arc::make_mut(track).id.clone_from(id);
+            }
+            super::inserts::remap_detectors(track, &ids);
+        }
+        self.next_id.track = self.tracks.len() as u64 + 1;
     }
 
     fn apply_tune(
@@ -688,13 +714,18 @@ impl Project {
             LaneResponse::Skip => Outcome::Changed { command },
         };
         let outcome = match cmd {
-            Command::TrackAdd { name, patch, audio } => {
+            Command::TrackAdd {
+                name,
+                patch,
+                audio,
+                position,
+            } => {
                 let kind = if audio {
                     TrackKind::Audio
                 } else {
                     TrackKind::Notes
                 };
-                let track = self.add_track(name, kind, patch)?;
+                let track = self.add_track(name, kind, patch, position)?;
                 Outcome::Track { track }
             }
             Command::AutomationSet {
@@ -924,10 +955,21 @@ impl Project {
                 self.loop_region.enabled = matches!(cmd, Command::LoopOn);
                 changed
             }
+            Command::TrackMove { track, position } => {
+                let from = self.track_index(&track)?;
+                let to = track_slot(position, self.tracks.len())?;
+                if from == to {
+                    return Ok(None);
+                }
+                let track = self.tracks.remove(from);
+                self.tracks.insert(to, track);
+                self.renumber_tracks();
+                changed
+            }
             Command::TrackRemove { track } => {
                 let index = self.track_index(&track)?;
                 self.tracks.remove(index);
-                self.clear_insert_detectors(&track);
+                self.renumber_tracks();
                 changed
             }
             Command::InsertAdd {
@@ -1403,11 +1445,10 @@ impl Project {
             let clip = self.insert_clip(index, start, length, Some(audio))?;
             (track, clip)
         } else {
-            let mut ids = self.next_id.clone();
-            let track = next_id(&mut ids.track, 't')?;
-            let clip = next_id(&mut ids.clip, 'c')?;
+            let clip = next_id(&mut self.next_id.clip, 'c')?;
+            let index = self.tracks.len();
             let mut added = empty_track(
-                track.clone(),
+                index,
                 source_stem,
                 TrackKind::Audio,
                 self.default_track_patch(TrackKind::Audio),
@@ -1415,9 +1456,7 @@ impl Project {
             added
                 .clips
                 .push(Clip::empty(clip.clone(), start, length, Some(audio)));
-            self.tracks.push(Arc::new(added));
-            self.next_id = ids;
-            (track, clip)
+            (self.insert_track(index, added), clip)
         };
         Ok(Outcome::AudioImport {
             track,
@@ -2089,11 +2128,27 @@ impl Project {
     }
 }
 
-fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String) -> Track {
+fn track_slot(position: usize, last: usize) -> Result<usize, CommandError> {
+    if !(1..=last).contains(&position) {
+        return Err(CommandError::new(
+            "invalid_position",
+            format!("track position must be from 1 to {last}."),
+            "Pass the final position in the track list, counting from 1.",
+        ));
+    }
+    Ok(position - 1)
+}
+
+fn positional_track_id(index: usize) -> String {
+    format!("t{}", index + 1)
+}
+
+fn empty_track(index: usize, name: Option<String>, kind: TrackKind, patch: String) -> Track {
     Track {
         identity: TrackIdentity::default(),
-        name: name.unwrap_or_else(|| id.clone()),
-        id,
+        name: name.unwrap_or_else(|| positional_track_id(index)),
+        // No existing detector can refer to the new track before renumbering.
+        id: String::new(),
         kind,
         input_channel: None,
         volume_db: 0.0,
@@ -2131,6 +2186,7 @@ mod tests {
             name: None,
             patch: None,
             audio: false,
+            position: None,
         })
         .unwrap();
         doc.execute(Command::TrackPlugin {

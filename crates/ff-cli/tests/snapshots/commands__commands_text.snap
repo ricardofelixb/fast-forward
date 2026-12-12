@@ -157,7 +157,7 @@ fast-forward send set <track> <return> <db>   Add a post-fader send or change it
 fast-forward send remove <track> <return>   Remove a track's send to a return
 fast-forward skill install   Install the bundled Fast Forward skill
 fast-forward tempo set <bpm>   Set the tempo
-fast-forward track add [name] [--patch PATCH] [--audio]   Add a track
+fast-forward track add [name] [--patch PATCH] [--audio] [--position POSITION]   Add a track
 fast-forward track patch <track> <patch>   Assign a patch or kit to a note track
 fast-forward track plugin <track> <plugin>   Assign an installed CLAP instrument to a note track
 fast-forward track insert add <track> <kind> [--plugin ID]   Append an insert to a track
@@ -167,6 +167,7 @@ fast-forward track insert remove <track> <insert>   Remove an insert from a trac
 fast-forward track insert bypass <track> <insert> <on|off>   Set whether an insert is bypassed
 fast-forward track insert eq <track> <insert> <band> [--shape SHAPE] [--frequency-hz NUMBER] [--gain-db NUMBER] [--q NUMBER] [--slope DB]   Edit one band of an EQ insert
 fast-forward track insert compressor <track> <insert> [--threshold-db NUMBER] [--ratio NUMBER] [--attack-ms NUMBER] [--release-ms NUMBER] [--makeup-db NUMBER] [--detector SOURCE]   Edit a compressor insert
+fast-forward track move <track> <position>   Move a track and renumber track IDs
 fast-forward track remove <track>   Remove a track and its notes
 fast-forward track rename <track> <name>   Rename a track
 fast-forward track volume <track> <db>   Set track volume

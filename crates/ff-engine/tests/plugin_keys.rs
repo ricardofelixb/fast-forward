@@ -218,13 +218,13 @@ fn swaps_follow_track_identity_without_leaking_old_keys() {
     assert_eq!(ff_clap::fixture_instances(), (3, 1));
     assert!(out[599][0] > 0.4);
 
-    // Simulate the next layer's positional swap, then reverse it. No command is exposed yet.
-    let before = doc.project();
-    let mut swapped = before.clone();
-    swapped.swap_test_tracks(0, 1);
     let held = out[599][0].to_bits();
-    for (project, armed) in [(&swapped, "t2"), (before, "t1")] {
-        input.update(project);
+    edit(&mut doc, "track move", &["t1", "2"]);
+    for armed in ["t2", "t1"] {
+        if armed == "t1" {
+            doc.undo().unwrap();
+        }
+        input.update(doc.project());
         assert_eq!(input.armed(), Some(armed));
         live.process(out.as_flattened_mut());
         input.reclaim();
