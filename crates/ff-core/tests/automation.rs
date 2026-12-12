@@ -182,7 +182,7 @@ fn clip_and_base_edits_do_not_touch_lanes() {
     assert_eq!(doc.project().tracks().len(), 1);
     let survivor = doc.project().track("t1").unwrap();
     assert_eq!(survivor.name(), "bass");
-    assert!(survivor.automation().is_empty());
+    assert_eq!(survivor.automation(), []);
     doc.undo().unwrap();
     assert_eq!(doc.project(), &before);
 }
