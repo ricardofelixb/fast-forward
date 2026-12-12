@@ -384,6 +384,22 @@ fn right_edge_previews_resizing_and_clamps_to_one_bar() {
 }
 
 #[test]
+fn dragging_left_cannot_lengthen_a_clip_shorter_than_the_snap_grid() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "2"]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.center().x - 1.0, lane_y(&ui, "t1"));
+    let to = from - vec2(bar.width() / 4.0, 0.0);
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    assert_eq!(
+        handle.snapshot().clip("c1").unwrap().1.span(),
+        Ticks::try_from(2.0).unwrap()
+    );
+}
+
+#[test]
 fn shrinking_past_a_note_hides_it_without_removing_it() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "8"]);
