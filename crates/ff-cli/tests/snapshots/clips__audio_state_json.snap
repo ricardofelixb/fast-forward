@@ -43,7 +43,7 @@ exit_code: 0
           "id": "c1",
           "start": 0.0,
           "length": 4.0,
-          "loops": 1,
+          "span_ticks": 3840,
           "audio": null,
           "notes": []
         }
@@ -65,7 +65,7 @@ exit_code: 0
           "id": "c2",
           "start": 0.0,
           "length": 4.0,
-          "loops": 2,
+          "span_ticks": 7680,
           "audio": {
             "file": "audio/kick.wav",
             "seconds": 1.5,

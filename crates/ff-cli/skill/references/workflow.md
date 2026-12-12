@@ -18,6 +18,8 @@ Write one JSON object per line, with a `cmd` string and an `args` object. Feed t
 
 The JSON batch reply is only `{"applied":N}`. Create clips first, then read `id` and `track` from `fast-forward -p song.ffp clip list --json` before writing the notes batch. `note add` takes a track ID and a start in song beats, so put each note inside its intended clip. Use the returned clip IDs to repeat material with `fast-forward -p song.ffp clip loop c1 4` or place an independent copy with `fast-forward -p song.ffp clip copy c3 8`. Don't write the same notes twice.
 
+Use `fast-forward -p song.ffp clip span c1 10` to stop a four-beat clip halfway through its third pass. `clip span` trims or extends the arrangement without changing the content. `clip length` sets the length of one pass; `clip loop` sets the span to a whole number of passes. In `clip list --json`, `length` is one pass, `span` is the arrangement duration, and `loops` counts passes that start, including a partial last pass. In `state --json`, `span_ticks` replaces `loops` and stores the arrangement duration at 960 ticks per beat.
+
 ## 4. Listen
 
 Run `fast-forward -p song.ffp render draft.wav` and give the user the path to `draft.wav` for their player. An unchanged project rendered with the same settings gives the same samples.

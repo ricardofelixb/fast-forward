@@ -175,7 +175,7 @@ then **Show all** for the full list. In the timeline:
 | Double-click an empty bar on a note track | Add a one-bar clip and arm its track |
 | Double-click a note clip | Open the piano roll drawer on that clip |
 | Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |
-| Drag a clip's right edge | Resize it in bars; hold Alt to snap to beats |
+| Drag a clip's right edge | Trim or extend it with repeats; snaps to bars, or beats with Alt |
 | Drag an audio clip's left edge | Trim its start in bars; hold Alt to snap to beats |
 | Right-click a clip | Remove the clip |
 | Esc during a drag | Cancel without editing |
@@ -571,8 +571,9 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `fast-
 | `clip add t1 8 4`, `clip list [track]`, `clip remove c1 c2` | Add an empty note clip, list clips with note counts or audio file names, or remove clips. |
 | `clip move c2 32 [--track t2]` | Move a clip, optionally to another track of the same kind, keeping its clip and note IDs. |
 | `clip copy c1 16 [--track t2]` | Copy a clip to a new start, optionally on another track of the same kind. The copy gets new clip and note IDs. |
-| `clip length c1 8` | Change the length of one pass. Move or remove notes that start at or after the new pass end first. |
-| `clip loop c1 4` | Play a clip four times. The count is 1–1000 and applies to live playback and renders. |
+| `clip length c1 8` | Change the length of one pass, keeping the repeat ratio. Move or remove notes that start at or after the new pass end first. |
+| `clip span c1 10` | Set the arrangement duration to ten beats without changing the content. A four-beat clip plays two full passes and half of the third. |
+| `clip loop c1 4` | Set the span to four full passes. The count is 1–1000 and applies to live playback and renders. |
 | `note add t1 C4 0 1 --vel 90`, `note set n1 --length 0.5` | Add or change a note. Note IDs are unique across tracks. |
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
@@ -610,7 +611,10 @@ map but still references the same patches. These commands save the map; kit play
 
 A clip covers a range of beats. `note add` uses the clip at the note's start, extends a nearby earlier
 unlooped clip, or creates a new one. `clip loop` repeats one clip; `loop on` repeats a range of the song
-during live playback. In `fast-forward state --json`, the project uses `format_version` 2, each track has a
+during live playback. `clip list --json` reports the pass `length` and arrangement `span` in beats.
+Its `loops` counts passes that start, including a partial last pass. In `fast-forward state --json`,
+`span_ticks` stores the arrangement duration in ticks (960 per beat); old projects with `loops` still
+load. The project uses `format_version` 2, each track has a
 `kind` (`notes` or `audio`) and a `clips` array, and each clip has an `audio` field (`null` for note
 clips). For example, `tracks[0].clips[0]` after adding a note at beat zero:
 
@@ -619,7 +623,7 @@ clips). For example, `tracks[0].clips[0]` after adding a note at beat zero:
   "id": "c1",
   "start": 0.0,
   "length": 4.0,
-  "loops": 1,
+  "span_ticks": 3840,
   "audio": null,
   "notes": [{"id": "n1", "pitch": 60, "start": 0.0, "length": 1.0, "vel": 100}]
 }

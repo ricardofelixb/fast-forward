@@ -1,5 +1,4 @@
 # Fast Forward command reference
-
 ## Session and files
 Create a song, open it in a live session, or save your work. Use `fast-forward batch` and `fast-forward undo` when making a series of edits.
 @ project new
@@ -32,6 +31,7 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ clip move
 @ clip copy
 @ clip length
+@ clip span
 @ clip loop
 @ clip remove
 ## Notes

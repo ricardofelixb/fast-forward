@@ -1381,6 +1381,7 @@ fn list_clips(data: Value) -> Result<()> {
         track: String,
         start: f64,
         length: f64,
+        span: f64,
         loops: u32,
         notes: usize,
         file: Option<String>,
@@ -1425,7 +1426,12 @@ fn list_clips(data: Value) -> Result<()> {
                 clip.track,
                 clip.start.to_string(),
                 clip.length.to_string(),
-                format!("x{}", clip.loops),
+                // Allow float roundoff but detect a difference of one tick (1/960 beat).
+                if (clip.span - clip.length * f64::from(clip.loops)).abs() > 0.0005 {
+                    format!("x{}+", clip.loops - 1)
+                } else {
+                    format!("x{}", clip.loops)
+                },
                 clip.file.map_or_else(
                     || format!("{} notes", clip.notes),
                     |file| {
