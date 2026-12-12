@@ -22,11 +22,35 @@ impl Pcm {
     }
 }
 
+/// A non-native clip playback variant, keyed by pitch and exact duration scale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ClipTransform {
+    cents: i32,
+    duration_scale: u64,
+}
+
+impl ClipTransform {
+    /// Returns the required transform, or `None` when the original PCM can be used.
+    pub fn for_clip(audio: &AudioClip, tempo: f64) -> Option<Self> {
+        let cents = audio.pitch_cents();
+        let duration_scale = audio.duration_scale(tempo).to_bits();
+        (cents != 0 || duration_scale != 1.0_f64.to_bits()).then_some(Self {
+            cents,
+            duration_scale,
+        })
+    }
+
+    /// Prepares a variant away from the processing thread.
+    pub fn prepare(self, pcm: &Pcm) -> Pcm {
+        crate::shift::transform(pcm, self.cents, f64::from_bits(self.duration_scale))
+    }
+}
+
 /// Shared PCM for the references available at the mixer's sample rate.
 #[derive(Clone, Debug, Default)]
 pub struct AudioPool {
     plain: BTreeMap<String, Arc<Pcm>>,
-    shifted: BTreeMap<(String, i32), Arc<Pcm>>,
+    prepared: BTreeMap<String, BTreeMap<ClipTransform, Arc<Pcm>>>,
 }
 
 impl AudioPool {
@@ -35,9 +59,12 @@ impl AudioPool {
         self.plain.insert(reference, pcm);
     }
 
-    /// Makes a pitch-shifted copy of a file available to clips using that shift.
-    pub fn insert_shifted(&mut self, file: String, cents: i32, pcm: Arc<Pcm>) {
-        self.shifted.insert((file, cents), pcm);
+    /// Makes a transformed copy of a file available to clips using that variant.
+    pub fn insert_prepared(&mut self, file: String, transform: ClipTransform, pcm: Arc<Pcm>) {
+        self.prepared
+            .entry(file)
+            .or_default()
+            .insert(transform, pcm);
     }
 
     /// Looks up the original PCM without touching the file system.
@@ -45,20 +72,20 @@ impl AudioPool {
         self.plain.get(reference)
     }
 
-    /// Looks up a clip's PCM, including its pitch shift, before playback.
-    pub fn clip(&self, audio: &AudioClip) -> Option<&Arc<Pcm>> {
-        match audio.pitch_cents() {
-            0 => self.get(audio.file()),
-            cents => self.shifted.get(&(audio.file().to_owned(), cents)),
+    /// Looks up a clip's PCM, including tempo and pitch changes, before playback.
+    pub fn clip(&self, audio: &AudioClip, tempo: f64) -> Option<&Arc<Pcm>> {
+        match ClipTransform::for_clip(audio, tempo) {
+            None => self.get(audio.file()),
+            Some(transform) => self.prepared.get(audio.file())?.get(&transform),
         }
     }
 
-    pub(crate) fn changed(&self, before: &Self, track: &Track) -> bool {
+    pub(crate) fn changed(&self, before: &Self, track: &Track, tempo: f64) -> bool {
         track
             .clips()
             .iter()
             .filter_map(|clip| clip.audio())
-            .any(|audio| pcm_changed(before.clip(audio), self.clip(audio)))
+            .any(|audio| pcm_changed(before.clip(audio, tempo), self.clip(audio, tempo)))
     }
 
     pub(crate) fn reference_changed(&self, before: &Self, file: &str) -> bool {
@@ -164,11 +191,12 @@ pub(crate) struct AudioLane {
 impl AudioLane {
     pub(crate) fn new(
         track: &Track,
-        seconds_per_beat: f64,
+        tempo: f64,
         rate: u32,
         cutoff: Option<f64>,
         pool: &AudioPool,
     ) -> Self {
+        let seconds_per_beat = 60.0 / tempo;
         let cutoff = cutoff.map_or(usize::MAX, |seconds| frames(seconds, rate));
         let at = |clip: &Clip, pass| frames(pass_beat(clip, pass) * seconds_per_beat, rate);
         let duration = |beats| frames(beats * seconds_per_beat, rate);
@@ -193,10 +221,10 @@ impl AudioLane {
             });
             let first_joint = std::mem::replace(&mut incoming, outgoing);
             let Some(audio) = clip.audio() else { continue };
-            let Some(pcm) = pool.clip(audio).filter(|pcm| pcm.rate == rate) else {
+            let Some(pcm) = pool.clip(audio, tempo).filter(|pcm| pcm.rate == rate) else {
                 continue;
             };
-            let offset_frame = frames(audio.offset(), rate);
+            let offset_frame = frames(audio.offset() * audio.duration_scale(tempo), rate);
             let gain = crate::master::volume_gain(audio.gain_db());
             for pass in 0..clip.loops() {
                 let first = pass == 0;

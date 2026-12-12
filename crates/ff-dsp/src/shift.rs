@@ -18,16 +18,39 @@ pub const MAX_SHIFT_CENTS: i32 = 1200;
 /// Shifted samples are clamped to `-1.0..=1.0`.
 #[must_use]
 pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
-    if cents == 0 || pcm.frames.is_empty() {
+    transform(pcm, cents, 1.0)
+}
+
+/// Prepares stereo PCM for a clip's independent duration and pitch changes.
+///
+/// `duration_scale` is the positive ratio of source BPM to project BPM.
+#[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the output length is the sample count scaled by a positive tempo ratio"
+)]
+pub(crate) fn transform(pcm: &Pcm, cents: i32, duration_scale: f64) -> Pcm {
+    if (cents == 0 && duration_scale.to_bits() == 1.0_f64.to_bits()) || pcm.frames.is_empty() {
         return pcm.clone();
     }
-    let cents = f64::from(cents.clamp(-MAX_SHIFT_CENTS, MAX_SHIFT_CENTS));
-    let ratio = 2.0_f64.powf(cents / f64::from(MAX_SHIFT_CENTS));
-    let pitched = resample(&pcm.frames, ratio.recip());
-    let window = window_size(pcm.rate);
+    let cents = cents.clamp(-MAX_SHIFT_CENTS, MAX_SHIFT_CENTS);
+    let pitch_ratio = 2.0_f64.powf(f64::from(cents) / f64::from(MAX_SHIFT_CENTS));
+    let pitched;
+    let input = if cents == 0 {
+        &pcm.frames[..]
+    } else {
+        pitched = resample(&pcm.frames, pitch_ratio.recip());
+        &pitched
+    };
+    let len = (pcm.frames.len() as f64 * duration_scale).round() as usize;
     Pcm {
         rate: pcm.rate,
-        frames: Vocoder::new(window).stretch(&pitched, pcm.frames.len(), ratio),
+        frames: Vocoder::new(window_size(pcm.rate)).stretch(
+            input,
+            len,
+            pitch_ratio * duration_scale,
+        ),
     }
 }
 
@@ -103,7 +126,9 @@ impl Vocoder {
     )]
     fn stretch(&mut self, input: &[Stereo], len: usize, ratio: f64) -> Box<[Stereo]> {
         let size = self.window.len();
-        let hop = size / 4;
+        // Keep analysis windows overlapping even during strong compression.
+        let hop = ((size / 4) as f64 * (2.0 * ratio).min(1.0)).floor() as usize;
+        let hop = hop.max(1);
         let mut output = vec![[0.0; 2]; len].into_boxed_slice();
         let mut weights = vec![0.0; len];
         let mut previous = 0;

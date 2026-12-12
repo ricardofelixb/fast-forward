@@ -642,6 +642,10 @@ commands! {
         clip: String => CLIP,
         db: f64 => param("db", Float { min: *CLIP_GAIN.start(), max: Some(*CLIP_GAIN.end()), unit: "dB" }, true, None, Positional, "Clip gain in decibels"),
     } => "audio gain", Edit, "Set the gain of an audio clip", "fast-forward audio gain c4 -4.5";
+    AudioSourceTempo {
+        clip: String => CLIP,
+        bpm: Option<f64> => param("bpm", Float { min: *TEMPO.start(), max: Some(*TEMPO.end()), unit: "BPM" }, false, None, Positional, "Source BPM; omit to restore native-speed playback"),
+    } => "audio source-tempo", Edit, "Set or clear the source tempo of an audio clip", "fast-forward audio source-tempo c4 125";
     AudioPitch {
         clip: String => CLIP,
         semitones: i32 => param("semitones", Integer { min: -12, max: 12 }, true, None, Positional, "Pitch shift in semitones; zero without cents clears it"),
@@ -1259,7 +1263,11 @@ impl Command {
     )]
     pub fn validate(&self) -> Result<(), CommandError> {
         match self {
-            Self::TempoSet { bpm } if !TEMPO.contains(bpm) => Err(tempo_error()),
+            Self::TempoSet { bpm } | Self::AudioSourceTempo { bpm: Some(bpm), .. }
+                if !TEMPO.contains(bpm) =>
+            {
+                Err(tempo_error())
+            }
             Self::TrackVolume { db, .. }
             | Self::MasterVolume { db }
             | Self::ReturnVolume { db, .. }
@@ -1552,6 +1560,7 @@ impl Command {
             | Self::ReturnEffectRemove { .. }
             | Self::ReturnEffectSet { .. }
             | Self::SendRemove { .. }
+            | Self::AudioSourceTempo { .. }
             | Self::TempoSet { .. }
             | Self::ScaleSet { .. }
             | Self::ScaleClear

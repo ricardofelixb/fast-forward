@@ -119,6 +119,10 @@ Factory patches are read-only: "is a factory patch. Copy it first". A project pa
 3. Edit: `fast-forward block set darkbass filter1.cutoff 120`. Use `fast-forward blocks` to look up block kinds and their parameters, and `fast-forward patch show darkbass` to check the setting.
    `blocks --json` lists the catalog with scope, ports, units, ranges and defaults. On `osc`, `unison` is an integer from 1 to 7 and defaults to 1. `spread` is the total detune from lowest to highest copy, from 0 to 100 cents, and defaults to 20. One voice or zero spread gives the original single oscillator. Unison stays mono. `chorus` is a track block with `rate` in Hz, `depth` in ms and `mix` from 0 to 1. Use it in a patch or on a return. `delay` has `spread` from 0 to 1. At 0 both sides use `time`; at 1 the right side uses half `time` and the left is unchanged.
 
+On a kit track, open the inspector with `I` and select a pad. Its sound blocks appear below the pad list. From the pad list, press `Tab` to focus the parameters, `Up/Down` to select one and `Left/Right` to adjust it. `Enter` still replaces the pad's sound. Copy a factory kit before editing it; changing a factory pad sound in a project kit asks to copy the patch and reassign that pad. Editing a project patch changes it everywhere the song uses it.
+
+From the CLI, copy a pad's patch, edit the copy and assign it to the pad if you want to change only that hit.
+
 ## Reuse sounds in other songs
 
 - Save a patch with `fast-forward patch export darkbass`. With no filename, this writes `darkbass.json` in `Fast Forward/Sounds` under the XDG Music folder or `~/Music`. It creates the folder on first save. With either `patch export` or `kit export`, omit the filename and add `--as NAME` to save a library copy under a different name without renaming the original. Existing library sounds are left alone unless you pass `--replace`. If a filename is taken but does not contain the requested library sound, use `--as NAME` instead. The library does not bundle audio files, so patches must use factory samples or no samples.
@@ -158,7 +162,7 @@ fast-forward audio measure mix.wav --json
 fast-forward audio measure reference.mp3 --from 90 --to 210 --json
 ```
 
-`render` takes beats; `audio measure` takes seconds from the start of the file. Omit both bounds to measure the whole file. WAV, FLAC, MP3 and Ogg Vorbis files are measured at their own sample rates. Use `audio compare` for render diffs, not for comparing two different songs.
+`render` exports WAV and takes beats; `audio measure` takes seconds from the start of the file. Omit both bounds to measure the whole file. WAV, FLAC, MP3 and Ogg Vorbis files are measured at their own sample rates. Use `audio compare` for render diffs, not for comparing two different songs.
 
 Compare `lufs` for loudness, `centroid_hz` for brightness, and `low_db`, `low_mid_db`, `mid_db` and `high_db` for balance. The four bands are below 100 Hz, 100–500 Hz, 500 Hz–4 kHz and above 4 kHz. Each is in dB relative to that section's full-band RMS, so a less negative value means more of that band relative to the rest of the mix. The filters roll off at 12 dB per octave per edge, so adjacent bands overlap. Read the same bands with `fast-forward measure` for the mix, a track or a return, or use `spectrum` for finer bands in the project. Use the differences to guide what you listen for, not as EQ targets.
 
@@ -168,13 +172,9 @@ Compare `side_to_mid_db` for width in those same reports: it measures the left-m
 
 A lower `centroid_hz` means the track got darker by that measure. It doesn't tell you whether it's the bass the user wanted. Report the before and after numbers and ask the user to listen: “The bass centroid fell from X Hz to Y Hz. Is that dark enough, or should the bass keep more bite?”
 
-## Limits
+## Audio clips and tempo
 
-There is no time-stretch. Audio export is WAV only.
-
-On a kit track, open the inspector with `I` and select a pad. Its sound blocks appear below the pad list. From the pad list, press `Tab` to focus the parameters, `Up/Down` to select one and `Left/Right` to adjust it. `Enter` still replaces the pad's sound. Copy a factory kit before editing it; changing a factory pad sound in a project kit asks to copy the patch and reassign that pad. Editing a project patch changes it everywhere the song uses it.
-
-From the CLI, copy a pad's patch, edit the copy and assign it to the pad if you want to change only that hit.
+Audio imports record the song tempo as the clip's source BPM. Changing the song tempo stretches the clip without changing its pitch, live and in renders. Starts and lengths stay in beats, `audio offset` still takes seconds from the original file, and the clip's pitch shift still applies. Use `audio source-tempo c4 125` if the file was made at 125 BPM, or `audio source-tempo c4` to restore native speed. Older clips play at native speed unless you set a source tempo. A live tempo edit on a long file may take time to prepare.
 
 ## Worked example: Darker bass
 

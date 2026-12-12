@@ -830,6 +830,62 @@ fn prepares_each_import_in_a_batch_and_reports_the_failed_line() {
 }
 
 #[test]
+fn source_tempo_round_trips_and_legacy_clips_keep_native_speed() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    fs::copy(
+        Path::new(FIXTURES).join("tone-stereo.flac"),
+        path.join("tone.flac"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = ff(path, &["-p", "song.ffp"]);
+        cmd.args(args);
+        cmd
+    };
+    let clips = || {
+        let reply: Value = serde_json::from_slice(&ok(run(&["clip", "list", "--json"]))).unwrap();
+        reply["clips"][0].clone()
+    };
+    let render = |file| {
+        ok(run(&["render", file, "--tail", "0", "--bits", "32f"]));
+        hound::WavReader::open(path.join(file))
+            .unwrap()
+            .samples::<f32>()
+            .take(4096)
+            .map(|sample| sample.unwrap().to_bits())
+            .collect::<Vec<_>>()
+    };
+    ok(run(&["tempo", "set", "125"]));
+    ok(run(&["master", "limiter", "off"]));
+    ok(run(&["audio", "import", "tone.flac", "--track", "t2"]));
+    assert_eq!(clips()["source_tempo"], 125.0);
+    let native = render("native.wav");
+    assert_eq!(native.len(), 4096);
+
+    let song = path.join("song.ffp");
+    let mut saved: Value = serde_json::from_slice(&fs::read(&song).unwrap()).unwrap();
+    assert_eq!(saved["format_version"], 2);
+    let audio = &mut saved["tracks"][1]["clips"][0]["audio"];
+    assert_eq!(
+        audio.as_object_mut().unwrap().remove("source_tempo"),
+        Some(json!(125.0))
+    );
+    fs::write(&song, serde_json::to_vec(&saved).unwrap()).unwrap();
+    ok(run(&["tempo", "set", "100"]));
+    assert!(clips().get("source_tempo").is_none());
+    assert_eq!(render("legacy.wav"), native);
+
+    ok(run(&["audio", "source-tempo", "c1", "125"]));
+    assert_eq!(clips()["source_tempo"], 125.0);
+    assert_ne!(render("stretched.wav"), native);
+    ok(run(&["audio", "source-tempo", "c1"]));
+    assert!(clips().get("source_tempo").is_none());
+    assert_eq!(render("cleared.wav"), native);
+}
+
+#[test]
 fn render_and_measure_include_imports_and_report_missing_sources() {
     let dir = tempdir().unwrap();
     let path = dir.path();
@@ -864,6 +920,7 @@ fn render_and_measure_include_imports_and_report_missing_sources() {
     };
     assert_eq!(clips()["clips"][0]["missing"], false);
 
+    ok(run(&["tempo", "set", "124"]));
     let scoped = |name| {
         serde_json::from_slice::<Value>(&ok(run(&[name, "--track", "t2", "--tail", "0", "--json"])))
             .unwrap()

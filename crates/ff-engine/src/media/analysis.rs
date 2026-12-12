@@ -26,16 +26,18 @@ pub(crate) fn tuning_cents(chroma: &Chroma) -> i8 {
     cents
 }
 
-pub(crate) fn clip_frames<'a>(pcm: &'a Pcm, clip: &Clip, seconds_per_beat: f64) -> &'a [[f32; 2]] {
+pub(super) fn clip_frames<'a>(pcm: &'a Pcm, clip: &Clip, tempo: f64) -> &'a [[f32; 2]] {
     let Some(audio) = clip.audio() else {
         return &[];
     };
+    let seconds_per_beat = 60.0 / tempo;
     let start = clip.start().beats();
     let end = start + clip.length().beats();
     // Round the timeline boundaries as playback does, not the duration alone.
     let length =
         frames(end * seconds_per_beat, pcm.rate) - frames(start * seconds_per_beat, pcm.rate);
-    let offset = frames(audio.offset(), pcm.rate).min(pcm.frames.len());
+    let offset =
+        frames(audio.offset() * audio.duration_scale(tempo), pcm.rate).min(pcm.frames.len());
     &pcm.frames[offset..offset.saturating_add(length).min(pcm.frames.len())]
 }
 
@@ -55,9 +57,10 @@ pub(crate) fn audio_frames<'a>(
     project: &Project,
     clip: &Clip,
 ) -> &'a [[f32; 2]] {
+    let tempo = project.tempo();
     clip.audio()
-        .and_then(|audio| pool.clip(audio))
-        .map_or(&[], |pcm| clip_frames(pcm, clip, 60.0 / project.tempo()))
+        .and_then(|audio| pool.clip(audio, tempo))
+        .map_or(&[], |pcm| clip_frames(pcm, clip, tempo))
 }
 
 pub(crate) fn audio_key(

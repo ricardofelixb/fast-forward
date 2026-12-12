@@ -176,6 +176,90 @@ fn pitch_shifts_a_tone_in_live_and_offline_without_retiming_it() {
 }
 
 #[test]
+fn imported_loop_follows_the_grid_with_independent_pitch_and_offset_in_live_and_render() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let source = dir.path().join("loop.wav");
+    let mut wav = hound::WavWriter::create(
+        &source,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
+    )
+    .unwrap();
+    let source_beat = 23_040;
+    for frame in 0..32 * source_beat {
+        let within_beat = frame % source_beat;
+        let click = if within_beat < 48 {
+            0.85 * (1.0 - f32::from(u16::try_from(within_beat).unwrap()) / 48.0)
+        } else {
+            0.0
+        };
+        let phase = f64::from(frame % 1200) * std::f64::consts::TAU * 440.0 / 48_000.0;
+        #[expect(clippy::cast_possible_truncation, reason = "fixture is float PCM")]
+        let tone = (0.25 * phase.sin()) as f32;
+        wav.write_sample(click).unwrap();
+        wav.write_sample(tone).unwrap();
+    }
+    wav.finalize().unwrap();
+    let mut doc = Document::new(Project::new("tempo playback"));
+    doc.execute(command("master limiter", &["off"])).unwrap();
+    doc.execute(command("tempo set", &["125"])).unwrap();
+    let mut cmd = command("audio import", &[source.to_str().unwrap()]);
+    media::prepare_for_project(&mut cmd, Some(dir.path()), doc.project()).unwrap();
+    doc.execute(cmd).unwrap();
+
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
+    input.transport(TransportCommand::Play);
+    for (tempo, bpm, transposed) in [
+        ("124", 124.0, false),
+        ("126", 126.0, false),
+        ("124", 124.0, true),
+    ] {
+        doc.execute(command("tempo set", &[tempo])).unwrap();
+        if transposed {
+            doc.execute(command("audio pitch", &["c1", "2"])).unwrap();
+            doc.execute(command("audio offset", &["c1", "4.8"]))
+                .unwrap();
+        }
+        let rendered = offline(&doc, &path, "48000");
+        let (end, tolerance) = if transposed { (22, 192) } else { (32, 96) };
+        for beat in 1..end {
+            let grid = ff_dsp::frames(f64::from(beat) * 60.0 / bpm, SAMPLE_RATE);
+            assert!(
+                rendered.frames[grid - tolerance..=grid + tolerance]
+                    .iter()
+                    .any(|frame| frame[0].abs() > 0.2),
+                "click at beat {beat} is off-grid at {tempo} BPM (transposed: {transposed})"
+            );
+        }
+        let detector = PitchDetector::new(SAMPLE_RATE).unwrap();
+        let mono: Vec<_> = rendered.frames[BEAT..BEAT + detector.window_frames()]
+            .iter()
+            .map(|frame| frame[1])
+            .collect();
+        let hz = detector.estimate(&mono).unwrap().hz;
+        let expected_hz = if transposed { 493.88 } else { 440.0 };
+        assert!(
+            (hz - expected_hz).abs() < 0.5,
+            "measured {hz} Hz at {tempo} BPM"
+        );
+
+        input.update(doc.project());
+        input.transport(TransportCommand::Seek("0".parse().unwrap()));
+        let mut live = vec![[0.0; 2]; rendered.frames.len() + LOOKAHEAD];
+        let count = allocation_counter::measure(|| engine.process(live.as_flattened_mut()));
+        assert_eq!(count.count_total, 0, "allocation in tempo edit callback");
+        assert_eq!(count.count_current, 0, "free in tempo edit callback");
+        assert_same_audio(&live[LOOKAHEAD..], &rendered.frames);
+    }
+}
+
+#[test]
 fn live_fade_and_pitch_edits_match_the_offline_joint_without_callback_allocation() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");

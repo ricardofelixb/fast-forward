@@ -10,6 +10,8 @@ ff track add Bounce --audio
 ff audio import phrase.wav --track t2 --length 8
 ff audio gain c2 -3
 ff audio offset c2 0.075
+# The inspector and timeline show the 120 BPM source at the new song tempo.
+ff tempo set 124
 key Down
 key i
 expect has selection

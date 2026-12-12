@@ -765,7 +765,7 @@ impl Project {
                         "Run fast-forward audio import with the path of an audio file.",
                     ));
                 };
-                let audio = AudioClip::imported(file, seconds)?;
+                let audio = AudioClip::imported(file, seconds, self.tempo)?;
                 self.import_audio(
                     track,
                     source_stem,
@@ -780,6 +780,10 @@ impl Project {
             }
             Command::AudioGain { clip, db } => {
                 self.clip_mut(&clip)?.audio_mut()?.set_gain(db);
+                changed
+            }
+            Command::AudioSourceTempo { clip, bpm } => {
+                self.clip_mut(&clip)?.audio_mut()?.set_source_tempo(bpm);
                 changed
             }
             Command::AudioPitch {

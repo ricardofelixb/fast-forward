@@ -302,6 +302,12 @@ fn validate_clip_kind(clip: &Clip, kind: TrackKind) -> Result<(), FileError> {
     if !CLIP_PITCH_CENTS.contains(&audio.pitch_cents()) {
         return Err(invalid("has audio pitch outside -1200 to 1200 cents"));
     }
+    if audio
+        .source_tempo()
+        .is_some_and(|bpm| !TEMPO.contains(&bpm))
+    {
+        return Err(invalid("has a source tempo outside 20 to 400 BPM"));
+    }
     // A resize can leave the saved fades longer than the current pass.
     if [audio.fade_in(), audio.fade_out(), audio.crossfade()]
         .into_iter()

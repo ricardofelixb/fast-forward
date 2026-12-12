@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{AudioPool, Mixer, Pcm, Render, SAMPLE_RATE, live_changes, render};
+use ff_dsp::{AudioPool, ClipTransform, Mixer, Pcm, Render, SAMPLE_RATE, live_changes, render};
 use serde_json::json;
 
 fn song(length: f64, loops: u32, offset: f64, gain: f64, volume: f64, muted: bool) -> Project {
@@ -189,10 +189,12 @@ fn shared_file_plays_plain_or_shifted_pcm_and_detects_a_replacement() {
         .unwrap();
     let mut project = json!(doc.project());
     project["tracks"][0]["clips"][1]["audio"]["file"] = json!("audio/ramp.wav");
-    let project = serde_json::from_value(project).unwrap();
+    let project: Project = serde_json::from_value(project).unwrap();
+    let audio = project.tracks()[0].clips()[1].audio().unwrap();
+    let transform = ClipTransform::for_clip(audio, project.tempo()).unwrap();
     let mut pool = constant_pair();
     let shifted = Arc::clone(pool.get("audio/second.wav").unwrap());
-    pool.insert_shifted("audio/ramp.wav".into(), 700, shifted);
+    pool.insert_prepared(audio.file().into(), transform, shifted);
     let out = playback(&project, &pool);
     assert_eq!(out[72_000], [0.5, 0.0]);
     assert_eq!(out[120_000], [0.0, 0.5]);
@@ -200,7 +202,7 @@ fn shared_file_plays_plain_or_shifted_pcm_and_detects_a_replacement() {
     assert!(live_changes(&project, &project, SAMPLE_RATE, (&pool, &pool)).is_empty());
     let mut updated = pool.clone();
     let plain = Arc::clone(pool.get("audio/ramp.wav").unwrap());
-    updated.insert_shifted("audio/ramp.wav".into(), 700, plain);
+    updated.insert_prepared(audio.file().into(), transform, plain);
     assert_eq!(
         live_changes(&project, &project, SAMPLE_RATE, (&pool, &updated)).len(),
         1
@@ -235,13 +237,14 @@ fn a_crossfade_uses_each_clips_shifted_pcm_with_the_original_timing_and_envelope
     clips[0]["audio"]["pitch_cents"] = json!(-185);
     clips[1]["audio"]["pitch_cents"] = json!(700);
     clips[1]["audio"]["file"] = json!("audio/ramp.wav");
+    let shared: Project = serde_json::from_value(shared).unwrap();
     let mut pool = ramp();
-    pool.insert_shifted("audio/ramp.wav".into(), -185, left);
-    pool.insert_shifted("audio/ramp.wav".into(), 700, right);
-    assert_eq!(
-        playback(&serde_json::from_value(shared).unwrap(), &pool),
-        expected
-    );
+    for (clip, pcm) in shared.tracks()[0].clips().iter().zip([left, right]) {
+        let audio = clip.audio().unwrap();
+        let transform = ClipTransform::for_clip(audio, shared.tempo()).unwrap();
+        pool.insert_prepared(audio.file().into(), transform, pcm);
+    }
+    assert_eq!(playback(&shared, &pool), expected);
 }
 
 #[test]

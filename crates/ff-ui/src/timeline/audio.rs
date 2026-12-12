@@ -152,12 +152,12 @@ impl Waveform {
         painter: &Painter,
         rect: Rect,
         color: Color32,
-        elapsed_at: impl Fn(f32) -> f64,
+        source_elapsed_at: impl Fn(f32) -> f64,
         gain_at: impl Fn(f32) -> f32,
     ) {
         let Self::Cached(peaks) = self else { return };
         let buckets_per_second = f64::from(peaks.rate) / peaks.per as f64;
-        let bucket = |x| (elapsed_at(x) + audio.offset()) * buckets_per_second;
+        let bucket = |x| (source_elapsed_at(x) + audio.offset()) * buckets_per_second;
         let scale = 10.0_f64.powf(audio.gain_db() / 20.0) as f32 / 127.0;
         for column in 0..rect.width().ceil() as u32 {
             let x = rect.left() + column as f32;
@@ -201,7 +201,7 @@ impl Trim {
         };
         let delta = start.checked_sub(clip.start())?;
         let length = clip.length().checked_sub(delta)?;
-        let seconds = audio.offset() + delta.beats() * (60.0 / tempo);
+        let seconds = audio.offset() + delta.beats() * audio.source_seconds_per_beat(tempo);
         // Repeated trims can leave sub-nanosecond residue when returning to zero.
         let seconds = if seconds.abs() < SOURCE_ROUNDOFF_SECONDS {
             0.0

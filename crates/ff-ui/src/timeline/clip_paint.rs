@@ -70,7 +70,6 @@ impl<'a> ClipPainter<'a> {
         let audio = clip.audio();
         let sound = audio.map(|audio| Waveform::load(audio, self.state.status, self.state.handle));
         let missing = matches!(sound, Some(Waveform::Missing));
-        let seconds_per_beat = 60.0 / self.state.project.tempo();
         let notes = clip.notes();
         let mut note_preview = None;
         let ([fade_in, fade_out], overridden) = Fade::for_clip(track, index, clip, preview);
@@ -96,13 +95,15 @@ impl<'a> ClipPainter<'a> {
                 if let Some((audio, sound)) = audio.zip(sound.as_ref()) {
                     let painter = self.painter.with_clip_rect(body);
                     let beat_at = |x| self.view.beat_at(x - self.block.left());
+                    let source_seconds_per_beat =
+                        audio.source_seconds_per_beat(self.state.project.tempo());
                     let pass_fades = [fade_in.filter(|_| first), fade_out.filter(|_| last)];
                     sound.draw(
                         audio,
                         &painter,
                         body,
                         ink,
-                        |x| (beat_at(x) - start) * seconds_per_beat,
+                        |x| (beat_at(x) - start) * source_seconds_per_beat,
                         |x| {
                             pass_fades
                                 .iter()
