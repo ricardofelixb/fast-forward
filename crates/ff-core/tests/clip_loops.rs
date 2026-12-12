@@ -154,6 +154,24 @@ fn a_partial_last_pass_plays_only_the_notes_that_fit() {
 }
 
 #[test]
+fn hidden_notes_stay_in_song_order_after_trimming() {
+    let mut doc = phrase();
+    edit(&mut doc, "note add", &["t1", "C4", "3", "1"]).unwrap();
+    edit(&mut doc, "clip span", &["c1", "2"]).unwrap();
+    edit(&mut doc, "clip add", &["t1", "2", "4"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "E4", "2", "1"]).unwrap();
+    let project = doc.project();
+    let starts =
+        |notes: Vec<&ff_core::Note>| notes.iter().map(|note| note.start()).collect::<Vec<_>>();
+    let expected = [beat(2.0), beat(3.0)];
+    assert_eq!(starts(project.track("t1").unwrap().notes()), expected);
+    assert_eq!(
+        starts(project.notes_in("t1", None, None).unwrap().collect()),
+        expected
+    );
+}
+
+#[test]
 fn note_edits_fold_repeats_into_the_window_without_growing_it() {
     let mut doc = phrase();
     edit(&mut doc, "clip loop", &["c1", "3"]).unwrap();
