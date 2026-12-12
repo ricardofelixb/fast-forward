@@ -175,8 +175,14 @@ fn undo_restores_two_captured_inserts_removed_in_one_batch() {
     session
         .execute(Request::Batch(vec![
             (1, Command::parse_text("track move", &["t1", "2"]).unwrap()),
-            (2, Command::parse_text("track insert remove", &["t2", "i1"]).unwrap()),
-            (3, Command::parse_text("track insert remove", &["t2", "i2"]).unwrap()),
+            (
+                2,
+                Command::parse_text("track insert remove", &["t2", "i1"]).unwrap(),
+            ),
+            (
+                3,
+                Command::parse_text("track insert remove", &["t2", "i2"]).unwrap(),
+            ),
         ]))
         .result
         .unwrap();

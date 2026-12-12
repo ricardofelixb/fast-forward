@@ -367,9 +367,13 @@ fn batch_removal_checks_the_recording_track_at_its_new_position() {
     session.execute(Command::Record.into()).result.unwrap();
     for (removed, recording) in [("t1", true), ("t2", false)] {
         let move_track = Command::parse_text("track move", &["t1", "2"]).unwrap();
-        let remove = Command::TrackRemove { track: removed.into() };
-        session.execute(Request::Batch(vec![(1, move_track), (2, remove)]))
-            .result.unwrap();
+        let remove = Command::TrackRemove {
+            track: removed.into(),
+        };
+        session
+            .execute(Request::Batch(vec![(1, move_track), (2, remove)]))
+            .result
+            .unwrap();
         assert_eq!(session.status().recording, recording);
     }
     assert_eq!(session.snapshot().tracks()[0].name(), "Pad");

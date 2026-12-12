@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, Result};
 use ff_core::{
     CatalogKind, ClapSound, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
-    InsertEffect, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks, Track, TrackKey,
+    InsertEffect, Kind, LIBRARY_PREFIX, Outcome, Pitch, Project, Ticks, Track, TrackKey,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -693,48 +693,7 @@ impl Session {
             return Err(error);
         }
         match request {
-            Request::Batch(commands) => {
-                for (line, command) in &commands {
-                    self.guard_recording_edit(command)
-                        .map_err(|error| error.at_line(*line, command.spec().name))?;
-                }
-                if commands
-                    .iter()
-                    .any(|(_, command)| self.removes_armed(command))
-                {
-                    // A rejected assignment must not commit a take before batch preparation.
-                    if self.engine.recording()
-                        && let Some((line, command)) = commands
-                            .iter()
-                            .find(|(_, command)| matches!(command, Command::TrackPlugin { .. }))
-                    {
-                        return Err(CommandError::new(
-                            "recording_active",
-                            "cannot assign a CLAP instrument in a batch that removes the recording track.",
-                            "End the take before running the batch.",
-                        )
-                        .at_line(*line, command.spec().name)
-                        .into());
-                    }
-                    self.finish_recording()?;
-                }
-                let captures =
-                    self.engine
-                        .capture_plugins(self.document.project(), |owner, id, sound| {
-                            commands
-                                .iter()
-                                .any(|(_, command)| captures_before(command, owner, id, sound))
-                        })?;
-                self.preserve_captures(&captures);
-                let folder = self.project_path.as_deref().and_then(Path::parent);
-                Ok(json!(execute_batch_with(
-                    &mut self.document,
-                    commands,
-                    folder,
-                    gesture,
-                    |phase| prepare_live_sound(&mut self.engine, assignments, phase),
-                )?))
-            }
+            Request::Batch(commands) => self.execute_live_batch(commands, gesture, assignments),
             Request::Command(command) => {
                 self.guard_recording_edit(&command)?;
                 self.execute_command(command, gesture, assignments)
@@ -839,6 +798,99 @@ impl Session {
                 "Pass an edit or session command.",
             )),
         }
+    }
+
+    fn execute_live_batch(
+        &mut self,
+        commands: Vec<(usize, Command)>,
+        gesture: Option<GestureId>,
+        assignments: &mut Assignments,
+    ) -> Result<Value, RequestError> {
+        for (line, command) in &commands {
+            self.guard_recording_edit(command)
+                .map_err(|error| error.at_line(*line, command.spec().name))?;
+        }
+        let retry = (self.engine.recording()
+            && commands
+                .iter()
+                .any(|(_, command)| matches!(command, Command::TrackRemove { .. })))
+        .then(|| commands.clone());
+        let result = self.stage_live_batch(commands, gesture, assignments);
+        if let Some(commands) = retry
+            && result
+                .as_ref()
+                .is_err_and(|error| error.code() == "finish_recording")
+        {
+            // Only a valid staged removal of the armed identity should end the take.
+            if let Some((line, command)) = commands
+                .iter()
+                .find(|(_, command)| matches!(command, Command::TrackPlugin { .. }))
+            {
+                return Err(CommandError::new(
+                    "recording_active",
+                    "cannot assign a CLAP instrument in a batch that removes the recording track.",
+                    "End the take before running the batch.",
+                )
+                .at_line(*line, command.spec().name)
+                .into());
+            }
+            self.finish_recording()?;
+            // The finished take is a separate undo step, so stage from it again.
+            return Ok(json!(self.stage_live_batch(
+                commands,
+                gesture,
+                assignments
+            )?));
+        }
+        Ok(json!(result?))
+    }
+
+    fn stage_live_batch(
+        &mut self,
+        commands: Vec<(usize, Command)>,
+        gesture: Option<GestureId>,
+        assignments: &mut Assignments,
+    ) -> Result<Outcome, CommandError> {
+        let recorded_key = self
+            .engine
+            .armed()
+            .filter(|_| self.engine.recording())
+            .and_then(|id| self.document.project().track(id).ok())
+            .map(Track::key);
+        let mut captures = Vec::new();
+        let folder = self.project_path.as_deref().and_then(Path::parent);
+        let engine = &mut self.engine;
+        let result = execute_batch_with(
+            &mut self.document,
+            commands,
+            folder,
+            gesture,
+            |mut phase| {
+                match &mut phase {
+                    EditPhase::Command(project, command) => {
+                        // Resolve current public IDs against this line's staged track order.
+                        let captured = engine.capture_plugins(project, |owner, id, sound| {
+                            captures_before(command, owner, id, sound)
+                        })?;
+                        apply_captures(project, &captured);
+                        captures.extend(captured);
+                    }
+                    EditPhase::Commit { after, .. }
+                        if recorded_key.is_some_and(|key| after.track_by_key(key).is_none()) =>
+                    {
+                        return Err(CommandError::new(
+                            "finish_recording",
+                            "The batch removes the recording track.",
+                            "End the take before removing its track.",
+                        ));
+                    }
+                    EditPhase::Commit { .. } => {}
+                }
+                prepare_live_sound(engine, assignments, phase)
+            },
+        );
+        self.preserve_captures(&captures);
+        result
     }
 
     fn execute_project_edit(

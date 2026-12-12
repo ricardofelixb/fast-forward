@@ -190,7 +190,7 @@ pub enum ParamType {
 }
 
 /// A state edit prepared by the CLAP host before it enters document history.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedClapEdit {
     /// The full instrument state after the edit.
     pub bytes: Arc<[u8]>,
@@ -203,7 +203,7 @@ macro_rules! commands {
         $(; $($prepared:ident: $prepared_ty:ty),+)?})?
         => $name:literal, $kind:ident, $summary:literal, $example:literal;)*) => {
         /// An operation described by the registry.
-        #[derive(Debug, PartialEq, Serialize)]
+        #[derive(Clone, Debug, PartialEq, Serialize)]
         #[serde(tag = "cmd", content = "args")]
         pub enum Command {
             $(#[doc = $summary] #[serde(rename = $name)] $variant $({
