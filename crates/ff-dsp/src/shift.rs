@@ -8,6 +8,11 @@ use rubato::{
 
 use crate::{Pcm, effects::Stereo, spectrum::hann};
 
+mod swing;
+
+use swing::SwingAnalysis;
+pub(crate) use swing::SwingWarp;
+
 /// Largest supported transposition in either direction, in cents.
 pub const MAX_SHIFT_CENTS: i32 = 1200;
 
@@ -19,31 +24,6 @@ pub const MAX_SHIFT_CENTS: i32 = 1200;
 #[must_use]
 pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
     transform(pcm, cents, 1.0, None)
-}
-
-/// The clip-relative swing map, in output frames before the warp.
-pub(crate) struct SwingWarp {
-    pub origin: f64,
-    pub step: f64,
-    pub delay: f64,
-}
-
-impl SwingWarp {
-    // Invert the warp: find the straight analysis position for a swung output frame.
-    fn straight_frame(&self, frame: f64) -> f64 {
-        if frame <= self.origin {
-            return frame;
-        }
-        let pair = self.step * 2.0;
-        let within = (frame - self.origin) % pair;
-        let midpoint = self.step + self.delay;
-        let mapped = if within <= midpoint {
-            within * (self.step / midpoint)
-        } else {
-            self.step + (within - midpoint) * (self.step / (self.step - self.delay))
-        };
-        frame - within + mapped
-    }
 }
 
 /// Prepares stereo PCM for a clip's independent duration, pitch and swing changes.
@@ -76,14 +56,7 @@ pub(crate) fn transform(
         &pitched
     };
     let len = (pcm.frames.len() as f64 * duration_scale).round() as usize;
-    // Swing changes the stretch ratio at grid boundaries. Use ~11 ms windows
-    // to keep nearby grains from smearing the transients at those boundaries.
     let window = window_size(pcm.rate);
-    let window = if swing.is_some() {
-        (window / 8).max(8)
-    } else {
-        window
-    };
     Pcm {
         rate: pcm.rate,
         frames: Vocoder::new(window).stretch(input, len, pitch_ratio * duration_scale, swing),
@@ -168,21 +141,27 @@ impl Vocoder {
         swing: Option<&SwingWarp>,
     ) -> Box<[Stereo]> {
         let size = self.window.len();
+        let swing = swing.map(|warp| SwingAnalysis::new(warp, input, ratio, size));
         // Keep analysis windows overlapping even during strong compression.
-        let min_ratio = swing.map_or(ratio, |warp| ratio * (1.0 - warp.delay / warp.step));
+        let min_ratio = swing.as_ref().map_or(ratio, SwingAnalysis::min_ratio);
         let hop = ((size / 4) as f64 * (2.0 * min_ratio).min(1.0)).floor() as usize;
         let hop = hop.max(1);
+        // Aligned attack windows already agree on timing. Only reset at a much
+        // stronger rise so an attack does not also reset the phase of a held note.
+        let reset_rise = if swing.is_some() { 2.0 } else { 0.125 };
         let mut output = vec![[0.0; 2]; len].into_boxed_slice();
         let mut weights = vec![0.0; len];
         let mut previous = 0;
         for step in 0..=len.div_ceil(hop) {
             let synthesis = step * hop;
             let frame = synthesis as f64;
-            let straight = swing.map_or(frame, |warp| warp.straight_frame(frame));
-            let analysis = (straight / ratio).round() as usize;
+            let analysis = swing
+                .as_ref()
+                .map_or_else(|| frame / ratio, |map| map.input_frame(frame))
+                .round() as usize;
             self.analyse(input, analysis);
             self.phases
-                .apply(&mut self.bins, size, analysis - previous, hop);
+                .apply(&mut self.bins, size, analysis - previous, hop, reset_rise);
             self.overlap_add(&mut output, &mut weights, synthesis);
             previous = analysis;
         }
@@ -271,6 +250,7 @@ impl PhaseLock {
         size: usize,
         analysis: usize,
         synthesis: usize,
+        reset_rise: f32,
     ) {
         let mut total_rise = 0.0;
         let mut squared_rises = 0.0;
@@ -300,7 +280,7 @@ impl PhaseLock {
         // sum of squared rises is k. Require a rise spread over a fraction
         // of the spectrum, rather than a gain change on a set of harmonics.
         let spread_floor = self.power.len() as f32 / 16.0;
-        if total_rise > 0.125 * previous_magnitude
+        if total_rise > reset_rise * previous_magnitude
             && total_rise.powi(2) > spread_floor * squared_rises
         {
             self.rotations.fill(Complex32::new(1.0, 0.0));
