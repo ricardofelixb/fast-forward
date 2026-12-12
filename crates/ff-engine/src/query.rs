@@ -804,7 +804,7 @@ pub(crate) fn clip_list(
             track.clips().iter().enumerate().map(move |(index, clip)| {
                 let mut row = json!({
                     "id": clip.id(), "track": track.id(), "start": clip.start().beats(),
-                    "length": clip.length().beats(), "loops": clip.loops(),
+                    "length": clip.length().beats(), "span": clip.span().beats(), "loops": clip.loops(),
                     "end": clip.end().beats(), "notes": clip.notes().len(),
                 });
                 if let Some(audio) = clip.audio() {

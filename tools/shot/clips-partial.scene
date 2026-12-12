@@ -1,0 +1,21 @@
+# A selected melody, a full repeat and a partial repeat, above a clip without notes.
+ff track add Lead
+ff track add Bass
+ff clip add t1 4 16
+ff note add t1 C3 4 1.5
+ff note add t1 G3 6 1.5
+ff note add t1 C4 8 1
+ff note add t1 E4 9 2.5
+ff note add t1 G4 12 1.5
+ff note add t1 C5 14 1.5
+ff note add t1 A4 16 1
+ff note add t1 E4 17 2.5
+ff clip span c1 40
+ff clip add t2 8 12
+ff track arm t1
+key Tab
+key ctrl+equal
+key Right
+expect has blue 300
+expect has green 300
+expect has foreground

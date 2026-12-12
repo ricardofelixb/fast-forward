@@ -438,13 +438,14 @@ fn repeated_trims_round_trip_to_zero_source_offset_at_100_bpm() {
 }
 
 #[test]
-fn left_edge_drags_preview_then_trim() {
+fn left_edge_trim_preserves_the_end_of_a_right_trimmed_clip() {
     let (dir, handle) = saved_session();
     execute(
         &handle,
         "audio import",
         &[wav_fixture(&dir, 32_000).to_str().unwrap()],
     );
+    execute(&handle, "clip span", &["c1", "4"]);
     let mut ui = frame(&handle);
     let clip = audio_rect(&ui);
     let from = pos2(clip.left() + 2.0, clip.center().y);
@@ -453,11 +454,12 @@ fn left_edge_drags_preview_then_trim() {
         pos,
         button: PointerButton::Primary,
         pressed,
-        modifiers: Modifiers::NONE,
+        modifiers: Modifiers::ALT,
     };
     let depth = handle.status().undo_depth;
     for event in [
         Event::PointerMoved(from),
+        Event::ModifiersChanged(Modifiers::ALT),
         button(from, true),
         Event::PointerMoved(to),
     ] {
@@ -465,12 +467,20 @@ fn left_edge_drags_preview_then_trim() {
         ui.step();
     }
     assert_audio_span(&handle, 0.0, 8.0, 0.0);
-    assert!(ui.output().shapes.iter().any(|clipped| matches!(&clipped.shape,
+    let end = || handle.snapshot().clip("c1").unwrap().1.end();
+    assert_eq!(end(), Ticks::BAR);
+    let correct_preview = ui.output().shapes.iter().any(|clipped| matches!(&clipped.shape,
         Shape::Rect(shape) if (shape.rect.left() - clip.center().x).abs() < 0.5 && (shape.rect.right() - clip.right()).abs() < 0.5
-    )), "trimming previews the shortened span");
+    ));
     ui.event(button(to, false));
     ui.step();
-    assert_audio_span(&handle, 4.0, 4.0, 2.0);
+    assert_audio_span(&handle, 2.0, 6.0, 1.0);
+    assert_eq!(
+        end(),
+        Ticks::BAR,
+        "left trimming must not reveal trimmed audio"
+    );
+    assert!(correct_preview, "the preview must keep the same right edge");
     assert_eq!(handle.status().undo_depth, depth + 1);
 }
 

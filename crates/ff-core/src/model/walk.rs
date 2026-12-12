@@ -55,7 +55,7 @@ impl Track {
         {
             // First pass whose last note is not before the boundary.
             cursor.pass = clip.partition_pass(last, &before);
-            if cursor.pass < clip.loops {
+            if cursor.pass < clip.loops() {
                 let offset = clip.length.times(cursor.pass);
                 cursor.note = clip
                     .notes
@@ -103,13 +103,15 @@ impl Track {
 
     fn nonempty(&self, mut cursor: Cursor) -> Cursor {
         while let Some(clip) = self.clips.get(cursor.clip) {
-            if cursor.pass < clip.loops && !clip.notes.is_empty() {
-                if cursor.note < clip.notes.len() {
-                    break;
-                }
-                if cursor.pass + 1 < clip.loops {
+            if cursor.pass < clip.loops() && !clip.notes.is_empty() {
+                if cursor.note >= clip.notes.len() {
                     cursor.pass += 1;
                     cursor.note = 0;
+                }
+                if clip
+                    .sounding_start(&clip.notes[cursor.note], cursor.pass)
+                    .is_some()
+                {
                     break;
                 }
             }
@@ -125,10 +127,10 @@ impl Track {
 impl Clip {
     fn partition_pass(&self, note: &Note, before: impl Fn(Ticks) -> bool) -> u32 {
         let mut low = 0;
-        let mut high = self.loops;
+        let mut high = self.loops();
         while low < high {
             let mid = u32::midpoint(low, high);
-            if before(note.start.plus(self.length.times(mid))) {
+            if self.sounding_start(note, mid).is_some_and(&before) {
                 low = mid + 1;
             } else {
                 high = mid;
@@ -137,15 +139,24 @@ impl Clip {
         low
     }
 
+    fn sounding_start(&self, note: &Note, pass: u32) -> Option<Ticks> {
+        if pass >= self.loops() {
+            return None;
+        }
+        let start = note.start.plus(self.length.times(pass));
+        (start < self.end()).then_some(start)
+    }
+
     fn sounding<'a>(&self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
-        (pass < self.loops).then(|| {
-            let offset = self.length.times(pass);
-            Sounding {
-                note,
-                pass,
-                start: note.start.plus(offset),
-                end: note.end().min(self.window_end()).plus(offset),
-            }
+        Some(Sounding {
+            note,
+            pass,
+            start: self.sounding_start(note, pass)?,
+            end: note
+                .end()
+                .min(self.window_end())
+                .plus(self.length.times(pass))
+                .min(self.end()),
         })
     }
 }

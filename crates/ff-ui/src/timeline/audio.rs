@@ -184,7 +184,8 @@ impl Waveform {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Trim {
-    pub(super) length: Ticks,
+    length: Ticks,
+    pub(super) span: Ticks,
     seconds: f64,
     error: Option<&'static str>,
 }
@@ -201,6 +202,12 @@ impl Trim {
         };
         let delta = start.checked_sub(clip.start())?;
         let length = clip.length().checked_sub(delta)?;
+        let span = if clip.span() < clip.length() {
+            // Trimming the source start must not uncover audio beyond the right trim.
+            clip.span().checked_sub(delta)?
+        } else {
+            clip.span_with_length(length)
+        };
         let seconds = audio.offset() + delta.beats() * audio.source_seconds_per_beat(tempo);
         // Repeated trims can leave sub-nanosecond residue when returning to zero.
         let seconds = if seconds.abs() < SOURCE_ROUNDOFF_SECONDS {
@@ -210,7 +217,7 @@ impl Trim {
         };
         let error = if start < Ticks::ZERO || seconds < 0.0 {
             Some("past the start of the source or timeline")
-        } else if delta > Ticks::ZERO && length < minimum {
+        } else if delta > Ticks::ZERO && length.min(span) < minimum {
             Some("below the minimum clip length")
         } else if seconds >= audio.seconds() {
             Some("past the end of the source")
@@ -219,6 +226,7 @@ impl Trim {
         };
         Ok(Some(Self {
             length,
+            span,
             seconds,
             error,
         }))
@@ -244,17 +252,23 @@ impl Trim {
             start,
             track: None,
         };
-        let resize = Command::ClipLength {
+        let mut commands = vec![Command::ClipLength {
             clip: id.clone(),
             length: self.length,
-        };
+        }];
+        if clip.span() < clip.length() {
+            commands.push(Command::ClipSpan {
+                clip: id.clone(),
+                span: self.span,
+            });
+        }
         // Shrink before moving right, or move left before growing, to avoid transient overlap.
-        let (first, second) = if start > clip.start() {
-            (resize, movement)
+        if start > clip.start() {
+            commands.push(movement);
         } else {
-            (movement, resize)
-        };
-        let commands = [first, second, offset(clip, self.seconds)];
+            commands.insert(0, movement);
+        }
+        commands.push(offset(clip, self.seconds));
         Some(TimelineAction::Run(
             Request::Batch((1..).zip(commands).collect()),
             AfterCommand::FollowClip {

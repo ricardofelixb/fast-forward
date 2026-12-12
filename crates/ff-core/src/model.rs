@@ -567,7 +567,10 @@ impl Track {
 
     /// Collects the track's stored notes in song order.
     pub fn notes(&self) -> Vec<&Note> {
-        self.stored_notes().collect()
+        let mut notes: Vec<_> = self.stored_notes().collect();
+        // A trimmed clip can store notes past the start of its neighbor.
+        notes.sort_unstable_by(|a, b| a.order(b));
+        notes
     }
 
     fn stored_notes(&self) -> impl Iterator<Item = &Note> {

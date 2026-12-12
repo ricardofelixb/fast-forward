@@ -15,7 +15,8 @@ use super::{
     split_param_target,
 };
 use crate::{
-    Command, Pitch, Root, Round, Scale, Ticks, patch::parse_kind, pitch_name, registry::check_range,
+    CLIP_LOOPS, Command, Pitch, Root, Round, Scale, Ticks, patch::parse_kind, pitch_name,
+    registry::check_range,
 };
 
 use super::timing::{editable_range, nearest_grid, nearest_swing, percent_ratio, swing_delay};
@@ -828,8 +829,13 @@ impl Project {
                 self.resize_clip(&clip, length)?;
                 changed
             }
+            Command::ClipSpan { clip, span } => {
+                self.set_clip_span(&clip, span)?;
+                changed
+            }
             Command::ClipLoop { clip, count } => {
-                self.loop_clip(&clip, count)?;
+                let span = self.clip(&clip)?.1.length.times(count);
+                self.set_clip_span(&clip, span)?;
                 changed
             }
             Command::NoteAdd {
@@ -1525,7 +1531,7 @@ impl Project {
         track.clip_slot(
             format_args!("clip {id}"),
             clip.start,
-            clip.start.plus(length.times(clip.loops)),
+            clip.start.plus(clip.span_with_length(length)),
             Some(index),
         )?;
         if let Some(note) = clip.notes.last().filter(|note| note.start >= end) {
@@ -1543,21 +1549,28 @@ impl Project {
                 ),
             ));
         }
-        Arc::make_mut(track).clips[index].length = length;
+        Arc::make_mut(track).clips[index].set_window_end(end);
         Ok(())
     }
 
-    fn loop_clip(&mut self, id: &str, count: u32) -> Result<(), CommandError> {
+    fn set_clip_span(&mut self, id: &str, span: Ticks) -> Result<(), CommandError> {
         let (track, index) = self.clip_index(id)?;
         let track = &mut self.tracks[track];
         let clip = &track.clips[index];
+        if span > Clip::max_span(clip.length) {
+            return Err(CommandError::new(
+                "invalid_span",
+                format!("clip {id} cannot exceed {} passes.", CLIP_LOOPS.end()),
+                "Use a shorter clip span or a longer pass length.",
+            ));
+        }
         track.clip_slot(
             format_args!("clip {id}"),
             clip.start,
-            clip.start.plus(clip.length.times(count)),
+            clip.start.plus(span),
             Some(index),
         )?;
-        Arc::make_mut(track).clips[index].loops = count;
+        Arc::make_mut(track).clips[index].span = span;
         Ok(())
     }
 
@@ -1608,8 +1621,8 @@ impl Project {
                 let clips = &mut Arc::make_mut(track).clips;
                 let next_start = clips.get(index + 1).map(Clip::start);
                 let clip = &mut clips[index];
-                if clip.loops == 1 {
-                    clip.length = clip.end_to_fit(note_end, next_start).minus(clip.start);
+                if clip.span == clip.length {
+                    clip.set_window_end(clip.end_to_fit(note_end, next_start));
                 } else {
                     event.start = clip
                         .start
@@ -1634,7 +1647,7 @@ impl Project {
                         id,
                         start,
                         length: end.minus(start),
-                        loops: 1,
+                        span: end.minus(start),
                         audio: None,
                         notes: vec![event],
                     },
@@ -1677,7 +1690,7 @@ impl Project {
             ));
         }
         let clip = &mut Arc::make_mut(track).clips[clip];
-        clip.length = end.minus(clip.start);
+        clip.set_window_end(end);
         let event = &mut clip.notes[index];
         event.start = start;
         event.length = length;
@@ -1868,7 +1881,7 @@ impl Project {
             copies.push(copy);
         }
         let dest = &mut Arc::make_mut(&mut self.tracks[track]).clips[index];
-        dest.length = dest.end_to_fit(end, next_start).minus(dest.start);
+        dest.set_window_end(dest.end_to_fit(end, next_start));
         dest.notes.extend(copies);
         dest.notes.sort_unstable_by(Note::order);
         self.next_id.note = counter;
@@ -1925,7 +1938,7 @@ impl Project {
                 note.start = start;
                 end = end.max(note.end());
             }
-            clip.length = clip.end_to_fit(end, next_start).minus(clip.start);
+            clip.set_window_end(clip.end_to_fit(end, next_start));
             clip.notes.sort_unstable_by(Note::order);
         }
         Ok(())
@@ -1944,7 +1957,8 @@ impl Project {
         check_range(from, to)?;
         Ok(self
             .note_track(track)?
-            .stored_notes()
+            .notes()
+            .into_iter()
             .filter(move |note| note.starts_in(from, to)))
     }
 

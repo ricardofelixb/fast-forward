@@ -229,7 +229,8 @@ impl AudioLane {
     ) -> Self {
         let seconds_per_beat = 60.0 / tempo;
         let cutoff = cutoff.map_or(usize::MAX, |seconds| frames(seconds, rate));
-        let at = |clip: &Clip, pass| frames(pass_beat(clip, pass) * seconds_per_beat, rate);
+        let at =
+            |clip: &Clip, pass| frames(clip.pass_boundary(pass).beats() * seconds_per_beat, rate);
         let duration = |beats| frames(beats * seconds_per_beat, rate);
         let mut passes = Vec::new();
         let mut incoming = None;
@@ -347,16 +348,6 @@ impl AudioLane {
             sum[1] += right;
         }
         sum
-    }
-}
-
-fn pass_beat(clip: &Clip, pass: u32) -> f64 {
-    if pass == clip.loops() {
-        clip.end().beats()
-    } else {
-        clip.length()
-            .beats()
-            .mul_add(f64::from(pass), clip.start().beats())
     }
 }
 

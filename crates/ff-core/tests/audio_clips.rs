@@ -317,7 +317,7 @@ fn saves_required_fields_on_tracks_and_clips_in_order() {
     assert!(saved.contains("\"name\": \"lead\",\n      \"kind\": \"notes\","));
     assert_eq!(
         saved
-            .matches("\"loops\": 1,\n          \"audio\": null,")
+            .matches("\"span_ticks\": 3840,\n          \"audio\": null,")
             .count(),
         2
     );
@@ -489,17 +489,17 @@ fn audio_clips_can_be_arranged_and_each_edit_undone() {
         (
             "clip move",
             &["c2", "4"][..],
-            Some(json!({"start":4.0,"length":4.0,"loops":1})),
+            Some(json!({"start":4.0,"length":4.0,"span_ticks":3840})),
         ),
         (
             "clip loop",
             &["c2", "3"],
-            Some(json!({"start":0.0,"length":4.0,"loops":3})),
+            Some(json!({"start":0.0,"length":4.0,"span_ticks":11520})),
         ),
         (
             "clip length",
             &["c2", "2"],
-            Some(json!({"start":0.0,"length":2.0,"loops":1})),
+            Some(json!({"start":0.0,"length":2.0,"span_ticks":1920})),
         ),
         ("clip remove", &["c2"], None),
     ] {
@@ -507,7 +507,7 @@ fn audio_clips_can_be_arranged_and_each_edit_undone() {
         let clips = doc.project().track("t2").unwrap().clips();
         if let Some(expected) = expected {
             let clip = json!(clips[0]);
-            for key in ["start", "length", "loops"] {
+            for key in ["start", "length", "span_ticks"] {
                 assert_eq!(clip[key], expected[key], "{command}");
             }
             assert_eq!(clip["audio"], audio_value());

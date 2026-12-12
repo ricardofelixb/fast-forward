@@ -113,6 +113,65 @@ fn the_walk_repeats_and_cuts_notes_in_every_pass() {
 }
 
 #[test]
+fn a_partial_last_pass_plays_only_the_notes_that_fit() {
+    let mut doc = phrase();
+    edit(&mut doc, "note add", &["t1", "C4", "1", "2"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "E4", "3", "1"]).unwrap();
+    edit(&mut doc, "clip span", &["c1", "10"]).unwrap();
+    edit(&mut doc, "clip add", &["t1", "10", "4"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "G4", "10", "1"]).unwrap();
+
+    let track = doc.project().track("t1").unwrap();
+    let mut cursor = Cursor::default();
+    for (pass, start, end) in [
+        (0, 1.0, 3.0),
+        (0, 3.0, 4.0),
+        (1, 5.0, 7.0),
+        (1, 7.0, 8.0),
+        (2, 9.0, 10.0),
+        (0, 10.0, 11.0),
+    ] {
+        let note = track.sounding(cursor).unwrap();
+        assert_eq!(
+            (note.pass, note.start, note.end),
+            (pass, beat(start), beat(end))
+        );
+        cursor = track.after(cursor);
+    }
+    assert!(track.sounding(cursor).is_none());
+    let cursor = track.seek(|start| start < beat(9.5));
+    assert_eq!(track.sounding(cursor).unwrap().note.id(), "n3");
+    assert!(track.sounding_note("n2", 2).is_none());
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    doc.project().save(&path).unwrap();
+    let reopened = Project::load(&path).unwrap();
+    assert_eq!(
+        reopened.clip("c1").unwrap().1,
+        doc.project().clip("c1").unwrap().1
+    );
+}
+
+#[test]
+fn hidden_notes_stay_in_song_order_after_trimming() {
+    let mut doc = phrase();
+    edit(&mut doc, "note add", &["t1", "C4", "3", "1"]).unwrap();
+    edit(&mut doc, "clip span", &["c1", "2"]).unwrap();
+    edit(&mut doc, "clip add", &["t1", "2", "4"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "E4", "2", "1"]).unwrap();
+    let project = doc.project();
+    let starts =
+        |notes: Vec<&ff_core::Note>| notes.iter().map(|note| note.start()).collect::<Vec<_>>();
+    let expected = [beat(2.0), beat(3.0)];
+    assert_eq!(starts(project.track("t1").unwrap().notes()), expected);
+    assert_eq!(
+        starts(project.notes_in("t1", None, None).unwrap().collect()),
+        expected
+    );
+}
+
+#[test]
 fn note_edits_fold_repeats_into_the_window_without_growing_it() {
     let mut doc = phrase();
     edit(&mut doc, "clip loop", &["c1", "3"]).unwrap();
@@ -142,7 +201,7 @@ fn note_edits_fold_repeats_into_the_window_without_growing_it() {
 }
 
 #[test]
-fn loading_requires_loop_counts_and_checks_spans_and_windows() {
+fn loading_converts_legacy_loop_counts_and_checks_spans_and_windows() {
     let mut doc = phrase();
     edit(&mut doc, "note add", &["t1", "C4", "1", "1"]).unwrap();
     edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
@@ -153,10 +212,11 @@ fn loading_requires_loop_counts_and_checks_spans_and_windows() {
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let clips = &mut file["tracks"][0]["clips"];
     for clip in clips.as_array().unwrap() {
-        assert_eq!(clip["loops"], 1);
+        assert_eq!(clip["span_ticks"], 3840);
+        assert!(clip.get("loops").is_none());
         assert_eq!(clip.get("audio"), Some(&serde_json::Value::Null));
     }
-    clips[0].as_object_mut().unwrap().remove("loops");
+    clips[0].as_object_mut().unwrap().remove("span_ticks");
     let write = |file: &serde_json::Value| {
         std::fs::write(&path, serde_json::to_vec(file).expect("encode fixture"))
             .expect("write fixture");
@@ -166,14 +226,14 @@ fn loading_requires_loop_counts_and_checks_spans_and_windows() {
         Project::load(&path)
             .unwrap_err()
             .to_string()
-            .contains("missing field `loops`")
+            .contains("clip must have either span_ticks or a legacy loop count")
     );
     for count in [0, -1, 1001] {
         file["tracks"][0]["clips"][0]["loops"] = count.into();
         write(&file);
         let error = Project::load(&path).unwrap_err().to_string();
         assert!(
-            error.contains("clip has an invalid start, length, or loop count"),
+            error.contains("clip has an invalid start, length, span, or loop count"),
             "{error}"
         );
     }
@@ -186,6 +246,15 @@ fn loading_requires_loop_counts_and_checks_spans_and_windows() {
             .contains("clips overlap")
     );
     file["tracks"][0]["clips"][0]["loops"] = 2.into();
+    write(&file);
+    let loaded = Project::load(&path).unwrap();
+    let clip = loaded.clip("c1").unwrap().1;
+    assert_eq!((clip.length(), clip.span()), (beat(4.0), beat(8.0)));
+    loaded.save(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["tracks"][0]["clips"][0]["span_ticks"], 7680);
+    assert!(saved["tracks"][0]["clips"][0].get("loops").is_none());
+
     file["tracks"][0]["clips"][0]["notes"][0]["start"] = 5.into();
     write(&file);
     assert!(

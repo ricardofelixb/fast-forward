@@ -32,6 +32,7 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ clip move
 @ clip copy
 @ clip length
+@ clip span
 @ clip loop
 @ clip remove
 ## Notes
@@ -172,7 +173,6 @@ Mix section by section with `overview --json`; it renders the mix once and each 
 @ audio measure
 @ audio compare
 @ render
-
 ## Keyboard and capture
 @ midi list
 @ midi connect

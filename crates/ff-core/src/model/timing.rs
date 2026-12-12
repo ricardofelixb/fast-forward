@@ -2,10 +2,10 @@ use super::Clip;
 use crate::Ticks;
 
 pub(super) fn editable_range(clip: &Clip, next_start: Option<Ticks>) -> (Ticks, Option<Ticks>) {
-    let end = if clip.loops() > 1 {
-        Some(clip.window_end())
-    } else {
+    let end = if clip.span() == clip.length() {
         next_start
+    } else {
+        Some(clip.window_end())
     };
     (clip.start(), end)
 }

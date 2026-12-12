@@ -7,16 +7,15 @@ use ff_core::{Clip, Note, Ticks};
 
 const DIVISIONS: [u8; 7] = [16, 8, 6, 4, 3, 2, 1];
 
-/// Song beats inside the first pass of a clip.
+/// Song beats inside the audible part of a clip's first pass.
 pub(super) fn window(clip: &Clip) -> Range<f64> {
-    let start = clip.start().beats();
-    start..start + clip.length().beats()
+    clip.start().beats()..clip.pass_boundary(1).beats()
 }
 
 /// Beats where the roll cursor can place a note for this clip or empty bar.
 pub fn cursor_range(clip: Option<&Clip>, bar: f64, next_start: Option<f64>) -> Range<f64> {
     let (start, end) = match clip {
-        Some(clip) if clip.loops() > 1 => return window(clip),
+        Some(clip) if clip.span() != clip.length() => return window(clip),
         Some(clip) => (
             clip.start().beats(),
             clip.end().beats() + Ticks::BAR.beats(),

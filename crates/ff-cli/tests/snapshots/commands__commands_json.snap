@@ -2142,7 +2142,7 @@ exit_code: 0
         },
         {
           "default": null,
-          "help": "New length in beats",
+          "help": "New pass length in beats",
           "max": null,
           "min": null,
           "name": "length",
@@ -2152,7 +2152,40 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Set a clip's length",
+      "summary": "Set the length of one pass through a clip",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward clip span c1 10",
+      "group": "clip",
+      "kind": "edit",
+      "name": "clip span",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "New arrangement duration in beats",
+          "max": null,
+          "min": null,
+          "name": "span",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Trim or repeat a clip without changing its content",
       "undoable": true
     },
     {

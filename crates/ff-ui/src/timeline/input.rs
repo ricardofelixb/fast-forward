@@ -57,7 +57,7 @@ pub(super) struct Drag {
 pub(super) struct Preview {
     pub(super) lane: usize,
     pub(super) start: Ticks,
-    length: Ticks,
+    span: Ticks,
     pub(super) end: f64,
     pub(super) allowed: bool,
     trim: Option<Trim>,
@@ -84,7 +84,7 @@ impl Drag {
         let snap = |beats: f64| (beats / step).round() * step;
         let delta = beat - self.grab;
         let mut start = clip.start();
-        let mut length = clip.length();
+        let mut span = clip.span();
         let mut trim = None;
         let mut fade = None;
         let lane = match self.part {
@@ -101,24 +101,23 @@ impl Drag {
             ClipPart::LeftEdge => {
                 start = Ticks::try_from(clip.start().beats() + snap(delta)).ok()?;
                 let change = Trim::at(clip, start, Ticks::try_from(step).ok()?, tempo).ok()??;
-                length = change.length;
+                span = change.span;
                 trim = Some(change);
                 source
             }
             ClipPart::RightEdge => {
                 if delta.abs() >= f64::EPSILON {
-                    // The grabbed edge is at the end of the last repeat; length is per pass.
-                    length = Ticks::try_from(
-                        snap(length.beats() + delta / f64::from(clip.loops())).max(step),
-                    )
-                    .ok()?;
+                    let snapped = Ticks::try_from(snap(span.beats() + delta).max(step)).ok()?;
+                    span = if delta < 0.0 {
+                        span.min(snapped)
+                    } else {
+                        span.max(snapped)
+                    };
                 }
                 source
             }
         };
-        let end = length
-            .beats()
-            .mul_add(f64::from(clip.loops()), start.beats());
+        let end = start.beats() + span.beats();
         let clips = tracks[lane].clips();
         let first = clips.partition_point(|other| other.end() <= start);
         let end_tick = Ticks::try_from(end).ok();
@@ -131,9 +130,10 @@ impl Drag {
         Some(Preview {
             lane,
             start,
-            length,
+            span,
             end,
             allowed: start >= Ticks::ZERO
+                && (self.part != ClipPart::RightEdge || span <= Clip::max_span(clip.length()))
                 && !overlaps
                 && trim.as_ref().is_none_or(Trim::allowed)
                 && tracks[lane].kind() == tracks[source].kind(),
@@ -157,10 +157,10 @@ impl Drag {
             return fade.command(clip).map(TimelineAction::run);
         }
         if self.part == ClipPart::RightEdge {
-            return (preview.length != clip.length()).then(|| {
-                TimelineAction::run(Command::ClipLength {
+            return (preview.span != clip.span()).then(|| {
+                TimelineAction::run(Command::ClipSpan {
                     clip: self.clip,
-                    length: preview.length,
+                    span: preview.span,
                 })
             });
         }
@@ -624,7 +624,7 @@ impl Timeline {
 
 fn first_copy_bar(clip: &Clip) -> u64 {
     let start = clip.end().beats();
-    let span = clip.length().beats() * f64::from(clip.loops());
+    let span = clip.span().beats();
     let bar = View::bar_of(start);
     let next = bar.saturating_add(1);
     // An off-grid copy is selectable at the next bar if its span reaches that bar's start.

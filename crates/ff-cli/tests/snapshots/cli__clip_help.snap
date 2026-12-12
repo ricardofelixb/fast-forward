@@ -19,7 +19,8 @@ Commands:
   remove  Remove clips and their notes by ID
   move    Move a clip and its notes
   copy    Copy a clip and its notes with new IDs
-  length  Set a clip's length
+  length  Set the length of one pass through a clip
+  span    Trim or repeat a clip without changing its content
   loop    Set how many times a clip plays
 
 Options:
@@ -34,6 +35,7 @@ Examples:
   fast-forward clip move c2 32 --track t2
   fast-forward clip copy c1 16
   fast-forward clip length c1 8
+  fast-forward clip span c1 10
   fast-forward clip loop c1 4
 
 ----- stderr -----

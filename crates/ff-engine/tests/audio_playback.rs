@@ -78,28 +78,62 @@ fn assert_same_audio(actual: &[[f32; 2]], expected: &[[f32; 2]]) {
 }
 
 #[test]
-fn live_plays_and_seeks_a_repeated_flac_in_phase_with_the_render() {
+fn live_plays_and_seeks_two_and_a_half_audio_passes_in_phase_with_the_render() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");
-    let doc = song(&path);
-    let expected = offline(&doc, &path, "48000");
-    assert_eq!(expected.frames.len(), 6 * BEAT);
-    assert!(
-        expected.frames[5 * BEAT..]
-            .iter()
-            .flatten()
-            .any(|sample| sample.abs() > 0.4)
-    );
-    assert_same_audio(
-        &expected.frames[4 * BEAT..5 * BEAT],
-        &expected.frames[5 * BEAT..],
-    );
-
+    let mut doc = song(&path);
     let (mut engine, mut input) =
         LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
-    input.transport(TransportCommand::Play);
-    let live = play(&mut engine, expected.frames.len() + LOOKAHEAD);
-    assert_same_audio(&live[LOOKAHEAD..], &expected.frames);
+    for transformed in [false, true] {
+        if transformed {
+            doc.execute(command("audio source-tempo", &["c1", "124"]))
+                .unwrap();
+            doc.execute(command("audio pitch", &["c1", "2"])).unwrap();
+            doc.execute(command(
+                "audio swing",
+                &["c1", "--grid", "1/8", "--amount", "75"],
+            ))
+            .unwrap();
+        }
+        doc.execute(command("clip loop", &["c1", "2"])).unwrap();
+        let whole = offline(&doc, &path, "48000");
+        doc.execute(command("clip span", &["c1", "2.5"])).unwrap();
+        let expected = offline(&doc, &path, "48000");
+        let start = 4 * BEAT;
+        let third = 6 * BEAT;
+        let end = third + BEAT / 2;
+        assert_eq!(expected.frames.len(), end);
+        assert_same_audio(&expected.frames[..third], &whole.frames);
+        assert_same_audio(
+            &expected.frames[start..start + BEAT],
+            &expected.frames[5 * BEAT..third],
+        );
+        // The third pass restarts at the same source frame, with a declick ramp at its own end.
+        let prefix = BEAT / 2 - 64;
+        assert_same_audio(
+            &expected.frames[third..third + prefix],
+            &expected.frames[start..start + prefix],
+        );
+        assert!(
+            expected.frames[third..end]
+                .iter()
+                .flatten()
+                .any(|sample| sample.abs() > 0.1)
+        );
+
+        input.update(doc.project());
+        input.transport(TransportCommand::Seek("0".parse().unwrap()));
+        input.transport(TransportCommand::Play);
+        let live = play(&mut engine, end + LOOKAHEAD + 64);
+        assert_same_audio(&live[LOOKAHEAD..LOOKAHEAD + end], &expected.frames);
+        assert!(
+            live[LOOKAHEAD + end..]
+                .iter()
+                .flatten()
+                .all(|sample| sample.abs() < f32::EPSILON)
+        );
+    }
+    let expected = offline(&doc, &path, "48000");
 
     let target = 4 * BEAT + BEAT / 4;
     input.transport(TransportCommand::Seek("4.25".parse().unwrap()));

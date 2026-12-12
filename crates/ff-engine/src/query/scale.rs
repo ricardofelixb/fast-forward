@@ -127,7 +127,9 @@ pub(super) fn report(project: &Project, path: Option<&Path>) -> Result<Value> {
                 .map(|clip| {
                     let (reading, pass_seconds) = audio_clip(&pool, project, clip);
                     if let Some(chroma) = &reading {
-                        let played_seconds = pass_seconds * f64::from(clip.loops());
+                        let last = clip.last_pass_length().beats() * (60.0 / project.tempo());
+                        let played_seconds = pass_seconds
+                            .mul_add(f64::from(clip.loops() - 1), last.min(pass_seconds));
                         add_weighted(&mut overall, &chroma.bins, played_seconds);
                     }
                     audio_clip_row(project, track, clip.id(), reading.as_ref())
