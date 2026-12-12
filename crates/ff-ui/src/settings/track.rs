@@ -1,25 +1,25 @@
 use egui::{TextEdit, Ui};
-use ff_core::Command;
+use ff_core::{Command, Project, TrackKey};
 use ff_engine::{
     RequestError,
     input::{InputState, InputStatus, TrackInputState, TrackInputStatus},
 };
 
-use super::{Dropdown, choice};
+use super::{Dropdown, choice, choice_with_id};
 
 #[derive(Debug, Default)]
 pub(super) struct TrackRoute {
     generation: Option<u64>,
-    selected: Option<String>,
+    selected: Option<TrackKey>,
     draft: Option<String>,
     error: Option<String>,
 }
 
 impl TrackRoute {
-    pub(super) fn update(&mut self, generation: u64, tracks: &[TrackInputStatus]) {
+    pub(super) fn update(&mut self, generation: u64, project: &Project) {
         if self.generation != Some(generation) {
             let selected = if self.generation.is_none() {
-                tracks.first().map(|track| track.track.clone())
+                project.tracks().first().map(|track| track.key())
             } else {
                 None
             };
@@ -29,10 +29,10 @@ impl TrackRoute {
                 ..Self::default()
             };
         }
-        if let Some(id) = &self.selected
-            && !tracks.iter().any(|track| track.track == *id)
+        if let Some(key) = self.selected
+            && project.track_by_key(key).is_none()
         {
-            self.error = Some(format!("Track {id} no longer exists."));
+            self.error = Some("The selected track no longer exists.".into());
             self.selected = None;
             self.draft = None;
         }
@@ -41,11 +41,12 @@ impl TrackRoute {
     pub(super) fn show(
         &mut self,
         ui: &mut Ui,
+        project: &Project,
         input: &InputStatus,
         dropdown: &mut Dropdown,
     ) -> Option<Command> {
         ui.push_id(("track route", self.generation), |ui| {
-            self.show_route(ui, input, dropdown)
+            self.show_route(ui, project, input, dropdown)
         })
         .inner
     }
@@ -53,22 +54,30 @@ impl TrackRoute {
     fn show_route(
         &mut self,
         ui: &mut Ui,
+        project: &Project,
         input: &InputStatus,
         dropdown: &mut Dropdown,
     ) -> Option<Command> {
-        if input.tracks.is_empty() {
+        if project.tracks().is_empty() {
             ui.label("Add a track to assign an input channel.");
         } else {
-            let value = self
-                .selected
-                .as_deref()
-                .map_or_else(|| "Choose track".into(), |track| format!("Track: {track}"));
+            let selected_track = self.selected.and_then(|key| project.track_by_key(key));
+            let value = selected_track.map_or_else(
+                || "Choose track".into(),
+                |track| format!("Track: {}", track.id()),
+            );
             let selected = dropdown.show(ui, "Track", value, |ui, opening| {
                 let mut selected = None;
-                for (index, track) in input.tracks.iter().enumerate() {
-                    let chosen = self.selected.as_ref() == Some(&track.track);
-                    if choice(ui, chosen, &track.track, opening && index == 0) {
-                        selected = Some(track.track.clone());
+                for (index, track) in project.tracks().iter().enumerate() {
+                    let key = track.key();
+                    if choice_with_id(
+                        ui,
+                        egui::IdSalt::new(key),
+                        self.selected == Some(key),
+                        track.id(),
+                        opening && index == 0,
+                    ) {
+                        selected = Some(key);
                     }
                 }
                 selected
@@ -79,20 +88,18 @@ impl TrackRoute {
                 self.error = None;
             }
         }
-        let command = input
-            .tracks
-            .iter()
-            .find(|track| self.selected.as_ref() == Some(&track.track))
-            .and_then(|track| {
-                let channels = input
-                    .config
-                    .filter(|_| input.state == InputState::Active)
-                    .map_or(0, |config| config.channels);
-                ui.push_id(("channel", &track.track), |ui| {
-                    self.show_channel(ui, track, channels, dropdown)
-                })
-                .inner
-            });
+        let command = self.selected.and_then(|key| {
+            let id = project.track_by_key(key)?.id();
+            let track = input.tracks.iter().find(|route| route.track == id)?;
+            let channels = input
+                .config
+                .filter(|_| input.state == InputState::Active)
+                .map_or(0, |config| config.channels);
+            ui.push_id(("channel", key), |ui| {
+                self.show_channel(ui, track, channels, dropdown)
+            })
+            .inner
+        });
         if let Some(error) = &self.error {
             ui.label(error);
         }

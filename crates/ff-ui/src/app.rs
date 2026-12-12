@@ -462,7 +462,9 @@ impl App {
                 ctx.request_repaint();
             }
         } else if self.info_panel == Some(InfoPanel::Settings) {
-            self.show_settings(&ctx, &status, generation, char_width);
+            if Arc::ptr_eq(&before_status, &project) {
+                self.show_settings(&ctx, &status, &project, generation, char_width);
+            }
         } else if let Some(text) = &self.overlay {
             egui::Window::new("Command output")
                 .collapsible(false)
@@ -494,12 +496,19 @@ impl App {
         }
     }
 
-    fn show_settings(&mut self, ctx: &Context, status: &Status, generation: u64, char_width: f32) {
+    fn show_settings(
+        &mut self,
+        ctx: &Context,
+        status: &Status,
+        project: &Project,
+        generation: u64,
+        char_width: f32,
+    ) {
         // Keep the panes blocked for the whole frame that handles Escape.
         if self.settings.show(
             ctx,
             status,
-            generation,
+            (project, generation),
             &self.palette,
             char_width,
             |command| {

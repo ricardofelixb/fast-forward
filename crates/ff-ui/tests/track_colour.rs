@@ -1,4 +1,4 @@
-//! Track paint follows the track ID and the live theme, not the row order.
+//! Track paint follows the current positional ID and the live theme.
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
@@ -50,8 +50,8 @@ fn assert_track(ui: &Window, id: &str, colour: Color32, stripe_colour: Color32) 
 #[test]
 fn track_colours_follow_ids_when_tracks_are_removed_or_inaudible() {
     let handle = session();
-    for _ in 0..2 {
-        execute(&handle, "track add", &[]);
+    for name in ["Lead", "Bass"] {
+        execute(&handle, "track add", &[name]);
     }
     for id in ["t1", "t2", "t3"] {
         execute(&handle, "clip add", &[id, "4", "4"]);
@@ -65,13 +65,14 @@ fn track_colours_follow_ids_when_tracks_are_removed_or_inaudible() {
 
     execute(&handle, "track remove", &["t2"]);
     ui.step();
-    assert!(ui.query_by_label_contains("t2 ").is_none());
-    let colour = palette.track_colour("t3");
-    assert_track(&ui, "t3", colour, colour);
+    assert!(ui.query_by_label_contains("Lead").is_none());
+    ui.get_by_label_contains("t2 Bass");
+    let colour = palette.track_colour("t2");
+    assert_track(&ui, "t2", colour, colour);
 
     execute(&handle, "track solo", &["t1"]);
     ui.step();
-    assert_track(&ui, "t3", colour, palette.mix(colour, 0.4));
+    assert_track(&ui, "t2", colour, palette.mix(colour, 0.4));
 }
 
 #[test]

@@ -857,7 +857,7 @@ impl Session {
             .filter(|_| self.engine.recording())
             .and_then(|id| self.document.project().track(id).ok())
             .map(Track::key);
-        let mut captures = Vec::new();
+        let mut captures: Vec<PluginCapture> = Vec::new();
         let folder = self.project_path.as_deref().and_then(Path::parent);
         let engine = &mut self.engine;
         let result = execute_batch_with(
@@ -868,9 +868,13 @@ impl Session {
             |mut phase| {
                 match &mut phase {
                     EditPhase::Command(project, command) => {
-                        // Resolve current public IDs against this line's staged track order.
+                        // Resolve IDs in staged order, but never overwrite a staged
+                        // plugin edit with another snapshot of its unchanged live instance.
                         let captured = engine.capture_plugins(project, |owner, id, sound| {
-                            captures_before(command, owner, id, sound)
+                            captures_before(command, owner, id, sound) && {
+                                let key = project.clap_key(id);
+                                !captures.iter().any(|capture| capture.key == key)
+                            }
                         })?;
                         apply_captures(project, &captured);
                         captures.extend(captured);
