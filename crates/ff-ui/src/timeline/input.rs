@@ -567,10 +567,14 @@ impl Timeline {
         rows: Rows,
         tracks: &[Arc<Track>],
     ) -> Result<Option<TimelineAction>, ValueError> {
-        let hit = response
+        let pane = response.rect;
+        let Some(point) = response
             .interact_pointer_pos()
-            .and_then(|point| self.view.hit_test(response.rect, rows, tracks, point));
-        let action = match hit {
+            .filter(|&point| pane.is_positive() && pane.contains(point))
+        else {
+            return Ok(None);
+        };
+        let action = match self.view.hit_test(pane, rows, tracks, point) {
             Some(Hit::Ruler { bar }) if response.clicked_by(PointerButton::Primary) => {
                 TimelineAction::run(seek(bar)?)
             }
@@ -608,6 +612,10 @@ impl Timeline {
             }) if response.secondary_clicked() => TimelineAction::run(Command::ClipRemove {
                 clip: vec![clip.id().to_owned()],
             }),
+            None if response.clicked_by(PointerButton::Primary) => {
+                let beat = self.view.beat_at(point.x - pane.left());
+                TimelineAction::run(seek(View::bar_of(beat))?)
+            }
             _ => return Ok(None),
         };
         Ok(Some(action))
