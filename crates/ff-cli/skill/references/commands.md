@@ -11,7 +11,6 @@ Create a song, open it in a live session, or save your work. Use `fast-forward b
 @ redo
 @ tempo set
 ## Reading the project
-Check whether a song is open and read its state before choosing what to edit. When a CLAP instrument or effect fails to load live, `status --json` includes `plugin_errors` keyed by track ID for instruments or effect ID for inserts and return effects.
 @ status
 @ state
 @ track list
@@ -21,11 +20,12 @@ Check whether a song is open and read its state before choosing what to edit. Wh
 @ skill
 @ skill install
 ## Tracks
-`track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --kind instrument --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. They also warn if an active CLAP insert fails on an audible track. The assignment stays saved and other tracks still play. `render` and `measure` refuse to run if they need a missing CLAP instrument or effect.
+Track IDs follow position (`t1`, `t2`, …). `track move` takes a one-based final position; `track add --position` inserts there. Read the track list again after moving, adding, or removing a track. Older songs can have gaps until the first order edit. In a batch, each line uses the IDs left by the preceding lines. `track list --json` shows each note track's `patch`: a catalog reference string or an object with `clap_id`. Audio tracks omit `patch`. Use `plugin list --kind instrument --json` to find the ID for `track plugin`, and `track patch` to switch back. You can change or restore the assignment during playback. With audio enabled, `play` plays scheduled CLAP notes, and MIDI input plays the armed CLAP track even when stopped. `play` and `record` warn on stderr (text) or in `warnings` (JSON) when a CLAP track that would sound or drive a compressor detector is unavailable. They also warn if an active CLAP insert fails on an audible track. The assignment stays saved and other tracks still play. `status --json` reports `plugin_errors` keyed by current track ID for instruments or effect ID for inserts and return effects. `render` and `measure` refuse to run if they need a missing CLAP instrument or effect.
 @ track add
 @ track rename
 @ track patch
 @ track plugin
+@ track move
 @ track remove
 ## Clips
 @ clip add

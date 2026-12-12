@@ -249,7 +249,7 @@ impl Project {
         &self.master
     }
 
-    /// Returns tracks in creation order.
+    /// Returns tracks in arrangement order.
     pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
     }
@@ -260,17 +260,6 @@ impl Project {
             .iter()
             .find(|track| track.key() == key)
             .map(Arc::as_ref)
-    }
-
-    /// Simulates a positional ID swap without exposing a command or changing the file format.
-    #[cfg(feature = "test-layout")]
-    #[doc(hidden)]
-    pub fn swap_test_tracks(&mut self, a: usize, b: usize) {
-        let a_id = self.tracks[a].id.clone();
-        let b_id = self.tracks[b].id.clone();
-        self.tracks.swap(a, b);
-        Arc::make_mut(&mut self.tracks[a]).id = a_id;
-        Arc::make_mut(&mut self.tracks[b]).id = b_id;
     }
 
     /// Returns the effect returns in creation order.
@@ -469,7 +458,7 @@ impl Default for TrackSound {
 }
 
 /// Process-local identity of a track, shared by edits and undo snapshots.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TrackKey(u64);
 
 /// Live identity of a CLAP target. Effect IDs are already independent of track position.

@@ -975,11 +975,11 @@ fn callback_neither_allocates_nor_frees_with_track_insert_edits() {
             true,
         ),
         ("track remove", &["t1"], true),
-        ("track insert add", &["t2", "eq"], true),
-        ("track insert move", &["t2", "i1", "2"], true),
-        ("track insert bypass", &["t2", "i1", "on"], false),
-        ("track insert bypass", &["t2", "i1", "off"], true),
-        ("track insert remove", &["t2", "i1"], false),
+        ("track insert add", &["t1", "eq"], true),
+        ("track insert move", &["t1", "i1", "2"], true),
+        ("track insert bypass", &["t1", "i1", "on"], false),
+        ("track insert bypass", &["t1", "i1", "off"], true),
+        ("track insert remove", &["t1", "i1"], false),
     ] {
         edit(&mut doc, name, args);
         input.update(doc.project());
@@ -1012,58 +1012,58 @@ fn check_eq_insert_edits(
     for (name, args, settled_gain) in [
         (
             "track insert eq",
-            &["t2", "i2", "1", "--gain-db", "-12"][..],
+            &["t1", "i2", "1", "--gain-db", "-12"][..],
             None,
         ),
         ("track add", &["silent"], None),
         (
             "track insert eq",
-            &["t2", "i2", "1", "--gain-db", "6"],
+            &["t1", "i2", "1", "--gain-db", "6"],
             None,
         ),
         (
             "track insert eq",
-            &["t2", "i2", "1", "--gain-db", "-18"],
+            &["t1", "i2", "1", "--gain-db", "-18"],
             Some(-18.0_f32),
         ),
         (
             "automation set",
-            &["t2", "i2.band1.gain", "0", "-6"],
+            &["t1", "i2.band1.gain", "0", "-6"],
             Some(-6.0),
         ),
         (
             "automation set",
-            &["t2", "i2.band1.gain", "0", "-9"],
+            &["t1", "i2.band1.gain", "0", "-9"],
             Some(-9.0),
         ),
         (
             "track insert eq",
-            &["t2", "i2", "1", "--gain-db", "-12"],
+            &["t1", "i2", "1", "--gain-db", "-12"],
             Some(-9.0),
         ),
         (
             "automation enable",
-            &["t2", "i2.band1.gain", "off"],
+            &["t1", "i2.band1.gain", "off"],
             Some(-12.0),
         ),
         (
             "automation enable",
-            &["t2", "i2.band1.gain", "on"],
+            &["t1", "i2.band1.gain", "on"],
             Some(-9.0),
         ),
-        ("track insert bypass", &["t2", "i2", "on"], Some(0.0)),
-        ("track insert bypass", &["t2", "i2", "off"], Some(-9.0)),
+        ("track insert bypass", &["t1", "i2", "on"], Some(0.0)),
+        ("track insert bypass", &["t1", "i2", "off"], Some(-9.0)),
         (
             "track insert eq",
-            &["t2", "i2", "1", "--shape", "high_pass"],
+            &["t1", "i2", "1", "--shape", "high_pass"],
             Some(f32::NEG_INFINITY),
         ),
         (
             "track insert eq",
-            &["t2", "i2", "1", "--shape", "low_shelf"],
+            &["t1", "i2", "1", "--shape", "low_shelf"],
             Some(-9.0),
         ),
-        ("track insert remove", &["t2", "i2"], Some(0.0)),
+        ("track insert remove", &["t1", "i2"], Some(0.0)),
     ] {
         edit(doc, name, args);
         let prepared = measure(|| input.update(doc.project()));

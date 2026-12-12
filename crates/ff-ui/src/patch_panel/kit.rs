@@ -1,5 +1,7 @@
 use egui::{Button, PointerButton, Ui};
-use ff_core::{CatalogId, CatalogOrigin, Command, Kit, Pad, Pitch, Project, Track, TrackKind};
+use ff_core::{
+    CatalogId, CatalogOrigin, Command, Kit, Pad, Pitch, Project, Track, TrackKey, TrackKind,
+};
 use ff_engine::Request;
 
 use super::Edit;
@@ -61,7 +63,8 @@ impl Form {
                 before_edit,
             } => {
                 if let Some(kit) = from {
-                    assigned_kit(project, track, kit)?;
+                    let owner = project.track(track).map_err(|error| error.to_string())?;
+                    assigned_kit(project, owner, kit)?;
                 }
                 let commands = [
                     Command::KitNew {
@@ -79,8 +82,9 @@ impl Form {
                 )
             }
             Self::Add { track, kit } => {
+                let owner = project.track(track).map_err(|error| error.to_string())?;
                 let slot = PadSlot {
-                    track: track.clone(),
+                    track: owner.key(),
                     kit: kit.clone(),
                     note: parse_pitch()?,
                     replace: false,
@@ -112,10 +116,9 @@ impl Form {
 
 fn assigned_kit<'a>(
     project: &'a Project,
-    track: &str,
+    track: &Track,
     kit: &str,
 ) -> Result<(&'a Kit, CatalogId<'a>), String> {
-    let track = project.track(track).map_err(|error| error.to_string())?;
     match track
         .patch()
         .and_then(|reference| project.resolve_kit(reference).ok())
@@ -127,7 +130,7 @@ fn assigned_kit<'a>(
 
 #[derive(Debug)]
 pub(crate) struct PadSlot {
-    track: String,
+    track: TrackKey,
     kit: String,
     pub(crate) note: Pitch,
     replace: bool,
@@ -136,7 +139,7 @@ pub(crate) struct PadSlot {
 impl PadSlot {
     pub(super) fn existing(track: &Track, kit: CatalogId<'_>, pad: &Pad) -> Self {
         Self {
-            track: track.id().into(),
+            track: track.key(),
             kit: kit.reference().into_owned(),
             note: pad.note,
             replace: true,
@@ -144,7 +147,10 @@ impl PadSlot {
     }
 
     pub(crate) fn pad<'a>(&self, project: &'a Project) -> Result<Option<&'a Pad>, String> {
-        let (kit, _) = assigned_kit(project, &self.track, &self.kit)?;
+        let track = project
+            .track_by_key(self.track)
+            .ok_or("The track is gone.")?;
+        let (kit, _) = assigned_kit(project, track, &self.kit)?;
         let pad = kit.pads().iter().find(|pad| pad.note == self.note);
         match (pad, self.replace) {
             (None, true) => Err("The pad is gone. Select another pad.".into()),

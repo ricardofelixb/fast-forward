@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::ops::Range;
 
 use egui::{
-    Align2, Color32, FontId, Label, Painter, Rect, Response, RichText, Role, ScrollArea, Sense,
-    Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, text::LayoutJob, vec2,
+    Align2, Color32, CursorIcon, FontId, Id, Key, Label, Painter, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
 use ff_core::{Command, Project, Track, TrackKind};
 use ff_dsp::MeterFrame;
@@ -54,6 +54,7 @@ pub(crate) struct Paint<'a> {
     pub(crate) rows: Rows,
     pub(crate) palette: &'a Palette,
     pub(crate) char_width: f32,
+    pub(crate) reorder: bool,
     pub(crate) recording: Option<&'a str>,
     pub(crate) hum: &'a HumStatus,
     pub(crate) meter_frame: &'a MeterFrame,
@@ -63,8 +64,8 @@ pub(crate) struct Paint<'a> {
 pub(crate) fn draw<'a>(
     ui: &mut Ui,
     pane: Rect,
-    tracks: &'a [Arc<Track>],
-    project: &Project,
+    visible: Range<usize>,
+    project: &'a Project,
     selected_id: Option<&str>,
     header: &str,
     paint: &Paint<'_>,
@@ -78,19 +79,82 @@ pub(crate) fn draw<'a>(
         );
     }
     let mut clicked = None;
-    for (index, track) in tracks.iter().enumerate() {
+    for (index, track) in project.tracks()[visible.clone()].iter().enumerate() {
         let row = paint.rows.lane(pane, index);
-        if let Some(click) = paint.row(
-            ui,
-            row,
-            track,
-            selected_id == Some(track.id()),
-            project.audible(track),
-        ) {
-            clicked = Some(click);
-        }
+        clicked = paint
+            .row(
+                ui,
+                row,
+                track,
+                selected_id == Some(track.id()),
+                project.audible(track),
+            )
+            .or(clicked);
     }
-    clicked
+    track_drop(ui, pane, visible, project, paint)
+        .map(Click::Edit)
+        .or(clicked)
+}
+
+fn header_id(ui: &Ui, track: &Track) -> Id {
+    ui.scope_id().with(("track header", track.key()))
+}
+
+fn track_drop(
+    ui: &Ui,
+    pane: Rect,
+    visible: Range<usize>,
+    project: &Project,
+    paint: &Paint<'_>,
+) -> Option<Command> {
+    let (point, held, released, escape) = ui.input(|input| {
+        (
+            input.pointer.interact_pos(),
+            input.pointer.primary_down(),
+            input.pointer.primary_released(),
+            input.key_pressed(Key::Escape),
+        )
+    });
+    if !paint.reorder || !(held || released) {
+        return None;
+    }
+    let context = ui.ctx();
+    let dragged = if released {
+        context.drag_stopped_id()
+    } else {
+        context.dragged_id()
+    }?;
+    // Keep the source even if it has scrolled out of view during the drag.
+    let from = project
+        .tracks()
+        .iter()
+        .position(|track| header_id(ui, track) == dragged)?;
+    if escape {
+        context.stop_dragging();
+        return None;
+    }
+    context.set_cursor_icon(CursorIcon::Grabbing);
+    let point = point.filter(|point| pane.contains(*point))?;
+    let count = visible.len();
+    let gap = (0..count)
+        .find(|&i| point.y < paint.rows.lane(pane, i).center().y)
+        .unwrap_or(count);
+    let slot = visible.start + gap;
+    // The final position counts the gap after taking the source out.
+    let to = slot - usize::from(slot > from);
+    if to == from {
+        return None;
+    }
+    if released {
+        return Some(Command::TrackMove {
+            track: project.tracks()[from].id().to_owned(),
+            position: to + 1,
+        });
+    }
+    let y = paint.rows.lane(pane, gap).top().min(pane.bottom() - 1.0);
+    ui.painter()
+        .hline(pane.x_range(), y, Stroke::new(2.0, paint.palette.blue));
+    None
 }
 
 impl Paint<'_> {
@@ -225,8 +289,12 @@ impl Paint<'_> {
         let pan = pan_label(track.pan());
         let response = ui.interact(
             row,
-            ui.scope_id().with(("track header", id)),
-            Sense::click(),
+            header_id(ui, track),
+            if self.reorder {
+                Sense::click_and_drag()
+            } else {
+                Sense::click()
+            },
         );
         response.widget_info(|| {
             let separator = if name.is_empty() { "" } else { " " };

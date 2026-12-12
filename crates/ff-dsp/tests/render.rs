@@ -9,6 +9,7 @@ fn song() -> Document {
         name: None,
         patch: None,
         audio: false,
+        position: None,
     })
     .expect("a fresh project can add a track");
     doc

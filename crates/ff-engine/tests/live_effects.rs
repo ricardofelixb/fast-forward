@@ -164,6 +164,7 @@ fn undo_restores_two_captured_inserts_removed_in_one_batch() {
     let mut doc = song();
     add_effect(&mut doc, "ff.effect");
     add_effect(&mut doc, "ff.effect");
+    edit(&mut doc, "track add", &["Bass"]);
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("song.ffp");
     doc.project().save(&file).unwrap();
@@ -172,10 +173,20 @@ fn undo_restores_two_captured_inserts_removed_in_one_batch() {
     session.execute(Command::Play.into()).result.unwrap();
     assert!(wait_for_dirty(&session));
     session
-        .execute(Request::Batch(vec![(1, remove("i1")), (2, remove("i2"))]))
+        .execute(Request::Batch(vec![
+            (1, Command::parse_text("track move", &["t1", "2"]).unwrap()),
+            (
+                2,
+                Command::parse_text("track insert remove", &["t2", "i1"]).unwrap(),
+            ),
+            (
+                3,
+                Command::parse_text("track insert remove", &["t2", "i2"]).unwrap(),
+            ),
+        ]))
         .result
         .unwrap();
-    assert_eq!(session.snapshot().tracks()[0].inserts(), []);
+    assert_eq!(session.snapshot().tracks()[1].inserts(), []);
     session.execute(Command::Undo.into()).result.unwrap();
     let restored = session.snapshot();
     assert_eq!(restored.tracks()[0].inserts().len(), 2);

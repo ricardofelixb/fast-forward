@@ -30,7 +30,6 @@ xdg-user.workspace = true
 [dev-dependencies]
 allocation-counter.workspace = true
 ff-clap = { workspace = true, features = ["test-synth"] }
-ff-core = { workspace = true, features = ["test-layout"] }
 tempfile.workspace = true
 
 [lints]

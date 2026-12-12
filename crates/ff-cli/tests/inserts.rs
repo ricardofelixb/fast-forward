@@ -273,12 +273,13 @@ fn live_batch_edits_settings_and_detector_removal_undo_restores_them() {
 
     live(&["track", "remove", "t1"]);
     let mut cleared = edited.1.clone();
+    cleared["track"] = json!("t1");
     cleared["inserts"][0]["detector"] = json!("internal");
-    assert_eq!(list("t2"), cleared);
+    assert_eq!(list("t1"), cleared);
     live(&["undo"]);
     assert_eq!((list("t1"), list("t2")), edited);
     live(&["redo"]);
-    assert_eq!(list("t2"), cleared);
+    assert_eq!(list("t1"), cleared);
     live(&["undo"]);
     live(&["save"]);
     live(&["quit"]);

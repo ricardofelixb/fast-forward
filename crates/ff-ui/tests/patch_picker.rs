@@ -45,6 +45,26 @@ fn row(label: &str) -> By<'_> {
 }
 
 #[test]
+fn an_open_picker_cannot_assign_to_a_track_that_inherits_its_id() {
+    let handle = session();
+    execute(&handle, "track add", &["Other"]);
+    execute(&handle, "patch new", &["alternate"]);
+    let mut ui = frame(&handle);
+    press(&mut ui, Key::B);
+    ui.get_by_label_contains("Instrument  t1");
+    ui.get_by_label("Project").click();
+    ui.run();
+    ui.get_by_label_contains(">   alternate");
+
+    execute(&handle, "track move", &["t1", "2"]);
+    press(&mut ui, Key::Enter);
+
+    let project = handle.snapshot();
+    assert_eq!(project.tracks()[0].patch(), Some("init"));
+    assert_eq!(project.tracks()[1].patch(), Some("alternate"));
+}
+
+#[test]
 fn installed_plugin_can_be_searched_chosen_and_undone() {
     if !plugin::in_fixture("installed_plugin_can_be_searched_chosen_and_undone") {
         return;

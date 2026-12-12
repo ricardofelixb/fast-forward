@@ -190,7 +190,7 @@ pub enum ParamType {
 }
 
 /// A state edit prepared by the CLAP host before it enters document history.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedClapEdit {
     /// The full instrument state after the edit.
     pub bytes: Arc<[u8]>,
@@ -203,7 +203,7 @@ macro_rules! commands {
         $(; $($prepared:ident: $prepared_ty:ty),+)?})?
         => $name:literal, $kind:ident, $summary:literal, $example:literal;)*) => {
         /// An operation described by the registry.
-        #[derive(Debug, PartialEq, Serialize)]
+        #[derive(Clone, Debug, PartialEq, Serialize)]
         #[serde(tag = "cmd", content = "args")]
         pub enum Command {
             $(#[doc = $summary] #[serde(rename = $name)] $variant $({
@@ -508,6 +508,7 @@ commands! {
         name: Option<String> => param("name", Text, false, None, Positional, "Track name; defaults to its ID"),
         patch: Option<String> => param("patch", Text, false, None, Flag("PATCH"), "Patch or kit reference; defaults to init"),
         audio: bool => param("audio", OnOff, false, Some("off"), Argument::Switch, "Add an audio track instead of a note track"),
+        position: Option<usize> => param("position", Integer { min: 1, max: i64::MAX }, false, None, Flag("POSITION"), "Position counting from 1; omit to append"),
     } => "track add", Edit, "Add a track", "fast-forward track add drums --audio";
     TrackPatch {
         track: String => TRACK,
@@ -847,6 +848,10 @@ commands! {
         makeup_db: Option<f64> => optional_float("makeup-db", MAKEUP_DB, "dB", "Gain after compression"),
         detector: Option<DetectorSource> => param("detector", ParamType::TrackOrInternal { values: ["internal"] }, false, None, Flag("SOURCE"), "Internal signal or another track's ID"),
     } => "track insert compressor", Edit, "Edit a compressor insert", "fast-forward track insert compressor t1 i1 --threshold-db -24 --detector t2";
+    TrackMove {
+        track: String => TRACK,
+        position: usize => param("position", Integer { min: 1, max: i64::MAX }, true, None, Positional, "Final position in the track list, counting from 1"),
+    } => "track move", Edit, "Move a track and renumber track IDs", "fast-forward track move t1 2";
     TrackRemove { track: String => TRACK }
         => "track remove", Edit, "Remove a track and its notes", "fast-forward track remove t1";
     TrackRename {
@@ -1550,6 +1555,7 @@ impl Command {
             | Self::InsertBypass { .. }
             | Self::InsertEq { .. }
             | Self::InsertCompressor { .. }
+            | Self::TrackMove { .. }
             | Self::TrackRemove { .. }
             | Self::TrackRename { .. }
             | Self::TrackMute { .. }

@@ -18,6 +18,7 @@ fn mixed_kind_shadows_keep_bare_and_qualified_assignments_distinct() {
             name: None,
             patch: None,
             audio: false,
+            position: None,
         })
         .unwrap();
     }

@@ -164,6 +164,22 @@ press_key() {
     send_input 'key press failed' "${press[@]}" -k "$key" "${release[@]}"
 }
 
+move_pointer() {
+    local args=$1 fifo="$scratch/pointer"
+    if [[ $args != down && $args != up && ! $args =~ ^[0-9]+\ +[0-9]+$ ]]; then
+        fail 'use pointer X Y, pointer down or pointer up'
+        return 1
+    fi
+    wait_for_focus || { fail_step 'Fast Forward window did not receive focus'; return 1; }
+    if [[ ! -v pointer_fd ]]; then
+        run mkfifo "$fifo" && exec {pointer_fd}<>"$fifo" || { fail 'could not open pointer pipe'; return 1; }
+        env "${isolated[@]}" "$PWD/target/debug/ff-shot-pointer" "$resolution" < "$fifo" {pointer_fd}>&- &
+        pointer_pid=$!
+    fi
+    kill -0 "$pointer_pid" 2>/dev/null && printf '%s\n' "$args" >&"$pointer_fd" \
+        && run_in_window sleep 0.2 || fail_step 'pointer input failed'
+}
+
 wait_for_track() {
     local track=$1 deadline=$((SECONDS + 10)) remaining id
     while remaining=$((deadline - SECONDS)); (( remaining > 0 )) && window_alive; do
@@ -194,6 +210,9 @@ play_scene() {
                 ;;
             key)
                 press_key "$args" || return 1
+                ;;
+            pointer)
+                move_pointer "$args" || return 1
                 ;;
             type)
                 text=${line#*type?}
@@ -318,7 +337,7 @@ quit_window() {
 
 run_shot() {
     local scene_file="tools/shot/$scene.scene" palette="tools/shot/$theme.toml"
-    local line_no=0 line= sway_pid ff_pid home_dir theme_dir shot_status=0
+    local line_no=0 line= sway_pid ff_pid home_dir theme_dir shot_status=0 pointer_fd pointer_pid
     local image="target/shots/$scene-$theme$suffix.png"
     local -a isolated session project=() expectations=()
 
@@ -373,6 +392,10 @@ run_shot() {
     fi
     capture_scene || shot_status=1
     line_no=0
+    if [[ -v pointer_fd ]]; then
+        exec {pointer_fd}>&-
+        wait "$pointer_pid" || { fail 'pointer client failed'; shot_status=1; }
+    fi
     if window_alive; then
         quit_window || return 1
     elif (( shot_status == 0 )); then

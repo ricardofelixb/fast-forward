@@ -11,7 +11,7 @@ use egui::{
 };
 use ff_core::{
     CatalogEntry, CatalogFilter, CatalogId, CatalogKind, CatalogOrigin, Command, Note, Pitch,
-    PreviewPolicy, Project, Track, TrackKind,
+    PreviewPolicy, Project, Track, TrackKey, TrackKind,
 };
 use ff_engine::{SessionHandle, sound_library::Library};
 use presets::{Preset, Presets};
@@ -168,7 +168,8 @@ impl Mode {
 
 #[derive(Debug)]
 pub(crate) struct PatchPicker {
-    track: String,
+    track: TrackKey,
+    opened_id: String,
     mode: Mode,
     category: Category,
     query: String,
@@ -196,7 +197,8 @@ impl PatchPicker {
     pub(crate) fn new(track: &Track, project: &Project, mode: Mode, plugins: Rc<[Plugin]>) -> Self {
         let selected = Self::assigned(&mode, track, project).map(|id| id.map(str::to_owned));
         Self {
-            track: track.id().into(),
+            track: track.key(),
+            opened_id: track.id().into(),
             mode,
             category: Category::All,
             query: String::new(),
@@ -307,10 +309,9 @@ impl PatchPicker {
 
     fn track<'a>(&self, project: &'a Project) -> Result<&'a Track, String> {
         let track = project
-            .track(&self.track)
-            .ok()
+            .track_by_key(self.track)
             .filter(|track| track.kind() == TrackKind::Notes)
-            .ok_or_else(|| format!("Track {} is gone.", self.track))?;
+            .ok_or_else(|| format!("Track {} is gone.", self.opened_id))?;
         if let Mode::Pad(slot) = &self.mode {
             slot.pad(project)?;
         }
@@ -515,7 +516,7 @@ impl PatchPicker {
             pitch,
             vel: None,
             length: None,
-            track: Some(self.track.clone()),
+            track: Some(track.id().into()),
         }))
     }
 
@@ -526,12 +527,12 @@ impl PatchPicker {
         }
         Some(Decision::Choose(match item {
             RowId::Plugin(id) => Command::TrackPlugin {
-                track: self.track.clone(),
+                track: track.id().into(),
                 plugin: id.into(),
             },
             RowId::Preset(reference) => {
                 return Some(Decision::LoadPreset(Command::PluginPresetLoad {
-                    target: self.track.clone(),
+                    target: track.id().into(),
                     preset: reference.into(),
                     state: None,
                 }));
@@ -541,7 +542,7 @@ impl PatchPicker {
                 match &self.mode {
                     Mode::Pad(slot) => slot.set(patch, None, None),
                     Mode::Browse | Mode::Kit => Command::TrackPatch {
-                        track: self.track.clone(),
+                        track: track.id().into(),
                         patch,
                     },
                 }

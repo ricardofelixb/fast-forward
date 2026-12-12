@@ -4901,6 +4901,17 @@ exit_code: 0
             "on",
             "off"
           ]
+        },
+        {
+          "default": null,
+          "help": "Position counting from 1; omit to append",
+          "max": 9223372036854775807,
+          "min": 1,
+          "name": "position",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
         }
       ],
       "summary": "Add a track",
@@ -5370,6 +5381,39 @@ exit_code: 0
         }
       ],
       "summary": "Edit a compressor insert",
+      "undoable": true
+    },
+    {
+      "example": "fast-forward track move t1 2",
+      "group": "track",
+      "kind": "edit",
+      "name": "track move",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Track ID",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": true,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Final position in the track list, counting from 1",
+          "max": 9223372036854775807,
+          "min": 1,
+          "name": "position",
+          "required": true,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Move a track and renumber track IDs",
       "undoable": true
     },
     {

@@ -359,6 +359,27 @@ fn quantize_cannot_edit_or_end_a_recording_take() {
 }
 
 #[test]
+fn batch_removal_checks_the_recording_track_at_its_new_position() {
+    let session = silent_session();
+    for args in [["Lead"], ["Bass"], ["Pad"]] {
+        session.execute(request("track add", &args)).result.unwrap();
+    }
+    session.execute(Command::Record.into()).result.unwrap();
+    for (removed, recording) in [("t1", true), ("t2", false)] {
+        let move_track = Command::parse_text("track move", &["t1", "2"]).unwrap();
+        let remove = Command::TrackRemove {
+            track: removed.into(),
+        };
+        session
+            .execute(Request::Batch(vec![(1, move_track), (2, remove)]))
+            .result
+            .unwrap();
+        assert_eq!(session.status().recording, recording);
+    }
+    assert_eq!(session.snapshot().tracks()[0].name(), "Pad");
+}
+
+#[test]
 fn history_retains_only_the_latest_five_hundred_steps() {
     let session = silent_session();
     for _ in 0..501 {

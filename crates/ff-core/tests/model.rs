@@ -39,6 +39,7 @@ fn ids_are_allocated_in_separate_project_wide_sequences() {
             name: None,
             patch: None,
             audio: false,
+            position: None,
         })
         .unwrap();
         doc.execute(Command::NoteAdd {

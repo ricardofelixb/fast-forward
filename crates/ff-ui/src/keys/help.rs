@@ -104,7 +104,7 @@ fn sections(char_width: f32) -> [Section; 8] {
         Section::new(
             "General / transport",
             KEYS.iter()
-                .filter(|b| !matches!(b.3, Action::ResizeDrawer(_)))
+                .filter(|b| !matches!(b.3, Action::ResizeDrawer(_) | Action::Reorder(_)))
                 .map(|b| b.2)
                 .chain([
                     SETTINGS_KEY.2,
@@ -122,7 +122,14 @@ fn sections(char_width: f32) -> [Section; 8] {
                 ]),
             char_width,
         ),
-        Section::new("Tracks", TRACK_KEYS.iter().map(|b| b.2), char_width),
+        Section::new(
+            "Tracks",
+            TRACK_KEYS.iter().map(|b| b.2).chain([
+                ("Ctrl+Shift+Up/Down", "Move selected track one slot"),
+                ("Drag header", "Move track to insertion line"),
+            ]),
+            char_width,
+        ),
         Section::new(
             "Timeline",
             TIMELINE_KEYS
