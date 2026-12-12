@@ -1970,7 +1970,7 @@ impl App {
                             .into(),
                         );
                     }
-                    PointAction::EditAutomation(Ok(command)) => {
+                    PointAction::Seek(command) | PointAction::EditAutomation(Ok(command)) => {
                         self.execute(command.into());
                     }
                     PointAction::EditAutomation(Err(message)) => self.fail(message.into()),
