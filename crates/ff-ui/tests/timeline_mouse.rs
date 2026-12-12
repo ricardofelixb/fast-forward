@@ -155,17 +155,21 @@ fn automation_mode_keeps_clip_pointer_gestures_read_only() {
 }
 
 #[test]
-fn plain_click_only_arms_and_points_and_right_click_only_removes_clips() {
+fn clip_click_selects_and_seeks_and_right_click_only_removes_clips() {
     let handle = session();
     execute(&handle, "track add", &[]);
-    execute(&handle, "clip add", &["t2", "4", "4"]);
+    execute(&handle, "clip add", &["t2", "5", "3"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
     let pos = pos2(bar.center().x + bar.width(), lane_y(&ui, "t2"));
-    click(&mut ui, pos, PointerButton::Primary, 1);
+    point(&mut ui, pos);
+    button(&mut ui, pos, PointerButton::Primary, true);
+    assert!(handle.status().transport.position.abs() < f64::EPSILON);
+    release(&mut ui, pos);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     assert_eq!(handle.status().undo_depth, base);
+    assert!((handle.status().transport.position - 4.0).abs() < f64::EPSILON);
     ui.get_by_label("bar 2  c1");
 
     let empty = pos + vec2(bar.width(), 0.0);
@@ -175,6 +179,7 @@ fn plain_click_only_arms_and_points_and_right_click_only_removes_clips() {
     click(&mut ui, pos, PointerButton::Secondary, 1);
     assert_eq!(handle.status().undo_depth, base + 1);
     assert!(handle.snapshot().clip("c1").is_err());
+    assert!((handle.status().transport.position - 4.0).abs() < f64::EPSILON);
 }
 
 fn begin_drag(ui: &mut Window, from: Pos2, to: Pos2) {
