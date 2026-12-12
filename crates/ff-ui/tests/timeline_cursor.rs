@@ -167,7 +167,7 @@ fn wheel(ui: &mut Window, point: Pos2, unit: MouseWheelUnit, delta: Vec2, modifi
 }
 
 #[test]
-fn lane_click_points_and_arms_while_ruler_click_only_seeks() {
+fn empty_lane_click_seeks_and_arms_while_ruler_click_only_seeks() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let base = handle.status().undo_depth;
@@ -184,7 +184,7 @@ fn lane_click_points_and_arms_while_ruler_click_only_seeks() {
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 3");
     assert!(lane.y_range().contains(cursor(&ui).center().y));
-    assert!(handle.status().transport.position.abs() < f64::EPSILON);
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
 
     click(
         &mut ui,
