@@ -393,9 +393,8 @@ impl App {
         let (project, project_generation) = self.frame_snapshot(&ctx);
         self.timeline.params.sync(&project, project_generation);
         // If a publication raced the status read, let its wakeup deliver a matched pair.
-        if let Some(motion) = &mut self.motion
-            && Arc::ptr_eq(&before_status, &project)
-        {
+        let status_matches = Arc::ptr_eq(&before_status, &project);
+        if let Some(motion) = self.motion.as_mut().filter(|_| status_matches) {
             motion.observe(Arc::clone(&project), &status);
         }
         let title = format!(
@@ -462,9 +461,8 @@ impl App {
                 ctx.request_repaint();
             }
         } else if self.info_panel == Some(InfoPanel::Settings) {
-            if Arc::ptr_eq(&before_status, &project) {
-                self.show_settings(&ctx, &status, &project, generation, char_width);
-            }
+            let project = status_matches.then_some(&*project);
+            self.show_settings(&ctx, &status, project, generation, char_width);
         } else if let Some(text) = &self.overlay {
             egui::Window::new("Command output")
                 .collapsible(false)
@@ -500,10 +498,12 @@ impl App {
         &mut self,
         ctx: &Context,
         status: &Status,
-        project: &Project,
+        project: Option<&Project>,
         generation: u64,
         char_width: f32,
     ) {
+        // Wait for a frame whose status matches the project the picker lists.
+        let Some(project) = project else { return };
         // Keep the panes blocked for the whole frame that handles Escape.
         if self.settings.show(
             ctx,
