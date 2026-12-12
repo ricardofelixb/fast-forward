@@ -745,8 +745,12 @@ commands! {
     } => "clip copy", Edit, "Copy a clip and its notes with new IDs", "fast-forward clip copy c1 16";
     ClipLength {
         clip: String => CLIP,
-        length: Ticks => param("length", Beats, true, None, Positional, "New length in beats"),
-    } => "clip length", Edit, "Set a clip's length", "fast-forward clip length c1 8";
+        length: Ticks => param("length", Beats, true, None, Positional, "New pass length in beats"),
+    } => "clip length", Edit, "Set the length of one pass through a clip", "fast-forward clip length c1 8";
+    ClipSpan {
+        clip: String => CLIP,
+        span: Ticks => param("span", Beats, true, None, Positional, "New arrangement duration in beats"),
+    } => "clip span", Edit, "Trim or repeat a clip without changing its content", "fast-forward clip span c1 10";
     ClipLoop {
         clip: String => CLIP,
         count: u32 => param("count", CLIP_LOOPS_TYPE, true, None, Positional, "Number of times the clip plays"),
@@ -1319,7 +1323,9 @@ impl Command {
             Self::ClipMove { start, .. } | Self::ClipCopy { start, .. } => {
                 check_timing(Some(*start), None)
             }
-            Self::ClipLength { length, .. } => check_timing(None, Some(*length)),
+            Self::ClipLength { length, .. } | Self::ClipSpan { span: length, .. } => {
+                check_timing(None, Some(*length))
+            }
             Self::ClipLoop { count, .. } if !CLIP_LOOPS.contains(count) => {
                 Err(self.spec().arg_error(&clip_loop_count_message()))
             }

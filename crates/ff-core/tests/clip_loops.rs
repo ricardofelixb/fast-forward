@@ -183,7 +183,7 @@ fn note_edits_fold_repeats_into_the_window_without_growing_it() {
 }
 
 #[test]
-fn loading_requires_loop_counts_and_checks_spans_and_windows() {
+fn loading_converts_legacy_loop_counts_and_checks_spans_and_windows() {
     let mut doc = phrase();
     edit(&mut doc, "note add", &["t1", "C4", "1", "1"]).unwrap();
     edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
@@ -194,10 +194,11 @@ fn loading_requires_loop_counts_and_checks_spans_and_windows() {
         serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     let clips = &mut file["tracks"][0]["clips"];
     for clip in clips.as_array().unwrap() {
-        assert_eq!(clip["loops"], 1);
+        assert_eq!(clip["span_ticks"], 3840);
+        assert!(clip.get("loops").is_none());
         assert_eq!(clip.get("audio"), Some(&serde_json::Value::Null));
     }
-    clips[0].as_object_mut().unwrap().remove("loops");
+    clips[0].as_object_mut().unwrap().remove("span_ticks");
     let write = |file: &serde_json::Value| {
         std::fs::write(&path, serde_json::to_vec(file).expect("encode fixture"))
             .expect("write fixture");
@@ -207,14 +208,14 @@ fn loading_requires_loop_counts_and_checks_spans_and_windows() {
         Project::load(&path)
             .unwrap_err()
             .to_string()
-            .contains("missing field `loops`")
+            .contains("clip must have either span_ticks or a legacy loop count")
     );
     for count in [0, -1, 1001] {
         file["tracks"][0]["clips"][0]["loops"] = count.into();
         write(&file);
         let error = Project::load(&path).unwrap_err().to_string();
         assert!(
-            error.contains("clip has an invalid start, length, or loop count"),
+            error.contains("clip has an invalid start, length, span, or loop count"),
             "{error}"
         );
     }
@@ -227,6 +228,15 @@ fn loading_requires_loop_counts_and_checks_spans_and_windows() {
             .contains("clips overlap")
     );
     file["tracks"][0]["clips"][0]["loops"] = 2.into();
+    write(&file);
+    let loaded = Project::load(&path).unwrap();
+    let clip = loaded.clip("c1").unwrap().1;
+    assert_eq!((clip.length(), clip.span()), (beat(4.0), beat(8.0)));
+    loaded.save(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["tracks"][0]["clips"][0]["span_ticks"], 7680);
+    assert!(saved["tracks"][0]["clips"][0].get("loops").is_none());
+
     file["tracks"][0]["clips"][0]["notes"][0]["start"] = 5.into();
     write(&file);
     assert!(

@@ -5,7 +5,7 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use super::{Note, Project, Track, timing::swing_delay};
 use crate::{CLIP_LOOPS, CLIP_PITCH_CENTS, CommandError, Pitch, Ticks, registry::TIMING_AMOUNT};
 
-pub(super) const INVALID_CLIP: &str = "clip has an invalid start, length, or loop count";
+pub(super) const INVALID_CLIP: &str = "clip has an invalid start, length, span, or loop count";
 
 fn note_clip(id: &str) -> CommandError {
     CommandError::new(
@@ -17,16 +17,54 @@ fn note_clip(id: &str) -> CommandError {
 
 /// A window of notes or audio that plays one or more times on a track.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "ClipInput")]
 pub struct Clip {
     pub(super) id: String,
     pub(super) start: Ticks,
-    #[serde(deserialize_with = "Ticks::deserialize_clip_length")]
     pub(super) length: Ticks,
-    #[serde(deserialize_with = "deserialize_loops")]
-    pub(super) loops: u32,
-    #[serde(deserialize_with = "deserialize_audio")]
+    // Store exact ticks: a span can exceed the precision of a decimal beat count.
+    #[serde(rename = "span_ticks", serialize_with = "Ticks::serialize_ticks")]
+    pub(super) span: Ticks,
     pub(super) audio: Option<AudioClip>,
     pub(super) notes: Vec<Note>,
+}
+
+#[derive(Deserialize)]
+struct ClipInput {
+    id: String,
+    start: Ticks,
+    #[serde(deserialize_with = "Ticks::deserialize_clip_length")]
+    length: Ticks,
+    span_ticks: Option<i64>,
+    #[serde(default, deserialize_with = "deserialize_loops")]
+    loops: Option<u32>,
+    #[serde(deserialize_with = "deserialize_audio")]
+    audio: Option<AudioClip>,
+    notes: Vec<Note>,
+}
+
+impl TryFrom<ClipInput> for Clip {
+    type Error = &'static str;
+
+    fn try_from(input: ClipInput) -> Result<Self, Self::Error> {
+        let span = match (input.span_ticks, input.loops) {
+            (Some(ticks), None) => Ticks::from_ticks(ticks),
+            (None, Some(count)) => input.length.times(count),
+            _ => return Err("clip must have either span_ticks or a legacy loop count"),
+        };
+        if input.length <= Ticks::ZERO || span <= Ticks::ZERO || span > Self::max_span(input.length)
+        {
+            return Err(INVALID_CLIP);
+        }
+        Ok(Self {
+            id: input.id,
+            start: input.start,
+            length: input.length,
+            span,
+            audio: input.audio,
+            notes: input.notes,
+        })
+    }
 }
 
 /// The gain curve for an audio clip's fades and incoming crossfade.
@@ -288,12 +326,12 @@ fn deserialize_audio<'de, D: Deserializer<'de>>(
     Option::<AudioClip>::deserialize(deserializer)
 }
 
-fn deserialize_loops<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+fn deserialize_loops<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<u32>, D::Error> {
     let Ok(count) = u32::deserialize(deserializer) else {
         return Err(de::Error::custom(INVALID_CLIP));
     };
     if CLIP_LOOPS.contains(&count) {
-        Ok(count)
+        Ok(Some(count))
     } else {
         Err(de::Error::custom(INVALID_CLIP))
     }
@@ -310,7 +348,7 @@ impl Clip {
             id,
             start,
             length,
-            loops: 1,
+            span: length,
             audio,
             notes: Vec::new(),
         }
@@ -331,9 +369,44 @@ impl Clip {
         self.length
     }
 
-    /// Returns the number of times the clip plays.
+    /// Returns the number of passes that start, including a partial last pass.
     pub fn loops(&self) -> u32 {
-        self.loops
+        self.span.passes(self.length)
+    }
+
+    /// Returns the longest allowed span for a clip with this pass length.
+    pub fn max_span(length: Ticks) -> Ticks {
+        length.times(*CLIP_LOOPS.end())
+    }
+
+    /// Returns the timeline position of a pass boundary, capped at the clip end.
+    pub fn pass_boundary(&self, pass: u32) -> Ticks {
+        self.start
+            .plus(self.length.times(pass.min(self.loops())).min(self.span))
+    }
+
+    /// Returns the shorter of the first pass and the arrangement span.
+    pub fn first_pass_length(&self) -> Ticks {
+        self.length.min(self.span)
+    }
+
+    /// Returns the length of the final pass, which may be partial.
+    pub fn last_pass_length(&self) -> Ticks {
+        self.span.minus(self.length.times(self.loops() - 1))
+    }
+
+    /// Returns the span after changing the pass length, keeping the same repeat ratio.
+    pub fn span_with_length(&self, length: Ticks) -> Ticks {
+        length
+            .times(self.loops() - 1)
+            .plus(self.last_pass_length().rescale(self.length, length))
+            .max(Ticks::ONE)
+    }
+
+    pub(super) fn set_window_end(&mut self, end: Ticks) {
+        let length = end.minus(self.start);
+        self.span = self.span_with_length(length);
+        self.length = length;
     }
 
     /// Returns the audio reference for an audio clip.
@@ -360,7 +433,7 @@ impl Clip {
         curve: Option<FadeCurve>,
     ) -> Result<(), CommandError> {
         let length = self.length.beats();
-        let single_pass = self.loops == 1;
+        let single_pass = self.loops() == 1;
         let audio = self.audio_mut()?;
         let next_in = fade_in.unwrap_or(audio.fade_in);
         let next_out = fade_out.unwrap_or(audio.fade_out);
@@ -392,8 +465,9 @@ impl Clip {
         self.start.plus(self.span())
     }
 
-    pub(super) fn span(&self) -> Ticks {
-        self.length.times(self.loops)
+    /// Returns the arrangement duration, including any partial pass.
+    pub fn span(&self) -> Ticks {
+        self.span
     }
 
     pub(super) fn window_end(&self) -> Ticks {
@@ -435,7 +509,7 @@ impl Clip {
 
     pub(super) fn end_to_fit(&self, note_end: Ticks, next_start: Option<Ticks>) -> Ticks {
         let end = self.window_end();
-        if self.loops == 1 && note_end > end {
+        if self.span == self.length && note_end > end {
             bar_end(note_end, next_start)
         } else {
             end
@@ -521,8 +595,8 @@ impl Track {
         match (clip.audio(), previous.audio()) {
             (Some(audio), Some(_)) if previous.end() == clip.start() => audio
                 .crossfade()
-                .min(clip.length().beats())
-                .min(previous.length().beats()),
+                .min(clip.first_pass_length().beats())
+                .min(previous.last_pass_length().beats()),
             _ => 0.0,
         }
     }
@@ -561,7 +635,7 @@ impl Track {
         if let Some(index) = next.checked_sub(1) {
             let clip = &self.clips[index];
             let end = clip.end();
-            if start < end || (clip.loops == 1 && start.minus(end) < Ticks::BAR) {
+            if start < end || (clip.span == clip.length && start.minus(end) < Ticks::BAR) {
                 return Ok(index);
             }
         }

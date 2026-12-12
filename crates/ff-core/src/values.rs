@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use serde::{Deserialize, Deserializer, Serialize, de};
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
 /// A time or duration in ticks, at 960 ticks per beat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -30,6 +30,27 @@ impl Ticks {
     pub(crate) fn times(self, count: u32) -> Self {
         // Even 1000 times the largest supported clip length fits in i64.
         Self(self.0 * i64::from(count))
+    }
+
+    pub(crate) const fn from_ticks(ticks: i64) -> Self {
+        Self(ticks)
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "Serde passes the field by reference"
+    )]
+    pub(crate) fn serialize_ticks<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_i64(self.0)
+    }
+
+    pub(crate) fn passes(self, length: Self) -> u32 {
+        u32::try_from((self.0 + length.0 - 1) / length.0)
+            .expect("the clip span is bounded to at most 1000 passes")
+    }
+
+    pub(crate) fn rescale(self, before: Self, after: Self) -> Self {
+        after.scale(i128::from(self.0), i128::from(before.0))
     }
 
     /// Scales by a ratio from zero to one, rounding half ticks away from zero.
