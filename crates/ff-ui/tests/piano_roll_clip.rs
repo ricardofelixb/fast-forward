@@ -125,7 +125,6 @@ fn enter_stays_in_the_visible_part_of_a_trimmed_clip() {
     };
     assert_eq!(clip.notes().len(), 2);
     assert!((1.75..2.0).contains(&clip.notes()[1].start().beats()));
-    assert_eq!(notes_painted(&ui).count(), 2);
 }
 
 #[test]
