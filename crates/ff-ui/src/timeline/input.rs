@@ -23,6 +23,7 @@ pub(crate) enum TimelineAction {
 
 pub(crate) enum PointAction {
     Stay,
+    Seek(Command),
     Add(Ticks),
     EditAutomation(Result<Command, &'static str>),
     AudioClip(String),
@@ -586,7 +587,7 @@ impl Timeline {
                             start: clip.start(),
                         });
                 let next = if !double {
-                    PointAction::Stay
+                    PointAction::Seek(seek(self.bar)?)
                 } else if let Some(clip) = clip {
                     if clip.audio().is_some() {
                         PointAction::AudioClip(clip.id().to_owned())

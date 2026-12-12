@@ -1960,6 +1960,9 @@ impl App {
                 }
                 match next {
                     PointAction::Stay => {}
+                    PointAction::Seek(command) => {
+                        self.execute(command.into());
+                    }
                     PointAction::Add(start) => {
                         self.execute(
                             Command::ClipAdd {
