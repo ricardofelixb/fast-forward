@@ -196,6 +196,31 @@ fn empty_lane_click_seeks_and_arms_while_ruler_click_only_seeks() {
     assert_eq!(handle.status().undo_depth, base);
 }
 
+#[test]
+fn clicking_below_tracks_jumps_playback_without_changing_the_selection() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "track arm", &["t2"]);
+    let mut ui = frame(&handle);
+    let start = cursor(&ui);
+    let lane = ui.get_by_label_contains("t2 ").rect();
+    execute(&handle, "play", &[]);
+    assert!(handle.status().transport.position < 8.0);
+
+    click(
+        &mut ui,
+        pos2(
+            start.center().x + 2.0 * start.width(),
+            lane.bottom() + lane.height(),
+        ),
+    );
+    let status = handle.status();
+    assert!(status.transport.playing);
+    assert!((8.0..12.0).contains(&status.transport.position));
+    assert_eq!(status.armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 1");
+}
+
 fn point_at_bar_four(ui: &mut Window) -> Pos2 {
     let start = cursor(ui);
     let point = pos2(start.center().x + 3.0 * start.width(), start.center().y);
