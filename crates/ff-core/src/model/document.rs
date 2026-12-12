@@ -1957,7 +1957,8 @@ impl Project {
         check_range(from, to)?;
         Ok(self
             .note_track(track)?
-            .stored_notes()
+            .notes()
+            .into_iter()
             .filter(move |note| note.starts_in(from, to)))
     }
 
