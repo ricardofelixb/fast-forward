@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{CatalogPayload, Command, GestureId, Patch, Project, factory_copy};
+use ff_core::{CatalogPayload, Command, GestureId, Patch, Project, Track, TrackKey, factory_copy};
 use ff_kontrol::screen::{self, Frame};
 
 use super::{
@@ -25,8 +25,8 @@ const DETAIL_LINGER: Duration = Duration::from_secs(1);
 #[derive(Default)]
 pub(in crate::controller) struct KnobControls {
     generation: u64,
-    track: Option<String>,
-    pages: BTreeMap<String, usize>,
+    track: Option<TrackKey>,
+    pages: BTreeMap<TrackKey, usize>,
     touched: [bool; SLOTS],
     gesture: Option<Gesture>,
     detail: Option<Detail>,
@@ -60,7 +60,7 @@ impl KnobControls {
         let Some((edit, reply, sound)) = self.worker.as_mut().and_then(ClapWorker::poll) else {
             return;
         };
-        let page = match (&self.track, &mut self.clap) {
+        let page = match (self.track, &mut self.clap) {
             (Some(track), Some(page)) if edit.targets(track, &page.sound) => Some(page),
             _ => None,
         };
@@ -107,29 +107,29 @@ impl KnobControls {
             self.pages.clear();
         }
         let track = selected_track(view);
-        let id = track.map(ff_core::Track::id);
-        let sound = track.and_then(ff_core::Track::clap_sound);
+        let key = track.map(Track::key);
+        let sound = track.and_then(Track::clap_sound);
         if reloaded
-            || self.track.as_deref() != id
+            || self.track != key
             || self
                 .clap
                 .as_ref()
                 .is_some_and(|page| sound.is_none_or(|sound| !page.sound.same_assignment(sound)))
         {
-            self.track = id.map(str::to_owned);
+            self.track = key;
             self.clap = None;
             self.message = None;
             self.clear_focus();
         }
         // The session owner may be waiting for a set. Use the cached page until it replies.
-        if let (Some(id), Some(sound)) = (id, sound)
+        if let (Some(track), Some(sound)) = (track, sound)
             && !self.clap_busy()
             && self
                 .clap
                 .as_ref()
                 .is_none_or(|page| !page.sound.same_revision(sound))
         {
-            let (page, error) = ClapPage::load(session, id, sound);
+            let (page, error) = ClapPage::load(session, track.id(), sound);
             self.clap = Some(page);
             if let Some(error) = error {
                 self.message = Some(vec![error]);
@@ -164,7 +164,7 @@ impl KnobControls {
     pub(in crate::controller) fn page_by(&mut self, session: &SessionHandle, steps: isize) {
         let view = session.view();
         self.sync(session, &view);
-        let Some(track) = &self.track else { return };
+        let Some(track) = self.track else { return };
         let pages = self.clap.as_ref().map_or_else(
             || selected_patch(&view).map_or(1, |patch| KnobMap::new(patch).pages()),
             ClapPage::pages,
@@ -172,7 +172,7 @@ impl KnobControls {
         let page = self.page_index(pages);
         let next = page.saturating_add_signed(steps).min(pages - 1);
         if next != page {
-            self.pages.insert(track.clone(), next);
+            self.pages.insert(track, next);
             self.clear_focus();
         }
     }
@@ -223,7 +223,7 @@ impl KnobControls {
         }) {
             self.gesture = None;
         }
-        let Some(track) = self.track.clone() else {
+        let Some(track) = selected_track(&view) else {
             return;
         };
         if let Some(page) = &self.clap {
@@ -232,14 +232,14 @@ impl KnobControls {
             };
             let id = param.id;
             let sound = page.sound.clone();
-            let current = self.target(&track, page, param).unwrap_or(param.value);
+            let current = self.target(track.key(), page, param).unwrap_or(param.value);
             let value = param.turn(current, steps);
             let gesture = self.focus(slot, id.to_string(), now);
             if value.to_bits() == current.to_bits() {
                 return;
             }
             let edit = Edit {
-                track,
+                track: track.key(),
                 sound,
                 change: Change::Param { id, value },
                 gesture,
@@ -251,7 +251,7 @@ impl KnobControls {
                 return;
             };
             let gesture = self.focus(slot, knob.parameter().into(), now);
-            if let Some(request) = edit_request(&view.project, &track, patch, knob, steps)
+            if let Some(request) = edit_request(&view.project, track.id(), patch, knob, steps)
                 && session.execute_gesture(request, gesture).result.is_err()
             {
                 self.gesture = None;
@@ -284,7 +284,7 @@ impl KnobControls {
         gesture.id
     }
 
-    fn target(&self, track: &str, page: &ClapPage, param: &Param) -> Option<f64> {
+    fn target(&self, track: TrackKey, page: &ClapPage, param: &Param) -> Option<f64> {
         self.worker.as_ref()?.target(track, &page.sound, param.id)
     }
 
@@ -296,7 +296,7 @@ impl KnobControls {
     ) -> Frame {
         self.sync(session, view);
         // A plugin that failed to list keeps the plain track page under its error message.
-        if let (Some(track), Some(clap)) = (&self.track, &self.clap)
+        if let (Some(track), Some(clap)) = (self.track, &self.clap)
             && (clap.empty || !clap.page(0).is_empty())
         {
             if clap.empty {
@@ -317,7 +317,7 @@ impl KnobControls {
             return screen::page(&clap.title, page + 1, clap.pages(), &labels);
         }
         let track = selected_track(view);
-        let title = track.map_or("", ff_core::Track::name);
+        let title = track.map_or("", Track::name);
         if self.clap.is_none() && track.is_some_and(|track| track.clap_id().is_some()) {
             return screen::message(&["Loading parameters"]);
         }

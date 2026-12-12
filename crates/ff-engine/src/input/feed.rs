@@ -12,6 +12,7 @@ use std::{
     },
 };
 
+use ff_core::TrackKey;
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use super::{InputFailure, InputState};
@@ -222,6 +223,7 @@ pub(super) struct Feed(Arc<Mutex<ReadSide>>);
 #[derive(Debug, Default)]
 pub(super) struct ReadSide {
     pub(super) route: Option<InputRoute>,
+    pub(super) track: Option<TrackKey>,
     pub(super) attached: bool,
     stream: Option<Receiver>,
     previous: Diagnostics,

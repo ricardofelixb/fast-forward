@@ -10,6 +10,8 @@ use super::{
 };
 use crate::keys;
 
+pub(super) const NOTHING_TO_PASTE: &str = "Nothing to paste.";
+
 pub(crate) enum Edit {
     Request {
         request: Request,
@@ -290,7 +292,7 @@ impl Editor {
                 .collect();
         }
         if copied.is_empty() {
-            return Ok(Some(Edit::Message("Nothing to paste.".into())));
+            return Ok(Some(Edit::Message(NOTHING_TO_PASTE.into())));
         }
         let command = Command::NoteCopy {
             note: copied.iter().cloned().collect(),

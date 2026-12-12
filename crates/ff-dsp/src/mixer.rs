@@ -7,7 +7,7 @@ use std::{mem, sync::Arc};
 use ff_clap::BlockTime;
 use ff_core::{
     Block, CatalogEntry, CatalogOrigin, CatalogPayload, CommandError, Cursor, KitPreview, Lane,
-    Master, Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKind,
+    Master, Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKey, TrackKind,
 };
 
 use crate::{
@@ -414,10 +414,10 @@ impl LiveChange {
         matches!(self.0, Change::Patch(..) | Change::Layout(_))
     }
 
-    /// ID of the track whose note schedule this edit replaces, if any.
-    pub fn notes_track(&self) -> Option<&str> {
+    /// Key of the track whose note schedule this edit replaces, if any.
+    pub fn notes_track(&self) -> Option<TrackKey> {
         match &self.0 {
-            Change::Notes(_, track) => Some(track.id()),
+            Change::Notes(_, track) => Some(track.key()),
             _ => None,
         }
     }
@@ -569,11 +569,11 @@ impl Mixer {
     }
 
     /// Plays a keyboard note independently of the project schedule.
-    pub fn keyboard(&mut self, track: &str, pitch: u8, velocity: u8) {
+    pub fn keyboard(&mut self, track: TrackKey, pitch: u8, velocity: u8) {
         self.release_keyboard(track, Some(pitch));
         let frame = self.frame;
         if velocity > 0
-            && let Some(track) = self.live_track(|id| id == track)
+            && let Some(track) = self.live_track(track)
         {
             if let Instrument::Hosted(hosted) = &mut track.instrument {
                 hosted.trigger(pitch, velocity, Origin::Keyboard, None);
@@ -586,9 +586,9 @@ impl Mixer {
     }
 
     /// Releases keyboard voices, including those in a fading patch.
-    pub fn release_keyboard(&mut self, track: &str, pitch: Option<u8>) {
+    pub fn release_keyboard(&mut self, track: TrackKey, pitch: Option<u8>) {
         let frame = self.frame;
-        if let Some(track) = self.live_track(|id| id == track) {
+        if let Some(track) = self.live_track(track) {
             track.instrument.release_keyboard(pitch, frame);
             if let Some(fade) = track.live.as_mut().and_then(|live| live.fading.as_mut()) {
                 fade.source.release_keyboard(pitch, frame);
@@ -599,7 +599,7 @@ impl Mixer {
     /// Plays a captured note before its project ID is known.
     pub fn preview_note(
         &mut self,
-        track_matches: impl Fn(&str) -> bool,
+        track: TrackKey,
         pitch: u8,
         velocity: u8,
         serial: u64,
@@ -607,7 +607,7 @@ impl Mixer {
         frame_at: impl Fn(f64) -> f64,
     ) {
         let frame = self.frame;
-        if let Some(track) = self.live_track(track_matches) {
+        if let Some(track) = self.live_track(track) {
             let end = frame_index(frame_at(end_beat)).max(frame.saturating_add(1));
             if let Instrument::Hosted(hosted) = &mut track.instrument {
                 hosted.trigger(
@@ -652,7 +652,7 @@ impl Mixer {
         }
     }
 
-    fn live_track(&mut self, matches: impl Fn(&str) -> bool) -> Option<&mut TrackMixer> {
+    fn live_track(&mut self, key: TrackKey) -> Option<&mut TrackMixer> {
         self.tracks
             .iter_mut()
             .flatten()
@@ -660,7 +660,7 @@ impl Mixer {
                 track
                     .live
                     .as_ref()
-                    .is_some_and(|live| matches(live.track.id()))
+                    .is_some_and(|live| live.track.key() == key)
             })
             .map(Box::as_mut)
     }
@@ -775,7 +775,7 @@ impl Mixer {
     }
 
     /// Visits tracks whose pending previews no longer address the same instrument.
-    pub fn replaced_live_tracks(&self, change: &LiveChange, mut visit: impl FnMut(&str)) {
+    pub fn replaced_live_tracks(&self, change: &LiveChange, mut visit: impl FnMut(TrackKey)) {
         for (index, track) in self
             .tracks
             .iter()
@@ -792,7 +792,7 @@ impl Mixer {
                 _ => return,
             };
             if replaced && let Some(live) = &track.live {
-                visit(live.track.id());
+                visit(live.track.key());
             }
         }
     }
@@ -1314,7 +1314,7 @@ pub fn live_changes(
         if !tracks_changed {
             insert_changes(after, old, track, index, rate, &mut send);
         }
-        param_changes((before, old), (after, track), index, &mut send);
+        param_changes(old, track, index, &mut send);
         if track.kind() == TrackKind::Audio {
             if retimed || track.clips() != old.clips() || pool.changed(old_pool, track, tempo) {
                 send(Change::Audio(
@@ -1336,11 +1336,16 @@ pub fn live_changes(
 ///
 /// An old gain could otherwise bypass the new project's mute or solo.
 pub fn open_lane_fades(before: &Project, after: &Project) -> Vec<(usize, usize)> {
-    previous_tracks(before, after)
+    after
+        .tracks()
+        .iter()
         .enumerate()
-        .filter_map(|(index, old)| {
-            let old = old?;
-            let track = &after.tracks()[index];
+        .filter_map(|(index, track)| {
+            // An open resets the mixer and track identities. Only the fade uses saved IDs.
+            let old = before
+                .tracks()
+                .iter()
+                .position(|old| old.id() == track.id() && old.kind() == track.kind())?;
             (lane_changed(&before.tracks()[old], track) && after.audible(track))
                 .then_some((index, old))
         })
@@ -1355,20 +1360,20 @@ fn previous_tracks<'a>(
         before
             .tracks()
             .iter()
-            .position(|old| old.id() == track.id() && old.kind() == track.kind())
+            .position(|old| old.key() == track.key())
     })
 }
 
 fn param_changes(
-    (before, old): (&Project, &Arc<Track>),
-    (after, track): (&Project, &Arc<Track>),
+    old: &Arc<Track>,
+    track: &Arc<Track>,
     index: usize,
     send: &mut impl FnMut(Change),
 ) {
     if Arc::ptr_eq(track, old) {
         return;
     }
-    if before.keeps_clap_source(old, after, track)
+    if old.same_clap_assignment(track)
         && resolved_params(old, None).ne(resolved_params(track, None))
     {
         send(Change::Params(index, None, prepare_params(track, None)));
@@ -1451,7 +1456,7 @@ fn instrument_changes(
     mut send: impl FnMut(Change),
 ) {
     let (old_pool, pool) = pools;
-    if before.keeps_clap_source(old, after, track) {
+    if old.same_clap_assignment(track) {
         return;
     }
     let old_sound = before.track_sound(old);

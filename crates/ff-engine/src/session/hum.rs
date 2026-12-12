@@ -2,7 +2,7 @@
 
 use std::{fmt, num::NonZeroU16};
 
-use ff_core::Project;
+use ff_core::{Project, TrackKey};
 use ff_dsp::{HumAnalysis, HumSpan, PitchDetector};
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +114,7 @@ pub(super) struct HumInput {
 
 #[derive(Debug)]
 struct Attachment {
+    track: TrackKey,
     reader: InputReader,
     worker: HumWorker,
     clock: HumClock,
@@ -228,6 +229,7 @@ impl HumInput {
                 "Add a note track or use fast-forward track arm.",
             )
         })?;
+        let key = project.note_track(track)?.key();
         ready_rate(&capture.route(track.into(), project))?;
         if engine.recording() {
             return Err(hum_busy());
@@ -249,6 +251,7 @@ impl HumInput {
             ..HumStatus::default()
         };
         self.active = Some(Attachment {
+            track: key,
             reader,
             worker,
             clock,
@@ -287,13 +290,12 @@ impl HumInput {
         project: &Project,
         opened: bool,
     ) {
-        let Some(track) = self.status.track.as_deref().filter(|_| self.active()) else {
-            return;
-        };
+        let Some(active) = &self.active else { return };
         let change = if opened {
             HumBindingChange::ProjectReplaced
-        } else if let Ok(track) = project.note_track(track) {
+        } else if let Some(track) = project.track_by_key(active.track) {
             if track.input_channel() == self.status.channel {
+                self.status.track = Some(track.id().to_owned());
                 return;
             }
             HumBindingChange::ChannelChanged

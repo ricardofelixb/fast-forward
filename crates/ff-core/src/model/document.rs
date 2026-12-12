@@ -11,8 +11,8 @@ use std::{
 use serde::{Serialize, Serializer};
 
 use super::{
-    AudioClip, ClapSound, Clip, Lane, Note, Project, Track, TrackKind, TrackSound, clip::bar_end,
-    split_param_target,
+    AudioClip, ClapSound, ClapTargetKey, Clip, Lane, Note, Project, Track, TrackIdentity,
+    TrackKind, TrackSound, clip::bar_end, split_param_target,
 };
 use crate::{
     CLIP_LOOPS, Command, Pitch, Root, Round, Scale, Ticks, patch::parse_kind, pitch_name,
@@ -530,15 +530,20 @@ impl Document {
     /// Preserves the last captured sound wherever this CLAP revision appears in history.
     pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
         if let Some(sound) = source.clap_sound() {
-            self.capture_clap_target(source.id(), sound, bytes);
+            self.capture_clap_target(&ClapTargetKey::Instrument(source.key()), sound, bytes);
         }
     }
 
     /// Preserves captured instrument or insert bytes wherever this revision appears.
-    pub fn capture_clap_target(&mut self, id: &str, source: &ClapSound, bytes: &Arc<[u8]>) {
-        self.project.capture_clap_target(id, source, bytes);
+    pub fn capture_clap_target(
+        &mut self,
+        key: &ClapTargetKey,
+        source: &ClapSound,
+        bytes: &Arc<[u8]>,
+    ) {
+        self.project.capture_clap_target(key, source, bytes);
         for project in self.undo.iter_mut().chain(&mut self.redo) {
-            project.capture_clap_target(id, source, bytes);
+            project.capture_clap_target(key, source, bytes);
         }
     }
 
@@ -1962,7 +1967,7 @@ impl Project {
             .filter(move |note| note.starts_in(from, to)))
     }
 
-    /// Finds a track by its stable identifier.
+    /// Finds a track by its command-facing ID.
     ///
     /// # Errors
     /// Returns an error if the track does not exist.
@@ -1991,7 +1996,7 @@ impl Project {
             .is_some_and(|patch| self.resolve_kit(patch).is_ok())
     }
 
-    /// Finds a note track with a pitched instrument by its stable identifier.
+    /// Finds a note track with a pitched instrument by its command-facing ID.
     ///
     /// # Errors
     /// Returns an error if the track doesn't exist or is an audio or kit track.
@@ -2011,7 +2016,7 @@ impl Project {
         ))
     }
 
-    /// Finds a note track by its stable identifier.
+    /// Finds a note track by its command-facing ID.
     ///
     /// # Errors
     /// Returns an error if the track does not exist or holds audio.
@@ -2019,7 +2024,7 @@ impl Project {
         Ok(&self.tracks[self.track_index_of_kind(id, TrackKind::Notes)?])
     }
 
-    /// Finds an audio track by its stable identifier.
+    /// Finds an audio track by its command-facing ID.
     ///
     /// # Errors
     /// Returns an error if the track does not exist or holds notes.
@@ -2086,6 +2091,7 @@ impl Project {
 
 fn empty_track(id: String, name: Option<String>, kind: TrackKind, patch: String) -> Track {
     Track {
+        identity: TrackIdentity::default(),
         name: name.unwrap_or_else(|| id.clone()),
         id,
         kind,
@@ -2147,6 +2153,7 @@ mod tests {
         })
         .unwrap();
         let after = Arc::clone(&doc.project().tracks()[0]);
+        assert_eq!(after.key(), before.key());
         assert!(after.same_clap_assignment(&before));
         assert!(!after.same_clap_revision(&before));
 
@@ -2156,15 +2163,29 @@ mod tests {
         })
         .unwrap();
         assert!(doc.project().tracks()[0].same_clap_revision(&after));
+        // The live capture still addresses this revision when its public ID changes.
+        Arc::make_mut(&mut doc.project.tracks[0]).id = "t2".into();
         doc.capture_clap_state(&after, &Arc::from([3]));
         let state = |doc: &Document| doc.project().tracks()[0].clap_state().unwrap()[0];
         assert_eq!(state(&doc), 3);
         doc.undo().unwrap();
         assert_eq!(state(&doc), 3);
         doc.undo().unwrap();
+        assert_eq!(doc.project().tracks()[0].key(), before.key());
         assert_eq!(state(&doc), 1);
         doc.capture_clap_state(&before, &Arc::from([4]));
         doc.redo().unwrap();
+        assert_eq!(doc.project().tracks()[0].key(), before.key());
         assert_eq!(state(&doc), 3);
+
+        let saved = serde_json::to_value(doc.project()).unwrap();
+        assert!(saved["tracks"][0].get("identity").is_none());
+        let loaded: Project = serde_json::from_value(saved).unwrap();
+        assert_eq!(&loaded, doc.project());
+        assert_ne!(loaded.tracks()[0].key(), before.key());
+        doc.redo().unwrap();
+        let moved = doc.project().track("t2").unwrap();
+        assert_eq!(moved.key(), before.key());
+        assert_eq!(moved.clap_state().unwrap()[0], 3);
     }
 }
