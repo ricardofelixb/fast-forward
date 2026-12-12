@@ -106,7 +106,12 @@ impl Drag {
             }
             ClipPart::RightEdge => {
                 if delta.abs() >= f64::EPSILON {
-                    span = Ticks::try_from(snap(span.beats() + delta).max(step)).ok()?;
+                    let snapped = Ticks::try_from(snap(span.beats() + delta).max(step)).ok()?;
+                    span = if delta < 0.0 {
+                        span.min(snapped)
+                    } else {
+                        span.max(snapped)
+                    };
                 }
                 source
             }
