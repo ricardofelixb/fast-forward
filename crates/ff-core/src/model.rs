@@ -21,7 +21,7 @@ pub use automation::{
     split_param_target,
 };
 pub(crate) use clip::valid_audio_path;
-pub use clip::{AudioClip, Clip, FadeCurve};
+pub use clip::{AudioClip, AudioSwing, Clip, FadeCurve, SwingGrid};
 pub use document::{
     CommandError, Document, EditPhase, GestureId, Outcome, PreparedTune, TuneSetting,
 };

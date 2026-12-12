@@ -215,10 +215,11 @@ fn imported_loop_follows_the_grid_with_independent_pitch_and_offset_in_live_and_
     let (mut engine, mut input) =
         LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
     input.transport(TransportCommand::Play);
-    for (tempo, bpm, transposed) in [
-        ("124", 124.0, false),
-        ("126", 126.0, false),
-        ("124", 124.0, true),
+    for (tempo, bpm, transposed, swung) in [
+        ("124", 124.0, false, false),
+        ("126", 126.0, false, false),
+        ("124", 124.0, true, false),
+        ("126", 126.0, true, true),
     ] {
         doc.execute(command("tempo set", &[tempo])).unwrap();
         if transposed {
@@ -226,8 +227,16 @@ fn imported_loop_follows_the_grid_with_independent_pitch_and_offset_in_live_and_
             doc.execute(command("audio offset", &["c1", "4.8"]))
                 .unwrap();
         }
+        if swung {
+            doc.execute(command(
+                "audio swing",
+                &["c1", "--grid", "1/8", "--amount", "100"],
+            ))
+            .unwrap();
+        }
         let rendered = offline(&doc, &path, "48000");
-        let (end, tolerance) = if transposed { (22, 192) } else { (32, 96) };
+        let end = if transposed { 22 } else { 32 };
+        let tolerance = if transposed && !swung { 192 } else { 96 };
         for beat in 1..end {
             let grid = ff_dsp::frames(f64::from(beat) * 60.0 / bpm, SAMPLE_RATE);
             assert!(
@@ -249,6 +258,9 @@ fn imported_loop_follows_the_grid_with_independent_pitch_and_offset_in_live_and_
             "measured {hz} Hz at {tempo} BPM"
         );
 
+        if swung {
+            assert_continuous_swing_joins(&rendered.frames, bpm);
+        }
         input.update(doc.project());
         input.transport(TransportCommand::Seek("0".parse().unwrap()));
         let mut live = vec![[0.0; 2]; rendered.frames.len() + LOOKAHEAD];
@@ -256,6 +268,24 @@ fn imported_loop_follows_the_grid_with_independent_pitch_and_offset_in_live_and_
         assert_eq!(count.count_total, 0, "allocation in tempo edit callback");
         assert_eq!(count.count_current, 0, "free in tempo edit callback");
         assert_same_audio(&live[LOOKAHEAD..], &rendered.frames);
+    }
+}
+
+fn assert_continuous_swing_joins(frames: &[[f32; 2]], bpm: f64) {
+    for beat in [2.0, 2.0 + 2.0 / 3.0, 3.0] {
+        let join = ff_dsp::frames(beat * 60.0 / bpm, SAMPLE_RATE);
+        let tone = &frames[join - 96..join + 96];
+        for half in tone.as_chunks::<96>().0 {
+            assert!(
+                half.iter().any(|frame| frame[1].abs() > 0.1),
+                "gap at beat {beat}"
+            );
+        }
+        assert!(
+            tone.windows(2)
+                .all(|pair| (pair[1][1] - pair[0][1]).abs() < 0.05),
+            "click at beat {beat}"
+        );
     }
 }
 
@@ -287,6 +317,14 @@ fn swing_delays_odd_sixteenths_without_moving_even_clicks_in_live_and_render() {
     media::prepare_for_project(&mut cmd, Some(dir.path()), doc.project()).unwrap();
     doc.execute(cmd).unwrap();
     let straight = offline(&doc, &path, "48000");
+    let measure = command(
+        "measure",
+        &["--from", "0.29", "--to", "0.34", "--tail", "0"],
+    );
+    let peak = |doc: &Document| {
+        query::execute(doc.project(), Some(&path), 0, &measure).unwrap()["peak_dbfs"].as_f64()
+    };
+    assert_eq!(peak(&doc), None, "the first offbeat is outside the window");
     let (mut engine, mut input) =
         LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
 
@@ -298,15 +336,21 @@ fn swing_delays_odd_sixteenths_without_moving_even_clicks_in_live_and_render() {
     .unwrap();
     let swung = offline(&doc, &path, "48000");
     assert_eq!(swung.frames.len(), straight.frames.len());
-    for slot in 1..16 {
+    assert!(
+        peak(&doc).is_some_and(|db| db > -14.0),
+        "measure hears the delayed click"
+    );
+    for slot in 0_usize..16 {
         let grid = slot * step;
+        let start = grid.saturating_sub(step / 2);
+        // The mixer's clip-edge declick ramp attenuates the first onset.
+        let threshold = if slot == 0 { 0.1 } else { 0.2 };
         let onset = |pcm: &ff_dsp::Pcm| {
-            pcm.frames[grid - step / 2..grid + step / 2]
+            pcm.frames[start..grid + step / 2]
                 .iter()
-                .position(|frame| frame[0].abs() > 0.2)
+                .position(|frame| frame[0].abs() > threshold)
                 .expect("each grid step has an audible click")
-                + grid
-                - step / 2
+                + start
         };
         let expected = onset(&straight) + slot % 2 * step / 4;
         let actual = onset(&swung);

@@ -10,7 +10,8 @@ use super::{
 use crate::{
     CatalogKind, CatalogOrigin, Ticks,
     registry::{
-        CLIP_GAIN, CLIP_PITCH_CENTS, LIMITER_GAIN, PAN, TEMPO, VELOCITY, VOLUME, id_number,
+        CLIP_GAIN, CLIP_PITCH_CENTS, LIMITER_GAIN, PAN, TEMPO, TIMING_AMOUNT, VELOCITY, VOLUME,
+        id_number,
     },
     write_atomic,
 };
@@ -307,6 +308,14 @@ fn validate_clip_kind(clip: &Clip, kind: TrackKind) -> Result<(), FileError> {
         .is_some_and(|bpm| !TEMPO.contains(&bpm))
     {
         return Err(invalid("has a source tempo outside 20 to 400 BPM"));
+    }
+    if audio
+        .swing()
+        .is_some_and(|swing| !TIMING_AMOUNT.contains(&swing.amount))
+    {
+        return Err(invalid(
+            "has an audio swing amount outside 0 to 100 percent",
+        ));
     }
     // A resize can leave the saved fades longer than the current pass.
     if [audio.fade_in(), audio.fade_out(), audio.crossfade()]

@@ -2,8 +2,8 @@ use std::path::{Component, Path};
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 
-use super::{Note, Project, Track};
-use crate::{CLIP_LOOPS, CLIP_PITCH_CENTS, CommandError, Pitch, Ticks};
+use super::{Note, Project, Track, timing::swing_delay};
+use crate::{CLIP_LOOPS, CLIP_PITCH_CENTS, CommandError, Pitch, Ticks, registry::TIMING_AMOUNT};
 
 pub(super) const INVALID_CLIP: &str = "clip has an invalid start, length, or loop count";
 
@@ -68,6 +68,55 @@ fn is_zero_cents(value: &i32) -> bool {
     *value == 0
 }
 
+/// The subdivision for an audio clip's swing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum SwingGrid {
+    /// Eighth notes, two steps per beat.
+    #[serde(rename = "1/8")]
+    Eighth,
+    /// Sixteenth notes, four steps per beat.
+    #[serde(rename = "1/16")]
+    Sixteenth,
+}
+
+impl SwingGrid {
+    pub(crate) const VALUES: &[&str] = &[Self::Eighth.name(), Self::Sixteenth.name()];
+
+    /// Returns the grid name used by the command and project file.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Eighth => "1/8",
+            Self::Sixteenth => "1/16",
+        }
+    }
+
+    /// The unswung duration of one step.
+    pub fn step(self) -> Ticks {
+        match self {
+            Self::Eighth => Ticks::QUARTER_BEAT.times(2),
+            Self::Sixteenth => Ticks::QUARTER_BEAT,
+        }
+    }
+
+    /// Computes the same delay as note swing. Out-of-range amounts give no delay.
+    pub fn delay(self, amount: f64) -> Ticks {
+        if TIMING_AMOUNT.contains(&amount) {
+            swing_delay(self.step(), amount)
+        } else {
+            Ticks::ZERO
+        }
+    }
+}
+
+/// The authored swing settings for an audio clip.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AudioSwing {
+    /// Which steps to swing.
+    pub grid: SwingGrid,
+    /// Swing strength, from 0 percent to 100 percent.
+    pub amount: f64,
+}
+
 /// A reference to audio stored outside the project file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AudioClip {
@@ -77,6 +126,8 @@ pub struct AudioClip {
     gain_db: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_tempo: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    swing: Option<AudioSwing>,
     #[serde(default, skip_serializing_if = "is_zero_cents")]
     pitch_cents: i32,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -105,6 +156,7 @@ impl AudioClip {
             offset: 0.0,
             gain_db: 0.0,
             source_tempo: Some(tempo),
+            swing: None,
             pitch_cents: 0,
             fade_in: 0.0,
             fade_out: 0.0,
@@ -130,6 +182,10 @@ impl AudioClip {
 
     pub(super) fn set_source_tempo(&mut self, tempo: Option<f64>) {
         self.source_tempo = tempo;
+    }
+
+    pub(super) fn set_swing(&mut self, grid: SwingGrid, amount: f64) {
+        self.swing = (amount != 0.0).then_some(AudioSwing { grid, amount });
     }
 
     pub(super) fn set_gain(&mut self, db: f64) {
@@ -182,6 +238,11 @@ impl AudioClip {
     pub fn duration_scale(&self, project_tempo: f64) -> f64 {
         self.source_tempo
             .map_or(1.0, |source| source / project_tempo)
+    }
+
+    /// Returns the swing settings, or `None` for straight timing.
+    pub fn swing(&self) -> Option<AudioSwing> {
+        self.swing.filter(|swing| swing.amount != 0.0)
     }
 
     /// Returns the pitch shift in cents.

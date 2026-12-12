@@ -817,6 +817,9 @@ pub(crate) fn clip_list(
                     if let Some(bpm) = audio.source_tempo() {
                         row["source_tempo"] = json!(bpm);
                     }
+                    if let Some(swing) = audio.swing() {
+                        row["swing"] = json!(swing);
+                    }
                     row["missing"] = json!(missing(audio.file()));
                     row["fade_in"] = json!(audio.fade_in());
                     row["fade_out"] = json!(audio.fade_out());

@@ -338,6 +338,7 @@ fn seed_audio_for_example(dir: &Path, command: &str) {
         "audio offset"
             | "audio gain"
             | "audio source-tempo"
+            | "audio swing"
             | "audio pitch"
             | "audio fade"
             | "audio crossfade"
@@ -462,9 +463,9 @@ fn each_registry_example_runs_against_a_fixture() {
                 }
             }
             "audio compare" | "audio info" | "audio import" | "audio offset" | "audio gain"
-            | "audio source-tempo" | "audio pitch" | "audio fade" | "audio crossfade"
-            | "audio measure" | "audio tempo" | "audio scale" | "audio fundamental"
-            | "tune detect" => {
+            | "audio source-tempo" | "audio swing" | "audio pitch" | "audio fade"
+            | "audio crossfade" | "audio measure" | "audio tempo" | "audio scale"
+            | "audio fundamental" | "tune detect" => {
                 seed_audio_for_example(dir, spec.name);
             }
             "clash" => drop(edit(dir, &["track", "add", "bass"])),

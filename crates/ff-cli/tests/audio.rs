@@ -886,6 +886,47 @@ fn source_tempo_round_trips_and_legacy_clips_keep_native_speed() {
 }
 
 #[test]
+fn audio_swing_round_trips_and_appears_in_clip_list_and_state() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    ok(ff(path, &["project", "new", "song.ffp"]));
+    fs::copy(
+        Path::new(FIXTURES).join("tone-stereo.flac"),
+        path.join("loop.flac"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = ff(path, &["-p", "song.ffp"]);
+        cmd.args(args);
+        cmd
+    };
+    let read = |args: &[&str]| serde_json::from_slice::<Value>(&ok(run(args))).unwrap();
+    ok(run(&["audio", "import", "loop.flac", "--track", "t2"]));
+    let swing = |amount| ["audio", "swing", "c1", "--grid", "1/8", "--amount", amount];
+    ok(run(&swing("85.5")));
+    let settings = json!({"grid": "1/8", "amount": 85.5});
+    assert_eq!(
+        read(&["clip", "list", "--json"])["clips"][0]["swing"],
+        settings
+    );
+    assert_eq!(
+        read(&["state", "--json"])["tracks"][1]["clips"][0]["audio"]["swing"],
+        settings
+    );
+    ok(run(&swing("0")));
+    assert!(
+        read(&["clip", "list", "--json"])["clips"][0]
+            .get("swing")
+            .is_none()
+    );
+    assert!(
+        read(&["state", "--json"])["tracks"][1]["clips"][0]["audio"]
+            .get("swing")
+            .is_none()
+    );
+}
+
+#[test]
 fn render_and_measure_include_imports_and_report_missing_sources() {
     let dir = tempdir().unwrap();
     let path = dir.path();

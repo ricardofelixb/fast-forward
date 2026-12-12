@@ -22,12 +22,12 @@ pub use catalog::{
     init_patch,
 };
 pub use model::{
-    AudioClip, AutomationParam, AutomationScale, AutomationTarget, ClapSound, Clip, CommandError,
-    CompressorSettings, Cursor, DetectorSource, Document, EQ_BAND_COUNT, EditPhase, EqBand,
-    EqBandKind, EqControl, EqShape, FadeCurve, FileError, GestureId, Insert, InsertEffect,
+    AudioClip, AudioSwing, AutomationParam, AutomationScale, AutomationTarget, ClapSound, Clip,
+    CommandError, CompressorSettings, Cursor, DetectorSource, Document, EQ_BAND_COUNT, EditPhase,
+    EqBand, EqBandKind, EqControl, EqShape, FadeCurve, FileError, GestureId, Insert, InsertEffect,
     InsertKind, Kit, Lane, LoopRegion, Master, Note, Outcome, Pad, Point, PreparedTune, Project,
-    Return, ReturnEffect, Send, Sounding, Track, TrackKind, TuneSetting, split_eq_target,
-    split_param_target,
+    Return, ReturnEffect, Send, Sounding, SwingGrid, Track, TrackKind, TuneSetting,
+    split_eq_target, split_param_target,
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{

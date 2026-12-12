@@ -18,10 +18,35 @@ pub const MAX_SHIFT_CENTS: i32 = 1200;
 /// Shifted samples are clamped to `-1.0..=1.0`.
 #[must_use]
 pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
-    transform(pcm, cents, 1.0)
+    transform(pcm, cents, 1.0, None)
 }
 
-/// Prepares stereo PCM for a clip's independent duration and pitch changes.
+/// The clip-relative swing map, in output frames before the warp.
+pub(crate) struct SwingWarp {
+    pub origin: f64,
+    pub step: f64,
+    pub delay: f64,
+}
+
+impl SwingWarp {
+    // Invert the warp: find the straight analysis position for a swung output frame.
+    fn straight_frame(&self, frame: f64) -> f64 {
+        if frame <= self.origin {
+            return frame;
+        }
+        let pair = self.step * 2.0;
+        let within = (frame - self.origin) % pair;
+        let midpoint = self.step + self.delay;
+        let mapped = if within <= midpoint {
+            within * (self.step / midpoint)
+        } else {
+            self.step + (within - midpoint) * (self.step / (self.step - self.delay))
+        };
+        frame - within + mapped
+    }
+}
+
+/// Prepares stereo PCM for a clip's independent duration, pitch and swing changes.
 ///
 /// `duration_scale` is the positive ratio of source BPM to project BPM.
 #[must_use]
@@ -30,8 +55,15 @@ pub fn shift_pitch(pcm: &Pcm, cents: i32) -> Pcm {
     clippy::cast_sign_loss,
     reason = "the output length is the sample count scaled by a positive tempo ratio"
 )]
-pub(crate) fn transform(pcm: &Pcm, cents: i32, duration_scale: f64) -> Pcm {
-    if (cents == 0 && duration_scale.to_bits() == 1.0_f64.to_bits()) || pcm.frames.is_empty() {
+pub(crate) fn transform(
+    pcm: &Pcm,
+    cents: i32,
+    duration_scale: f64,
+    swing: Option<&SwingWarp>,
+) -> Pcm {
+    if (cents == 0 && duration_scale.to_bits() == 1.0_f64.to_bits() && swing.is_none())
+        || pcm.frames.is_empty()
+    {
         return pcm.clone();
     }
     let cents = cents.clamp(-MAX_SHIFT_CENTS, MAX_SHIFT_CENTS);
@@ -44,13 +76,17 @@ pub(crate) fn transform(pcm: &Pcm, cents: i32, duration_scale: f64) -> Pcm {
         &pitched
     };
     let len = (pcm.frames.len() as f64 * duration_scale).round() as usize;
+    // Swing changes the stretch ratio at grid boundaries. Use ~11 ms windows
+    // to keep nearby grains from smearing the transients at those boundaries.
+    let window = window_size(pcm.rate);
+    let window = if swing.is_some() {
+        (window / 8).max(8)
+    } else {
+        window
+    };
     Pcm {
         rate: pcm.rate,
-        frames: Vocoder::new(window_size(pcm.rate)).stretch(
-            input,
-            len,
-            pitch_ratio * duration_scale,
-        ),
+        frames: Vocoder::new(window).stretch(input, len, pitch_ratio * duration_scale, swing),
     }
 }
 
@@ -124,17 +160,26 @@ impl Vocoder {
         clippy::cast_sign_loss,
         reason = "rounded analysis centres are nonnegative and bounded by the resampled clip plus one hop"
     )]
-    fn stretch(&mut self, input: &[Stereo], len: usize, ratio: f64) -> Box<[Stereo]> {
+    fn stretch(
+        &mut self,
+        input: &[Stereo],
+        len: usize,
+        ratio: f64,
+        swing: Option<&SwingWarp>,
+    ) -> Box<[Stereo]> {
         let size = self.window.len();
         // Keep analysis windows overlapping even during strong compression.
-        let hop = ((size / 4) as f64 * (2.0 * ratio).min(1.0)).floor() as usize;
+        let min_ratio = swing.map_or(ratio, |warp| ratio * (1.0 - warp.delay / warp.step));
+        let hop = ((size / 4) as f64 * (2.0 * min_ratio).min(1.0)).floor() as usize;
         let hop = hop.max(1);
         let mut output = vec![[0.0; 2]; len].into_boxed_slice();
         let mut weights = vec![0.0; len];
         let mut previous = 0;
         for step in 0..=len.div_ceil(hop) {
             let synthesis = step * hop;
-            let analysis = (synthesis as f64 / ratio).round() as usize;
+            let frame = synthesis as f64;
+            let straight = swing.map_or(frame, |warp| warp.straight_frame(frame));
+            let analysis = (straight / ratio).round() as usize;
             self.analyse(input, analysis);
             self.phases
                 .apply(&mut self.bins, size, analysis - previous, hop);
