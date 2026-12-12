@@ -11,7 +11,7 @@ use egui::{
     Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, Rangef, RawInput,
     Rect, RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
 };
-use ff_core::{Command, Project, Ticks, Track, TrackKind};
+use ff_core::{Command, Project, Ticks, Track, TrackKey, TrackKind};
 use ff_dsp::MeterFrame;
 use ff_engine::{
     HumMode, Request, SessionHandle, Status, UiKey, UiLink, UiRequest,
@@ -123,6 +123,12 @@ struct PendingPick {
     result: mpsc::Receiver<io::Result<Option<PathBuf>>>,
 }
 
+#[derive(Debug)]
+enum StripSelection {
+    Track(TrackKey),
+    Bus(String),
+}
+
 /// The shell shared by the native runner and the display-free harness.
 #[derive(Debug)]
 pub struct App {
@@ -150,8 +156,8 @@ pub struct App {
     timeline: Timeline,
     track_offset: f64,
     arrangement_size: (Vec2, usize),
-    last_selected: Option<String>,
-    strip_override: Option<String>,
+    last_selected: Option<TrackKey>,
+    strip_override: Option<StripSelection>,
     focus: Focus,
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
@@ -472,8 +478,10 @@ impl App {
         if let Some(search) = &mut self.param_search
             && let Some(choice) = search.draw(ctx, project, generation, &self.prompt)
         {
-            if let param_catalog::Choice::Select(target) = choice {
-                self.timeline.show_target(&search.track, target);
+            if let param_catalog::Choice::Select(target) = choice
+                && let Ok(track) = project.track(&search.track)
+            {
+                self.timeline.show_target(track.key(), target);
             }
             self.param_search = None;
             ctx.memory_mut(egui::Memory::stop_text_input);
@@ -663,7 +671,7 @@ impl App {
             self.focus = Focus::Roll;
         }
         if !matches!(edit, Ok(None)) {
-            self.apply_roll(target.map(|target| target.track.id()), edit, None);
+            self.apply_roll(target.map(|target| target.track.key()), edit, None);
             ui.ctx().request_repaint();
         }
     }
@@ -757,7 +765,7 @@ impl App {
                 let visible = self.track_window(
                     size,
                     rows.count(height),
-                    selected_id,
+                    selected.map(|index| tracks[index].key()),
                     selected,
                     tracks.len(),
                     scroll,
@@ -857,15 +865,13 @@ impl App {
         &mut self,
         size: (Vec2, usize),
         lane_count: usize,
-        selected_id: Option<&str>,
+        selected_key: Option<TrackKey>,
         selected: Option<usize>,
         track_count: usize,
         scroll: f64,
     ) -> Range<usize> {
-        let selection_changed = self.last_selected.as_deref() != selected_id;
-        if selection_changed {
-            self.last_selected = selected_id.map(str::to_owned);
-        }
+        let selection_changed = self.last_selected != selected_key;
+        self.last_selected = selected_key;
         if lane_count > 0
             && (selection_changed || size != self.arrangement_size)
             && let Some(index) = selected
@@ -1100,7 +1106,10 @@ impl App {
     }
 
     fn inspected_bus<'a>(&self, project: &'a Project) -> Option<Bus<'a>> {
-        Bus::find(project, self.strip_override.as_deref()?)
+        match &self.strip_override {
+            Some(StripSelection::Bus(id)) => Bus::find(project, id),
+            _ => None,
+        }
     }
 
     fn effects_input(&mut self, ctx: &Context, project: &Project) -> bool {
@@ -1298,7 +1307,7 @@ impl App {
                 let target = self.roll_target(track, &fresh);
                 let edit = self.roll.key(key, target, &fresh, generation);
                 let expected = matches!(key, piano_roll::KeyAction::Paste).then_some(generation);
-                self.apply_roll(Some(track.id()), edit, expected);
+                self.apply_roll(Some(track.key()), edit, expected);
             }
         }
     }
@@ -1352,7 +1361,11 @@ impl App {
             })
             .map(|track| self.roll_target(track, &project));
         let edit = self.roll.quantize(target);
-        self.apply_roll(track, edit, Some(generation));
+        self.apply_roll(
+            target.map(|target| target.track.key()),
+            edit,
+            Some(generation),
+        );
     }
 
     fn open_patch_picker(&mut self, project: &Project, armed: Option<&str>) {
@@ -1770,15 +1783,10 @@ impl App {
 
     fn selected_strip<'a>(&self, project: &'a Project, armed: Option<&'a str>) -> &'a str {
         self.strip_override
-            .as_deref()
-            .and_then(|id| {
-                Bus::find(project, id).map(Bus::id).or_else(|| {
-                    project
-                        .tracks()
-                        .iter()
-                        .find(|track| track.id() == id)
-                        .map(|track| track.id())
-                })
+            .as_ref()
+            .and_then(|selection| match selection {
+                StripSelection::Bus(id) => Bus::find(project, id).map(Bus::id),
+                StripSelection::Track(key) => project.track_by_key(*key).map(Track::id),
             })
             .or(armed)
             .unwrap_or("")
@@ -1794,28 +1802,33 @@ impl App {
 
     fn select_strip(&mut self, project: &Project, id: &str) {
         if Bus::find(project, id).is_some() {
-            self.strip_override = Some(id.to_owned());
+            self.strip_override = Some(StripSelection::Bus(id.to_owned()));
         } else {
             self.select_track(id);
         }
     }
 
-    fn select_audio_track(&mut self, track: &str) {
-        self.strip_override = Some(track.to_owned());
+    fn select_audio_track(&mut self, track: TrackKey) {
+        self.strip_override = Some(StripSelection::Track(track));
         self.drawer.close();
         if self.focus == Focus::Roll {
             self.focus = Focus::Timeline;
         }
     }
 
-    fn select_track(&mut self, track: &str) -> bool {
-        if self
-            .handle
-            .snapshot()
-            .track(track)
-            .is_ok_and(|track| track.kind() == TrackKind::Audio)
+    fn select_added_audio(&mut self, id: Option<&str>) {
+        if let Some(id) = id
+            && let Ok(track) = self.handle.snapshot().track(id)
         {
-            self.select_audio_track(track);
+            self.select_audio_track(track.key());
+        }
+    }
+
+    fn select_track(&mut self, track: &str) -> bool {
+        if let Ok(audio) = self.handle.snapshot().track(track)
+            && audio.kind() == TrackKind::Audio
+        {
+            self.select_audio_track(audio.key());
             return true;
         }
         if self.handle.status().armed.as_deref() == Some(track)
@@ -2008,7 +2021,7 @@ impl App {
 
     fn apply_roll(
         &mut self,
-        track: Option<&str>,
+        track: Option<TrackKey>,
         edit: piano_roll::EditResult,
         generation: Option<u64>,
     ) {
@@ -2074,8 +2087,8 @@ impl App {
                     motion.accept_local(self.handle.snapshot(), &status, name == "open");
                 }
                 self.error = false;
-                if adds_audio && let Some(track) = value["track"].as_str() {
-                    self.select_audio_track(track);
+                if adds_audio {
+                    self.select_added_audio(value["track"].as_str());
                 }
                 if let Some(message) = message.or_else(|| playback_warnings(name, &value)) {
                     self.message = message;

@@ -1,4 +1,10 @@
-use std::{num::NonZeroU16, sync::Arc};
+use std::{
+    num::NonZeroU16,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -38,8 +44,6 @@ pub use walk::{Cursor, Sounding};
 /// A song and its tracks in creation order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Project {
-    #[serde(skip)]
-    lineage: Arc<()>,
     name: String,
     tempo: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -57,16 +61,6 @@ pub struct Project {
 }
 
 impl Project {
-    /// Whether a live update can keep an existing CLAP processor for this track.
-    pub fn keeps_clap_source(&self, old: &Track, after: &Self, next: &Track) -> bool {
-        // Independently loaded snapshots can reorder the same tracks without replacing
-        // their sounds. Within a document, an explicit reassignment has a new identity.
-        old.same_clap_assignment(next)
-            || (!Arc::ptr_eq(&self.lineage, &after.lineage)
-                && old.clap_id().is_some()
-                && old.patch == next.patch)
-    }
-
     /// Visits CLAP instruments, inserts and bus effects in mixer order.
     /// Each entry has a mixer strip ID, a target ID and its sound.
     pub fn clap_targets(&self) -> impl Iterator<Item = (&str, &str, &ClapSound)> {
@@ -108,18 +102,58 @@ impl Project {
             .or_else(|| self.master.effects.clap_target(id))
     }
 
+    /// Resolves a command-facing CLAP target ID to its live key.
+    pub fn clap_key(&self, id: &str) -> ClapTargetKey {
+        self.tracks
+            .iter()
+            .find(|track| track.id() == id)
+            .map_or_else(
+                || ClapTargetKey::Effect(id.to_owned()),
+                |track| ClapTargetKey::Instrument(track.key()),
+            )
+    }
+
+    /// Resolves a live CLAP key to the target ID in this snapshot.
+    pub fn clap_id_for_key<'a>(&'a self, key: &'a ClapTargetKey) -> Option<&'a str> {
+        match key {
+            ClapTargetKey::Instrument(key) => self.track_by_key(*key).map(Track::id),
+            ClapTargetKey::Effect(id) => Some(id),
+        }
+    }
+
+    /// Finds a CLAP sound by its live key.
+    pub fn clap_sound_for_key(&self, key: &ClapTargetKey) -> Option<&ClapSound> {
+        match key {
+            ClapTargetKey::Instrument(key) => self.track_by_key(*key)?.clap_sound(),
+            ClapTargetKey::Effect(id) => self.clap_target(id),
+        }
+    }
+
     /// Records captured instrument bytes without changing the assignment or revision.
     pub fn capture_clap_state(&mut self, source: &Track, bytes: &Arc<[u8]>) {
         if let Some(sound) = source.clap_sound() {
-            self.capture_clap_target(source.id(), sound, bytes);
+            self.capture_clap_target(&ClapTargetKey::Instrument(source.key()), sound, bytes);
         }
     }
 
     /// Records captured plugin bytes only in a matching assignment and revision.
-    pub fn capture_clap_target(&mut self, id: &str, source: &ClapSound, bytes: &Arc<[u8]>) {
-        if let Some(sound) = self.clap_target_mut(id, |sound| {
-            sound.same_revision(source) && sound.state() != Some(bytes)
-        }) {
+    pub fn capture_clap_target(
+        &mut self,
+        key: &ClapTargetKey,
+        source: &ClapSound,
+        bytes: &Arc<[u8]>,
+    ) {
+        let matches =
+            |sound: &ClapSound| sound.same_revision(source) && sound.state() != Some(bytes);
+        let sound = match key {
+            ClapTargetKey::Instrument(key) => self
+                .tracks
+                .iter_mut()
+                .find(|track| track.key() == *key && track.clap_sound().is_some_and(matches))
+                .and_then(|track| Arc::make_mut(track).clap_sound_mut()),
+            ClapTargetKey::Effect(id) => self.clap_target_mut(id, matches),
+        };
+        if let Some(sound) = sound {
             sound.state = Some(Arc::clone(bytes));
         }
     }
@@ -162,7 +196,6 @@ impl Project {
     /// Starts a song with no tracks at 120 BPM.
     pub fn new(name: impl Into<String>) -> Self {
         Self {
-            lineage: Arc::default(),
             name: name.into(),
             tempo: 120.0,
             scale: None,
@@ -219,6 +252,25 @@ impl Project {
     /// Returns tracks in creation order.
     pub fn tracks(&self) -> &[Arc<Track>] {
         &self.tracks
+    }
+
+    /// Finds the same logical track in this snapshot, independent of its position or ID.
+    pub fn track_by_key(&self, key: TrackKey) -> Option<&Track> {
+        self.tracks
+            .iter()
+            .find(|track| track.key() == key)
+            .map(Arc::as_ref)
+    }
+
+    /// Simulates a positional ID swap without exposing a command or changing the file format.
+    #[cfg(feature = "test-layout")]
+    #[doc(hidden)]
+    pub fn swap_test_tracks(&mut self, a: usize, b: usize) {
+        let a_id = self.tracks[a].id.clone();
+        let b_id = self.tracks[b].id.clone();
+        self.tracks.swap(a, b);
+        Arc::make_mut(&mut self.tracks[a]).id = a_id;
+        Arc::make_mut(&mut self.tracks[b]).id = b_id;
     }
 
     /// Returns the effect returns in creation order.
@@ -416,9 +468,46 @@ impl Default for TrackSound {
     }
 }
 
+/// Process-local identity of a track, shared by edits and undo snapshots.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct TrackKey(u64);
+
+/// Live identity of a CLAP target. Effect IDs are already independent of track position.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum ClapTargetKey {
+    /// Instrument on a logical track.
+    Instrument(TrackKey),
+    /// Track insert, return effect, or master effect.
+    Effect(String),
+}
+
+#[derive(Clone, Debug)]
+struct TrackIdentity(TrackKey);
+
+impl Default for TrackIdentity {
+    fn default() -> Self {
+        static NEXT_KEY: AtomicU64 = AtomicU64::new(1);
+        let key = NEXT_KEY
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |key| {
+                key.checked_add(1)
+            })
+            .expect("track identities cannot be exhausted in one process");
+        Self(TrackKey(key))
+    }
+}
+
+impl PartialEq for TrackIdentity {
+    fn eq(&self, _other: &Self) -> bool {
+        // Track equality compares saved content, not which runtime instance holds it.
+        true
+    }
+}
+
 /// A named sequence of clips with mixer controls.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Track {
+    #[serde(skip)]
+    identity: TrackIdentity,
     id: String,
     name: String,
     kind: TrackKind,
@@ -438,9 +527,14 @@ pub struct Track {
 }
 
 impl Track {
-    /// Returns the stable track identifier.
+    /// Returns the track ID used by commands and saved projects.
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Returns the logical track identity for live state and history.
+    pub const fn key(&self) -> TrackKey {
+        self.identity.0
     }
 
     /// Returns the track name.
@@ -504,6 +598,13 @@ impl Track {
         }
     }
 
+    fn clap_sound_mut(&mut self) -> Option<&mut ClapSound> {
+        match &mut self.patch {
+            TrackSound::Native(_) => None,
+            TrackSound::Clap(sound) => Some(sound),
+        }
+    }
+
     fn clap_target(&self, id: &str) -> Option<&ClapSound> {
         if id == self.id() {
             return self.clap_sound();
@@ -517,10 +618,7 @@ impl Track {
 
     fn clap_target_mut(&mut self, id: &str) -> Option<&mut ClapSound> {
         if id == self.id() {
-            match &mut self.patch {
-                TrackSound::Clap(sound) => Some(sound),
-                TrackSound::Native(_) => None,
-            }
+            self.clap_sound_mut()
         } else {
             self.clap_insert_mut(id)
         }

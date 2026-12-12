@@ -5,7 +5,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use ff_core::{ClapSound, Command, GestureId};
+use ff_core::{ClapSound, Command, GestureId, TrackKey};
 
 use crate::{Reply, SessionHandle};
 
@@ -17,14 +17,14 @@ pub(super) enum Change {
 
 #[derive(Clone)]
 pub(super) struct Edit {
-    pub(super) track: String,
+    pub(super) track: TrackKey,
     pub(super) sound: ClapSound,
     pub(super) change: Change,
     pub(super) gesture: GestureId,
 }
 
 impl Edit {
-    pub(super) fn targets(&self, track: &str, sound: &ClapSound) -> bool {
+    pub(super) fn targets(&self, track: TrackKey, sound: &ClapSound) -> bool {
         self.track == track && self.sound.same_revision(sound)
     }
 
@@ -38,17 +38,18 @@ impl Edit {
     }
 
     fn apply(self, session: &SessionHandle) -> (Reply, Option<ClapSound>) {
-        let track = self.track.clone();
+        // The session resolves the guarded key to the current command ID.
+        let target = String::new();
         let command = match self.change {
             Change::Param { id, value } => Command::PluginParamSet {
-                target: track,
+                target,
                 param: id.to_string(),
                 value: value.to_string(),
                 text: false,
                 state: None,
             },
             Change::Preset(preset) => Command::PluginPresetLoad {
-                target: track,
+                target,
                 preset,
                 state: None,
             },
@@ -96,7 +97,7 @@ impl ClapWorker {
             .any(|edit| matches!(edit.change, Change::Preset(_)))
     }
 
-    pub(super) fn target(&self, track: &str, sound: &ClapSound, param: u32) -> Option<f64> {
+    pub(super) fn target(&self, track: TrackKey, sound: &ClapSound, param: u32) -> Option<f64> {
         self.queued
             .iter()
             .rev()
@@ -134,7 +135,7 @@ impl ClapWorker {
         let edit = self.queued.pop_front()?;
         if let Some(sound) = &sound {
             for queued in &mut self.queued {
-                if queued.targets(&edit.track, &edit.sound) {
+                if queued.targets(edit.track, &edit.sound) {
                     queued.sound = sound.clone();
                 }
             }

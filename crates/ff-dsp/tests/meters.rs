@@ -42,7 +42,7 @@ fn live_peaks_follow_the_fader_pan_and_post_limiter_output() {
     for pan in ["0", "-1"] {
         edit(&mut doc, "track pan", &["t1", pan]);
         let mut mixer = Mixer::live(doc.project(), SAMPLE_RATE);
-        mixer.keyboard("t1", 60, 100);
+        mixer.keyboard(doc.project().tracks()[0].key(), 60, 100);
         let mut audio = [0.0_f32; 2048];
         mixer.process(&mut audio);
         let bank = MeterBank::default();
@@ -78,7 +78,7 @@ fn a_silent_strip_falls_twenty_db_per_second_then_reaches_zero() {
     let bank = MeterBank::default();
     let mut mixer = Mixer::live(doc.project(), SAMPLE_RATE);
     let mut audio = vec![0.0; 2 * SAMPLE_RATE as usize];
-    mixer.keyboard("t1", 60, 100);
+    mixer.keyboard(doc.project().tracks()[0].key(), 60, 100);
     mixer.process(&mut audio);
     mixer.publish_meters(&bank, audio.len() / 2);
     let before = doc.project().clone();
@@ -120,8 +120,8 @@ fn moving_strips_keep_their_own_levels_and_vacated_slots_disappear() {
     let bank = MeterBank::default();
     let mut frame = MeterFrame::default();
     let mut mixer = Mixer::live(doc.project(), SAMPLE_RATE);
-    mixer.keyboard("t1", 60, 100);
-    mixer.keyboard("t12", 60, 60);
+    mixer.keyboard(doc.project().tracks()[0].key(), 60, 100);
+    mixer.keyboard(doc.project().tracks()[11].key(), 60, 60);
     mixer.process(&mut [0.0; 2048]);
     mixer.publish_meters(&bank, 1024);
     compare_paths(&bank, &mut frame);

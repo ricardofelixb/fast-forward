@@ -9,7 +9,7 @@ use std::{
 use anyhow::{Context, Result};
 use ff_core::{
     CatalogKind, ClapSound, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
-    InsertEffect, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks, Track,
+    InsertEffect, Kind, LIBRARY_PREFIX, Pitch, Project, Ticks, Track, TrackKey,
 };
 use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
 use serde::{Deserialize, Serialize};
@@ -135,7 +135,7 @@ enum RequestMode {
 }
 
 struct SoundGuard {
-    track: String,
+    track: TrackKey,
     sound: ClapSound,
     applied: mpsc::SyncSender<ClapSound>,
 }
@@ -551,24 +551,43 @@ impl Session {
         for capture in captures {
             if let Some(bytes) = &capture.state.bytes {
                 self.document
-                    .capture_clap_target(&capture.id, &capture.sound, bytes);
+                    .capture_clap_target(&capture.key, &capture.sound, bytes);
             }
         }
     }
 
     fn execute_reply(
         &mut self,
-        request: Request,
+        mut request: Request,
         mode: RequestMode,
         assignments: &mut Assignments,
     ) -> Reply {
         let stale = match &mode {
             RequestMode::Generation(expected) => *expected != self.load_generation,
-            RequestMode::Gesture(_, Some(target)) => self
-                .document
-                .project()
-                .clap_target(&target.track)
-                .is_none_or(|sound| !sound.same_revision(&target.sound)),
+            RequestMode::Gesture(_, Some(guard)) => {
+                let track = self
+                    .document
+                    .project()
+                    .track_by_key(guard.track)
+                    .filter(|track| {
+                        track
+                            .clap_sound()
+                            .is_some_and(|sound| sound.same_revision(&guard.sound))
+                    });
+                match (track, &mut request) {
+                    (
+                        Some(track),
+                        Request::Command(
+                            Command::PluginParamSet { target, .. }
+                            | Command::PluginPresetLoad { target, .. },
+                        ),
+                    ) => {
+                        track.id().clone_into(target);
+                        false
+                    }
+                    _ => true,
+                }
+            }
             _ => false,
         };
         if stale {
@@ -591,7 +610,11 @@ impl Session {
         let result = self.execute(request, gesture, assignments);
         if result.is_ok()
             && let RequestMode::Gesture(_, Some(target)) = mode
-            && let Some(sound) = self.document.project().clap_target(&target.track)
+            && let Some(sound) = self
+                .document
+                .project()
+                .track_by_key(target.track)
+                .and_then(Track::clap_sound)
         {
             let _sent = target.applied.send(sound.clone());
         }
@@ -660,7 +683,8 @@ impl Session {
         if let Request::Command(command) = &request
             && let Some(reply) =
                 query::parameter_query(self.document.project(), command, |id, sound| {
-                    self.engine.plugin_state_handle(id, sound)
+                    self.engine
+                        .plugin_state_handle(&self.document.project().clap_key(id), sound)
                 })
         {
             return reply;
@@ -853,7 +877,7 @@ impl Session {
                     self.engine.record_applied_param(
                         capture,
                         after
-                            .clap_target(&capture.id)
+                            .clap_sound_for_key(&capture.key)
                             .expect("a parameter edit keeps its CLAP assignment"),
                         generation,
                     );
@@ -895,7 +919,10 @@ impl Session {
             return Err(error.into());
         }
         sound
-            .and_then(|sound| self.engine.plugin_state_handle(id, sound))
+            .and_then(|sound| {
+                self.engine
+                    .plugin_state_handle(&self.document.project().clap_key(id), sound)
+            })
             .ok_or(EditorError::NoLiveInstance)
             .and_then(ff_clap::StateHandle::show_editor)
             .map_err(|error| {
@@ -938,7 +965,7 @@ impl Session {
                 self.engine
                     .capture_plugins(self.document.project(), |_, id, sound| {
                         !target
-                            .clap_target(id)
+                            .clap_sound_for_key(&self.document.project().clap_key(id))
                             .is_some_and(|next| sound.same_revision(next))
                     })?;
             self.preserve_captures(&captures);
@@ -949,7 +976,7 @@ impl Session {
             let playing = self.engine.status().playing;
             let project = self.document.project();
             for track in target.tracks() {
-                let current = project.note_track(track.id()).ok();
+                let current = project.track_by_key(track.key());
                 let Some(id) = track
                     .clap_id()
                     .filter(|_| !current.is_some_and(|old| track.same_clap_assignment(old)))
@@ -959,7 +986,7 @@ impl Session {
                 // Like open, history can restore a silent, unavailable track.
                 // Refuse only if it would displace a working assignment during playback.
                 if let Err(error) = self.engine.prepare_assignment(
-                    track.id(),
+                    track,
                     id,
                     track.clap_state().cloned(),
                     assignments,
@@ -1206,18 +1233,21 @@ fn prepare_live_sound(
             return engine.prepare_revisions(before, after, assignments);
         }
     };
-    sound_library::prepare(project, command, |id, sound| {
-        if let Some((plugin, hosted)) = assignments.get(id)
+    sound_library::prepare(project, command, |project, id, sound| {
+        let key = project.clap_key(id);
+        if let ff_core::ClapTargetKey::Instrument(track) = key
+            && let Some((plugin, hosted)) = assignments.get(&track)
             && sound.clap_id() == plugin
         {
             return Some(hosted.state_handle());
         }
-        engine.plugin_state_handle(id, sound).cloned()
+        engine.plugin_state_handle(&key, sound).cloned()
     })?;
-    if let Command::TrackPlugin { track, plugin } = command
-        && project.note_track(track)?.clap_id() != Some(plugin)
-    {
-        engine.prepare_assignment(track, plugin, None, assignments)?;
+    if let Command::TrackPlugin { track, plugin } = command {
+        let track = project.note_track(track)?;
+        if track.clap_id() != Some(plugin) {
+            engine.prepare_assignment(track, plugin, None, assignments)?;
+        }
     }
     Ok(())
 }
@@ -1292,7 +1322,7 @@ fn captures_before(command: &Command, owner: &str, id: &str, sound: &ClapSound) 
 fn apply_captures(project: &mut Project, captures: &[PluginCapture]) {
     for capture in captures {
         if let Some(bytes) = &capture.state.bytes {
-            project.capture_clap_target(&capture.id, &capture.sound, bytes);
+            project.capture_clap_target(&capture.key, &capture.sound, bytes);
         }
     }
 }
@@ -1385,7 +1415,7 @@ impl SessionHandle {
         &self,
         request: Request,
         gesture: GestureId,
-        track: String,
+        track: TrackKey,
         sound: ClapSound,
     ) -> (Reply, Option<ClapSound>) {
         let (applied, receive) = mpsc::sync_channel(1);
