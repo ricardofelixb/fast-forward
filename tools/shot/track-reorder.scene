@@ -1,0 +1,16 @@
+# Move Lead down by keyboard, drag it back up, then capture a second drag in progress.
+ff track add Lead
+ff track add Kick --audio
+ff track add Bass
+ff return add Reverb --effect reverb
+key ctrl+shift+Down
+ff note add t2 C4 0 1
+pointer 65 156
+pointer down
+pointer 65 92
+pointer up
+ff note add t1 E4 1 1
+pointer 65 103
+pointer down
+pointer 65 177
+expect has blue 500

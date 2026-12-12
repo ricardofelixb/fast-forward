@@ -2,14 +2,14 @@
 ff track add Lead
 ff track add Bass
 ff track add Keys
-ff track add
-ff track remove t2
 ff track remove t3
+ff track remove t2
+ff track add
 ff track rename t1 Lead
 ff track pan t1 -0.3
 ff track solo t1
-ff track volume t4 -12.5
-ff track mute t4
+ff track volume t2 -12.5
+ff track mute t2
 ff track add Kick --audio
 key h
 expect has blue 75
