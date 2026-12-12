@@ -38,7 +38,9 @@ fn label_strides_double_when_the_padded_width_no_longer_fits() {
 fn clip_rectangles_fill_one_lane_and_identify_the_first_pass() {
     let view = View::new(8.0);
     let lane = Rect::from_min_max(pos2(10.0, 20.0), pos2(170.0, 38.0));
-    let clip = clip(4.0, 4.0, 3);
+    let mut partial = json!(clip(4.0, 4.0, 3));
+    partial["span_ticks"] = json!(9600);
+    let clip: Clip = serde_json::from_value(partial).unwrap();
     let passes = view.clip_rects(&clip, lane).collect::<Vec<_>>();
     let rect = |left, right| Rect::from_min_max(pos2(left, 20.0), pos2(right, 38.0));
     assert_eq!(
@@ -46,7 +48,7 @@ fn clip_rectangles_fill_one_lane_and_identify_the_first_pass() {
         [
             (rect(42.0, 74.0), true),
             (rect(74.0, 106.0), false),
-            (rect(106.0, 138.0), false)
+            (rect(106.0, 122.0), false)
         ]
     );
 }

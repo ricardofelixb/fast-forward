@@ -370,21 +370,21 @@ fn right_edge_previews_resizing_and_clamps_to_one_bar() {
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.length(), Ticks::BAR);
     assert_eq!(handle.status().undo_depth, base);
     release(&mut ui, to);
-    assert_eq!(
-        handle.snapshot().clip("c1").unwrap().1.length(),
-        Ticks::try_from(8.0).unwrap()
-    );
+    let snapshot = handle.snapshot();
+    let clip = snapshot.clip("c1").unwrap().1;
+    assert_eq!(clip.length(), Ticks::BAR);
+    assert_eq!(clip.span(), Ticks::try_from(8.0).unwrap());
     assert_eq!(handle.status().undo_depth, base + 1);
 
     let before_start = pos2(bar.left() - bar.width(), y);
     begin_drag(&mut ui, to, before_start);
     release(&mut ui, before_start);
-    assert_eq!(handle.snapshot().clip("c1").unwrap().1.length(), Ticks::BAR);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.span(), Ticks::BAR);
     assert_eq!(handle.status().undo_depth, base + 2);
 }
 
 #[test]
-fn shrinking_past_a_note_shows_the_session_refusal() {
+fn shrinking_past_a_note_hides_it_without_removing_it() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "8"]);
     execute(&handle, "note add", &["t1", "C4", "6", "1"]);
@@ -396,12 +396,13 @@ fn shrinking_past_a_note_shows_the_session_refusal() {
     let to = from - vec2(bar.width(), 0.0);
     begin_drag(&mut ui, from, to);
     release(&mut ui, to);
-    ui.get_by_label_contains("clip c1 cannot end at beat 4: note n1 starts at beat 6.");
     let project = handle.snapshot();
-    let (_, clip) = project.clip("c1").unwrap();
+    let (track, clip) = project.clip("c1").unwrap();
     assert_eq!(clip.length(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(clip.span(), Ticks::BAR);
     assert_eq!(clip.notes().len(), 1);
-    assert_eq!(handle.status().undo_depth, base);
+    assert!(track.sounding_note("n1", 0).is_none());
+    assert_eq!(handle.status().undo_depth, base + 1);
 }
 
 #[test]
@@ -420,14 +421,14 @@ fn shrinking_a_clip_keeps_it_selected_after_double_clicking_near_its_end() {
     begin_drag(&mut ui, edge, to);
     release(&mut ui, to);
     assert_eq!(
-        handle.snapshot().clip("c1").unwrap().1.length(),
+        handle.snapshot().clip("c1").unwrap().1.span(),
         Ticks::try_from(2.0).unwrap()
     );
     assert!(ui.query_by_label("bar 1  c1").is_some());
 }
 
 #[test]
-fn alt_resizing_the_last_repeat_changes_each_pass_by_one_beat() {
+fn alt_resizing_the_last_repeat_adds_a_partial_pass() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "clip loop", &["c1", "2"]);
@@ -442,9 +443,9 @@ fn alt_resizing_the_last_repeat_changes_each_pass_by_one_beat() {
     release(&mut ui, to);
     let project = handle.snapshot();
     let (_, clip) = project.clip("c1").unwrap();
-    assert_eq!(clip.length(), Ticks::try_from(5.0).unwrap());
+    assert_eq!(clip.length(), Ticks::BAR);
     assert_eq!(clip.end(), Ticks::try_from(10.0).unwrap());
-    assert_eq!(clip.loops(), 2);
+    assert_eq!(clip.loops(), 3);
     assert_eq!(handle.status().undo_depth, base + 1);
 }
 
