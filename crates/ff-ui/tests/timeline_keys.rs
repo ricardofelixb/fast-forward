@@ -244,7 +244,8 @@ fn timeline_delete_and_backspace_remove_only_clips() {
     ui.get_by_label("bar 3");
     press(&mut ui, Key::Tab, Modifiers::NONE);
     press(&mut ui, Key::Delete, Modifiers::NONE);
-    assert_eq!(handle.snapshot().tracks()[0].id(), "t2");
+    assert_eq!(handle.snapshot().tracks()[0].name(), "t2");
+    assert_eq!(handle.snapshot().tracks()[0].id(), "t1");
     assert_eq!(handle.snapshot().tracks().len(), 1);
 }
 

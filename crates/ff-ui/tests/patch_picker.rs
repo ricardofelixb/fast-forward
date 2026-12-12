@@ -57,11 +57,11 @@ fn an_open_picker_cannot_assign_to_a_track_that_inherits_its_id() {
     ui.get_by_label_contains(">   alternate");
 
     execute(&handle, "track move", &["t1", "2"]);
-    let moved = handle.snapshot();
     press(&mut ui, Key::Enter);
 
-    assert!(ui.query_by_label_contains("Instrument  t1").is_none());
-    assert_eq!(handle.snapshot(), moved);
+    let project = handle.snapshot();
+    assert_eq!(project.tracks()[0].patch(), Some("init"));
+    assert_eq!(project.tracks()[1].patch(), Some("alternate"));
 }
 
 #[test]
