@@ -448,6 +448,37 @@ fn track_layout_stops_only_the_removed_hosted_processor() {
 }
 
 #[test]
+fn reusing_an_undone_track_number_does_not_inherit_live_state() {
+    if !plugin::in_fixture("reusing_an_undone_track_number_does_not_inherit_live_state") {
+        return;
+    }
+    let mut doc = Document::new(Project::new("track identity"));
+    edit(&mut doc, "track add", &["keeper"]);
+    edit(&mut doc, "track plugin", &["t1", "ff.fixture"]);
+    edit(&mut doc, "track volume", &["t1", "-12"]);
+    edit(&mut doc, "track add", &["old t2"]);
+    edit(&mut doc, "track plugin", &["t2", "ff.fixture"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    assert!(input.arm("t2"));
+    live.process(&mut []);
+
+    doc.undo().unwrap();
+    doc.undo().unwrap();
+    edit(&mut doc, "track add", &["new t2"]);
+    edit(&mut doc, "track plugin", &["t2", "ff.fixture"]);
+    input.update(doc.project());
+    assert_eq!(input.armed(), Some("t1"));
+    let mut midi = input.midi_router();
+    midi.handle(&[0x90, 60, 127]);
+    let mut out = [[0.0; 2]; 128];
+    process(&mut live, out.as_flattened_mut());
+    assert!((out[127][0] - 10.0_f32.powf(-12.0 / 20.0)).abs() < 0.000_1);
+    assert_eq!(ff_clap::fixture_instances(), (3, 0));
+    input.reclaim();
+    assert_eq!(ff_clap::fixture_instances(), (3, 1));
+}
+
+#[test]
 fn moving_full_hosted_chord_to_playhead_preserves_its_gates() {
     if !plugin::in_fixture("moving_full_hosted_chord_to_playhead_preserves_its_gates") {
         return;
