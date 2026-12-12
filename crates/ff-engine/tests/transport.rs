@@ -43,17 +43,19 @@ fn tempo_changes_do_not_replay_or_skip_an_onset_at_the_callback_boundary() {
             ("track add", &["lead"]),
             ("note add", &["t1", "C4", start, "8"]),
         ];
-        let project = song(&commands);
-        let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
-        let (mut control, mut control_input) = engine::new(&project, SAMPLE_RATE);
+        let mut document = Document::new(song(&commands));
+        let (mut engine, mut input) = engine::new(document.project(), SAMPLE_RATE);
+        let (mut control, mut control_input) = engine::new(document.project(), SAMPLE_RATE);
         let mut before = vec![0.0; boundary * 2];
         input.transport(TransportCommand::Play);
         control_input.transport(TransportCommand::Play);
         engine.process(&mut before);
         control.process(&mut before);
 
-        let edited = song(&[&commands[..], &[("tempo set", &[changed])]].concat());
-        input.update(&edited);
+        document
+            .execute(Command::parse_text("tempo set", &[changed]).unwrap())
+            .unwrap();
+        input.update(document.project());
         let mut actual = [0.0; 1024];
         let mut expected = [0.0; 1024];
         engine.process(&mut actual);
