@@ -158,6 +158,7 @@ pub struct App {
     arrangement_size: (Vec2, usize),
     last_selected: Option<TrackKey>,
     strip_override: Option<StripSelection>,
+    selection_snapshot: Option<(Arc<Project>, u64)>,
     focus: Focus,
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
@@ -204,6 +205,7 @@ impl App {
             arrangement_size: (Vec2::ZERO, 0),
             last_selected: None,
             strip_override: None,
+            selection_snapshot: None,
             focus: Focus::default(),
             patch_panel: PatchPanel::default(),
             effects_panel: EffectsPanel::default(),
@@ -370,7 +372,7 @@ impl App {
         if let Some(motion) = &mut self.motion {
             motion.frame(ctx.input(|input| input.time));
         }
-        let (project, generation) = self.handle.snapshot_with_generation();
+        let (project, generation) = self.frame_snapshot();
         let status = self.handle.status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
@@ -385,7 +387,7 @@ impl App {
         // edit cannot apply to a replacement project with the same IDs.
         let (before_status, generation) = self.handle.snapshot_with_generation();
         let status = self.handle.status();
-        let (project, project_generation) = self.handle.snapshot_with_generation();
+        let (project, project_generation) = self.frame_snapshot();
         self.timeline.params.sync(&project, project_generation);
         // If a publication raced the status read, let its wakeup deliver a matched pair.
         if let Some(motion) = &mut self.motion
@@ -1779,6 +1781,28 @@ impl App {
     fn fail(&mut self, message: String) {
         self.message = message;
         self.error = true;
+    }
+
+    fn frame_snapshot(&mut self) -> (Arc<Project>, u64) {
+        let (project, generation) = self.handle.snapshot_with_generation();
+        if let Some((previous, old_generation)) = &self.selection_snapshot
+            && *old_generation != generation
+        {
+            // Only an open rebinds a selection by its public ID. In-session edits
+            // must never hand it to a different track that reused the number.
+            let rebind = |key| {
+                project
+                    .track_by_key(key)
+                    .or_else(|| project.track(previous.track_by_key(key)?.id()).ok())
+                    .map(Track::key)
+            };
+            if let Some(StripSelection::Track(key)) = self.strip_override {
+                self.strip_override = rebind(key).map(StripSelection::Track);
+            }
+            self.last_selected = self.last_selected.and_then(rebind);
+        }
+        self.selection_snapshot = Some((Arc::clone(&project), generation));
+        (project, generation)
     }
 
     fn selected_strip<'a>(&self, project: &'a Project, armed: Option<&'a str>) -> &'a str {
