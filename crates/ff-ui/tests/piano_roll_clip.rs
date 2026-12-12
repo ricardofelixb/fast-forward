@@ -107,6 +107,28 @@ fn cursor_stops_before_the_neighbor_or_the_end_of_a_loop_window() {
 }
 
 #[test]
+fn enter_stays_in_the_visible_part_of_a_trimmed_clip() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "note add", &["t1", "C4", "0", "0.5"]);
+    execute(&handle, "clip span", &["c1", "2"]);
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    for _ in 0..100 {
+        ui.key_press(Key::ArrowRight);
+    }
+    press(&mut ui, Key::Enter);
+
+    let project = handle.snapshot();
+    let [clip] = project.tracks()[0].clips() else {
+        panic!("the piano roll put the note in another clip");
+    };
+    assert_eq!(clip.notes().len(), 2);
+    assert!((1.75..2.0).contains(&clip.notes()[1].start().beats()));
+    assert_eq!(notes_painted(&ui).count(), 2);
+}
+
+#[test]
 fn a_new_neighbor_cannot_capture_enter_from_an_unsnapped_cursor() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "5"]);
