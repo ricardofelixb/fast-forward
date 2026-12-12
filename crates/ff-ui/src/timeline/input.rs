@@ -580,12 +580,10 @@ impl Timeline {
                 self.bar = View::bar_of(beat);
                 let double = response.double_clicked_by(PointerButton::Primary);
                 let clip = clip.map(|(clip, _)| clip);
-                self.clip_anchor =
-                    clip.filter(|clip| double || clip.audio().is_some())
-                        .map(|clip| ClipAnchor {
-                            id: clip.id().to_owned(),
-                            start: clip.start(),
-                        });
+                self.clip_anchor = clip.map(|clip| ClipAnchor {
+                    id: clip.id().to_owned(),
+                    start: clip.start(),
+                });
                 let next = if !double {
                     PointAction::Seek(seek(self.bar)?)
                 } else if let Some(clip) = clip {
