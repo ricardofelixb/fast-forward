@@ -53,7 +53,7 @@ fn help_lists_automation_keys_and_pointer_gestures() {
         "Envelope click",
         "Add point",
         "Point drag",
-        "Move point",
+        "Move point; Ctrl snaps to beats",
         "Point right-click",
         "Remove point",
     ] {

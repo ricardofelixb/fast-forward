@@ -387,6 +387,7 @@ const TRACK_KEYS: &[Binding] = &[
 ];
 
 pub(crate) enum TimelineKey {
+    Clipboard(ClipboardKey),
     Edit(TimelineShortcut),
     Run(&'static str, &'static [&'static str]),
 }
@@ -852,6 +853,9 @@ pub(crate) fn settings_pressed(ctx: &Context) -> bool {
 
 pub(crate) fn timeline_pressed(ctx: &Context, automation: bool) -> Option<TimelineKey> {
     take_shortcut(ctx, |event| {
+        if !automation && let Some(key) = clipboard_key(event) {
+            return Some(TimelineKey::Clipboard(key));
+        }
         // Import must see the new audio track; leave bare A to the global pass
         // so a preceding colon can open the prompt before that letter is handled.
         if let Some(Action::Run(name @ "track add", args @ ["--audio"])) =
@@ -1084,27 +1088,54 @@ pub(crate) fn save_answer(ctx: &Context) -> bool {
     .is_some()
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum ClipboardKey {
+    Copy,
+    Cut,
+    Paste,
+}
+
+pub(crate) fn clipboard_key(event: &Event) -> Option<ClipboardKey> {
+    match event {
+        Event::Copy => Some(ClipboardKey::Copy),
+        Event::Cut => Some(ClipboardKey::Cut),
+        Event::Paste(_) => Some(ClipboardKey::Paste),
+        _ if paste_key(event) => Some(ClipboardKey::Paste),
+        _ => copy_or_cut(event, true),
+    }
+}
+
+fn copy_or_cut(event: &Event, accept_ctrl: bool) -> Option<ClipboardKey> {
+    let Event::Key {
+        key,
+        pressed: true,
+        modifiers,
+        ..
+    } = *event
+    else {
+        return None;
+    };
+    let command =
+        modifiers.command_only() || (accept_ctrl && modifiers.matches_exact(Modifiers::CTRL));
+    match key {
+        Key::Copy => Some(ClipboardKey::Copy),
+        Key::Cut => Some(ClipboardKey::Cut),
+        Key::C if command => Some(ClipboardKey::Copy),
+        Key::X if command => Some(ClipboardKey::Cut),
+        Key::Insert if cfg!(windows) && modifiers.ctrl => Some(ClipboardKey::Copy),
+        Key::Delete if cfg!(windows) && modifiers.shift => Some(ClipboardKey::Cut),
+        _ => None,
+    }
+}
+
 pub(crate) fn forward_text_copy_or_cut(ctx: &Context) {
     ctx.input_mut(|input| {
         for event in &mut input.events {
-            let Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = *event
-            else {
-                continue;
-            };
-            *event = match key {
-                Key::Copy => Event::Copy,
-                Key::Cut => Event::Cut,
-                Key::C if modifiers.command_only() => Event::Copy,
-                Key::X if modifiers.command_only() => Event::Cut,
-                Key::Insert if cfg!(windows) && modifiers.ctrl => Event::Copy,
-                Key::Delete if cfg!(windows) && modifiers.shift => Event::Cut,
-                _ => continue,
-            };
+            match copy_or_cut(event, false) {
+                Some(ClipboardKey::Copy) => *event = Event::Copy,
+                Some(ClipboardKey::Cut) => *event = Event::Cut,
+                Some(ClipboardKey::Paste) | None => {}
+            }
         }
     });
 }

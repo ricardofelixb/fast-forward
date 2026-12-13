@@ -185,7 +185,7 @@ fn base_line_creates_a_lane_and_points_win_the_hit() {
 fn double_click_uses_the_row_scale_and_nearest_grid() {
     for (mods, expected_beat, target, expected_value, tolerance) in [
         (Modifiers::NONE, 4.0, "volume", -27.0, 1.5),
-        (Modifiers::ALT, 5.0, "volume", -27.0, 1.5),
+        (Modifiers::CTRL, 5.0, "volume", -27.0, 1.5),
         (Modifiers::NONE, 4.0, "filter1.cutoff", 632.0, 31.6),
     ] {
         let handle = session();
@@ -350,9 +350,9 @@ fn drag_stays_on_its_track_and_within_neighbor_and_value_limits() {
 }
 
 #[test]
-fn shift_drag_adjusts_one_tenth_as_far_and_alt_snaps_to_beats() {
+fn shift_drag_adjusts_one_tenth_as_far_and_ctrl_snaps_to_beats() {
     let mut changes = Vec::new();
-    for mods in [Modifiers::ALT, Modifiers::ALT | Modifiers::SHIFT] {
+    for mods in [Modifiers::CTRL, Modifiers::CTRL | Modifiers::SHIFT] {
         let handle = session();
         execute(&handle, "automation set", &["t1", "volume", "4", "-30"]);
         let mut ui = frame(&handle);

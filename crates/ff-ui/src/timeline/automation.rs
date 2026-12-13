@@ -336,7 +336,7 @@ impl Timeline {
         let lane = rows.lane(response.rect, index);
         let delta = pointer - drag.origin;
         let axis = ValueAxis::new(lane, target);
-        let snapped = || snap_beat(self.view.beat_at(pointer.x - lane.left()), mods.alt);
+        let snapped = || snap_beat(self.view.beat_at(pointer.x - lane.left()), mods.ctrl);
         let (beat, value) = if let Some(original) = drag.original {
             let beat = if delta.x.abs() < f32::EPSILON {
                 from
@@ -431,7 +431,7 @@ impl Timeline {
         let mods = response.ctx.input(|input| input.modifiers);
         let beat = match hit {
             EnvelopeHit::Point(beat) => beat,
-            _ => Ticks::try_from(snap_beat(beat, mods.alt))?,
+            _ => Ticks::try_from(snap_beat(beat, mods.ctrl))?,
         };
         let value = match hit {
             EnvelopeHit::Line => Some(envelope.value_at(beat.beats(), target)),
@@ -478,8 +478,8 @@ impl Timeline {
     }
 }
 
-fn snap_beat(beat: f64, alt: bool) -> f64 {
-    let step = if alt { 1.0 } else { Ticks::BAR.beats() };
+fn snap_beat(beat: f64, fine: bool) -> f64 {
+    let step = if fine { 1.0 } else { Ticks::BAR.beats() };
     (beat / step).round() * step
 }
 

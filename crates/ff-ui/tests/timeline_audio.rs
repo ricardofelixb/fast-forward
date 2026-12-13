@@ -454,12 +454,12 @@ fn left_edge_trim_preserves_the_end_of_a_right_trimmed_clip() {
         pos,
         button: PointerButton::Primary,
         pressed,
-        modifiers: Modifiers::ALT,
+        modifiers: Modifiers::CTRL,
     };
     let depth = handle.status().undo_depth;
     for event in [
         Event::PointerMoved(from),
-        Event::ModifiersChanged(Modifiers::ALT),
+        Event::ModifiersChanged(Modifiers::CTRL),
         button(from, true),
         Event::PointerMoved(to),
     ] {
@@ -509,8 +509,8 @@ fn corner_handles_preview_and_commit_one_fade_each() {
     };
     let depth = handle.status().undo_depth;
     for (index, (side, movement, modifiers, expected)) in [
-        // 1¾ beats should land on the nearest beat with Alt, not the nearest tick.
-        ("in", 0.21875, Modifiers::ALT, 2.0_f64),
+        // With Ctrl, snap 1¾ beats to the nearest beat.
+        ("in", 0.21875, Modifiers::CTRL, 2.0_f64),
         ("out", -0.9, Modifiers::NONE, 6.0),
     ]
     .into_iter()
@@ -537,6 +537,10 @@ fn corner_handles_preview_and_commit_one_fade_each() {
         ui.event(button(from, true));
         ui.step();
         ui.event(Event::PointerMoved(to));
+        if modifiers.ctrl {
+            ui.key_press_modifiers(Modifiers::CTRL, Key::ArrowUp);
+            ui.event(Event::ModifiersChanged(modifiers));
+        }
         ui.step();
         assert_eq!(fade(side), 0.0_f64.to_bits());
         assert_eq!(handle.status().undo_depth, depth + index);
@@ -693,6 +697,52 @@ fn audio_gain_keys_step_the_selected_clip_with_one_undo_each() {
     }
     execute(&handle, "undo", &[]);
     assert_eq!(gain(), 0.0_f64.to_bits());
+}
+
+#[test]
+fn audio_clip_paste_refuses_note_tracks_and_preserves_audio_settings() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 16_000).to_str().unwrap()],
+    );
+    execute(&handle, "track add", &["destination", "--audio"]);
+    execute(&handle, "audio gain", &["c1", "-4"]);
+    execute(&handle, "audio fade", &["c1", "--in", "0.5", "--out", "1"]);
+    execute(&handle, "audio pitch", &["c1", "2", "--cents", "15"]);
+    execute(
+        &handle,
+        "audio swing",
+        &["c1", "--grid", "1/16", "--amount", "60"],
+    );
+    execute(&handle, "clip loop", &["c1", "2"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let clip = audio_rect(&ui);
+    click(&mut ui, clip.center());
+    ui.event(Event::Copy);
+    ui.step();
+
+    let x = clip.right() + clip.width() * 1.5;
+    for lane in ["t1 ", "t3 "] {
+        let y = ui.get_by_label_contains(lane).rect().center().y;
+        click(&mut ui, pos2(x, y));
+        press(&mut ui, Modifiers::CTRL, Key::V);
+        if lane == "t1 " {
+            ui.get_by_label_contains("t1 is a note track");
+            assert_eq!(handle.status().undo_depth, base);
+            assert!(handle.snapshot().clip("c2").is_err());
+        }
+    }
+    let project = handle.snapshot();
+    let original = project.clip("c1").unwrap().1;
+    let (track, copy) = project.clip("c2").unwrap();
+    assert_eq!(track.id(), "t3");
+    assert_eq!(copy.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(copy.span(), original.span());
+    assert_eq!(copy.audio(), original.audio());
+    assert_eq!(handle.status().undo_depth, base + 1);
 }
 
 fn assert_audio_span(handle: &SessionHandle, start: f64, length: f64, offset: f64) {

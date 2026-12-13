@@ -108,6 +108,19 @@ impl Ticks {
         Self::from_rounded_ticks((beats * 960.0).ceil(), Self::INPUT_LIMIT.0)
     }
 
+    /// Adds two times without rounding to or from beats.
+    ///
+    /// # Errors
+    /// Returns an error if the sum is outside the supported input range.
+    pub fn checked_add(self, other: Self) -> Result<Self, ValueError> {
+        let limit = Self::INPUT_LIMIT.0;
+        self.0
+            .checked_add(other.0)
+            .filter(|ticks| (-limit..=limit).contains(ticks))
+            .map(Self)
+            .ok_or(ValueError::Beats)
+    }
+
     /// Subtracts two times before converting to beats, preserving whole-tick precision.
     ///
     /// # Errors

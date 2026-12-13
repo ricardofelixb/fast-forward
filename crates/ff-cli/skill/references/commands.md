@@ -27,7 +27,8 @@ Track IDs follow position (`t1`, `t2`, …). `track move` takes a one-based fina
 @ track plugin
 @ track move
 @ track remove
-## Clips
+## Clips and notes
+In the timeline, Shift+click adds or removes clips from the selection. Ctrl+C copies, Ctrl+X cuts, and Ctrl+V pastes at the playhead on the selected track, keeping gaps in time and between tracks. Destination tracks must match the copied clip kinds. Alt+drag a clip body to duplicate it. Ctrl snaps clip drags and automation point edits to beats. Plain C toggles the click.
 @ clip add
 @ clip move
 @ clip copy
@@ -35,7 +36,6 @@ Track IDs follow position (`t1`, `t2`, …). `track move` takes a one-based fina
 @ clip span
 @ clip loop
 @ clip remove
-## Notes
 @ note add
 @ note set
 @ note copy

@@ -1293,11 +1293,30 @@ impl App {
                 {
                     let shortcut = match key {
                         keys::TimelineKey::Edit(shortcut) => shortcut,
+                        keys::TimelineKey::Clipboard(key) => {
+                            let (project, generation) = self.frame_snapshot(ctx);
+                            let status = self.handle.status();
+                            let selected = self.selected_index(&project, status.armed.as_deref());
+                            let action = self.timeline.clipboard_key(
+                                key,
+                                &project,
+                                selected,
+                                status.transport.position,
+                            );
+                            self.apply_timeline(ctx, Ok(Some(action)), generation);
+                            continue;
+                        }
                         keys::TimelineKey::Run(name, args) => {
                             self.command(name, args);
                             continue;
                         }
                     };
+                    if matches!(shortcut, keys::TimelineShortcut::StepAudioGain(_))
+                        && (self.timeline.dragging()
+                            || ctx.input(|input| input.pointer.primary_down()))
+                    {
+                        continue;
+                    }
                     let (fresh, generation) = self.handle.snapshot_with_generation();
                     let armed = self.handle.status().armed;
                     let selected = self
@@ -1851,6 +1870,7 @@ impl App {
                 self.strip_override = rebind(key).map(StripSelection::Track);
             }
             self.last_selected = self.last_selected.and_then(rebind);
+            self.timeline.clear_clipboard();
         } else if let Some((previous, _)) = &self.selection_snapshot
             && !Arc::ptr_eq(previous, &project)
             && previous
@@ -2025,9 +2045,15 @@ impl App {
         use timeline::{AfterCommand, PointAction, TimelineAction};
         match result {
             Ok(Some(TimelineAction::Run(request, after))) => {
-                if self.execute(request).is_some() {
+                let expected = matches!(after, AfterCommand::Cut(_) | AfterCommand::Paste(_))
+                    .then_some(generation);
+                if self.execute_with_message(request, None, expected).is_some() {
                     match after {
                         AfterCommand::Stay => {}
+                        AfterCommand::Cut(clips) => {
+                            self.message = self.timeline.finish_cut(clips);
+                        }
+                        AfterCommand::Paste(message) => self.message = message,
                         AfterCommand::FocusRoll => self.open_roll(),
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);
@@ -2047,6 +2073,10 @@ impl App {
                 }
             }
             Ok(Some(TimelineAction::SeekIfStopped(command))) => self.seek_if_stopped(command),
+            Ok(Some(TimelineAction::Copy(clips))) => {
+                self.message = self.timeline.store_clips(clips, "Copied");
+                self.error = false;
+            }
             Ok(Some(TimelineAction::Prompt(prefix, value))) => {
                 self.error = false;
                 self.prompt
