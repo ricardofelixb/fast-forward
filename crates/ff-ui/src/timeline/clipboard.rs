@@ -92,6 +92,8 @@ impl Timeline {
             .min()
             .ok_or("Nothing to paste.")?;
         let target = selected.ok_or("Select a track first.")?;
+        // Round the playhead once so all clips keep their exact tick offsets.
+        let playhead = Ticks::try_from(playhead).map_err(|error| error.to_string())?;
         let mut commands = Vec::with_capacity(clips.len());
         for (line, (lane, clip)) in clips.iter().enumerate() {
             let track = project
@@ -101,7 +103,7 @@ impl Timeline {
             let start = clip
                 .start()
                 .checked_sub(first_beat)
-                .and_then(|offset| Ticks::try_from(playhead + offset.beats()))
+                .and_then(|offset| playhead.checked_add(offset))
                 .map_err(|error| error.to_string())?;
             commands.push((
                 line + 1,
