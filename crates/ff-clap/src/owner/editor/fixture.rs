@@ -149,6 +149,7 @@ impl Window for RecordingWindow {
                 .and_then(|recorder| recorder.input.try_recv().ok())
             {
                 Some(Input::Close) => Some(Event::Close),
+                Some(Input::ToggleTransport) => Some(Event::ToggleTransport),
                 Some(Input::Resize(width, height)) => {
                     Some(Event::Resize(GuiSize { width, height }))
                 }

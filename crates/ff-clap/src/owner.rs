@@ -68,7 +68,11 @@ pub(crate) enum Message {
     Latency(u64, Reply<u32>),
     DescribeState(String, Option<Vec<u8>>, Reply<Vec<Param>>),
     EditState(String, Option<Vec<u8>>, Edit, Reply<Edited>),
-    Show(u64, mpsc::SyncSender<Result<(), editor::EditorError>>),
+    Show(
+        u64,
+        Option<mpsc::SyncSender<()>>,
+        mpsc::SyncSender<Result<(), editor::EditorError>>,
+    ),
     Dispose(u64, Option<RetiringAudio>, mpsc::SyncSender<()>),
     Shutdown,
 }
@@ -349,12 +353,12 @@ fn serve(receive: &mpsc::Receiver<Message>, mut poll: Poll, registry: mio::Regis
             Some(Message::EditState(id, state, edit, reply)) if !closing => {
                 let _sent = reply.send(edit_inactive(&catalog, &id, state.as_deref(), edit));
             }
-            Some(Message::Show(token, reply)) => {
+            Some(Message::Show(token, transport, reply)) => {
                 let result = active
                     .get_mut(&token)
                     .filter(|_| !closing)
                     .ok_or(editor::EditorError::NoLiveInstance)
-                    .and_then(Active::show_editor);
+                    .and_then(|instance| instance.show_editor(transport));
                 let _sent = reply.send(result);
             }
             Some(Message::Dispose(token, audio, done)) => {

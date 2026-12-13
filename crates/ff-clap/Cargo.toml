@@ -15,7 +15,7 @@ clack-plugin = { workspace = true, optional = true }
 mio = { workspace = true, features = ["os-poll", "os-ext"] }
 rtrb.workspace = true
 thiserror.workspace = true
-x11rb.workspace = true
+x11rb = { workspace = true, features = ["xkb"] }
 
 [dev-dependencies]
 tempfile.workspace = true
