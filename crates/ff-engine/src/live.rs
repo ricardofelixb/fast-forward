@@ -14,8 +14,8 @@ use std::{
 };
 
 use ff_core::{
-    ClapSound, CommandError, Document, KitPreview, Patch, Pitch, PreviewNote, Project, Ticks,
-    Track, TrackKind,
+    ClapSound, ClapTargetKey, CommandError, Document, KitPreview, Patch, Pitch, PreviewNote,
+    Project, Ticks, Track, TrackKey, TrackKind,
 };
 use ff_dsp::{
     AudioPool, Audition, LiveChange, MeterBank, Mixer, PreparedHosted, Retired, live_changes,
@@ -28,7 +28,7 @@ use crate::{
     click::{Click, CountIn},
     media::{self, AudioCache, Peaks},
     midi::{MidiClock, MidiNote, MidiRouter, Source},
-    recorder::{self, Capture, Recorder, Take, track_number},
+    recorder::{self, Capture, Recorder, Take},
     transport::{Playhead, Transport},
 };
 
@@ -51,7 +51,7 @@ enum Message {
     DiscardPreview(Range<u64>),
     Midi(Box<Source>),
     Hum(Box<HumOutput>),
-    Arm(Option<Arc<str>>),
+    Arm(Option<TrackKey>),
     Record(bool, u64),
     Click(bool),
     CountIn(bool),
@@ -70,12 +70,12 @@ struct Snapshot {
 }
 
 // These handles belong to one staged document transition, not a global cache.
-pub(crate) type Assignments = BTreeMap<String, (String, PreparedHosted)>;
+pub(crate) type Assignments = BTreeMap<TrackKey, (String, PreparedHosted)>;
 
 #[derive(Debug)]
 enum Pending {
     Control(Message),
-    Update(Arc<Snapshot>, Option<(String, Commit)>, Assignments),
+    Update(Arc<Snapshot>, Option<(TrackKey, Commit)>, Assignments),
     Reset(Arc<Snapshot>, u64),
 }
 
@@ -89,7 +89,7 @@ struct Prepared {
 struct State {
     transport: Transport,
     mixer: Mixer,
-    armed: Option<Arc<str>>,
+    armed: Option<TrackKey>,
     midi_project: u64,
 }
 
@@ -123,9 +123,6 @@ enum Returned {
     },
     Hum {
         _source: Box<HumOutput>,
-    },
-    Arm {
-        _track: Arc<str>,
     },
 }
 
@@ -165,7 +162,7 @@ pub struct EngineInput {
     desired: Arc<Snapshot>,
     sent: Arc<Snapshot>,
     audio_cache: AudioCache,
-    armed: Option<Arc<str>>,
+    armed: Option<TrackKey>,
     dropped: Arc<AtomicU64>,
     midi_clock: Arc<MidiClock>,
     hum: Option<Arc<Fence>>,
@@ -183,8 +180,8 @@ struct MetronomeSettings {
 
 #[derive(Debug, Default)]
 struct Plugins {
-    errors: BTreeMap<String, CommandError>,
-    states: BTreeMap<String, HostedState>,
+    errors: BTreeMap<ClapTargetKey, CommandError>,
+    states: BTreeMap<ClapTargetKey, HostedState>,
 }
 
 #[derive(Debug)]
@@ -222,6 +219,7 @@ impl HostedState {
 
 pub(crate) struct PluginCapture {
     pub(crate) id: String,
+    pub(crate) key: ClapTargetKey,
     pub(crate) sound: ClapSound,
     pub(crate) state: ff_clap::StateSnapshot,
     pub(crate) instance: ff_clap::StateHandle,
@@ -454,8 +452,7 @@ impl LiveEngine {
                     self.invalidate_hum(self.state.transport.beat());
                     self.clear_keys();
                     if let Some(old) = mem::replace(&mut self.state.armed, track) {
-                        self.state.mixer.release_keyboard(&old, None);
-                        self.retire(Returned::Arm { _track: old });
+                        self.state.mixer.release_keyboard(old, None);
                     }
                 }
                 Message::Tempo(bpm) => {
@@ -548,14 +545,9 @@ impl LiveEngine {
         let clock = transport.clock;
         let mut replaced_armed = false;
         self.state.mixer.replaced_live_tracks(&change, |track| {
-            let armed = self.state.armed.as_deref() == Some(track);
-            self.capture.replace_track(
-                track_number(track),
-                armed,
-                clock,
-                transport.frame,
-                transport.beat(),
-            );
+            let armed = self.state.armed == Some(track);
+            self.capture
+                .replace_track(track, armed, clock, transport.frame, transport.beat());
             replaced_armed |= armed;
         });
         if replaced_armed {
@@ -602,7 +594,7 @@ impl LiveEngine {
         self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
         while let Some(preview) = self.capture.due(clock, self.state.transport.frame) {
             self.state.mixer.preview_note(
-                |track| track_number(track) == preview.track,
+                preview.track,
                 preview.note.pitch,
                 preview.note.velocity,
                 preview.serial,
@@ -627,7 +619,7 @@ impl LiveEngine {
         let mut link = &mut self.midi;
         let epoch = self.midi_clock.for_project(self.state.midi_project);
         let mixer = &mut self.state.mixer;
-        let armed = self.state.armed.as_deref();
+        let armed = self.state.armed;
         while let Some(source) = link {
             let disconnected = source.drain(&mut self.held, epoch, |note| {
                 if let Some(track) = armed
@@ -653,7 +645,7 @@ impl LiveEngine {
         let epoch = self.midi_clock.stamp();
         if owns_keys == epoch.is_multiple_of(2) {
             if owns_keys {
-                if let Some(track) = self.state.armed.as_deref() {
+                if let Some(track) = self.state.armed {
                     self.state.mixer.release_keyboard(track, None);
                 }
                 self.capture.close_keys(self.state.transport.beat());
@@ -668,7 +660,7 @@ impl LiveEngine {
         let held = hum.held;
         hum.set_held(None);
         if let Some((pitch, _)) = held
-            && let Some(track) = self.state.armed.as_deref()
+            && let Some(track) = self.state.armed
         {
             dispatch(
                 &mut self.state.mixer,
@@ -714,7 +706,7 @@ impl LiveEngine {
         let Some(hum) = &mut self.hum else { return };
         let beat = self.state.transport.heard_beat(buffer);
         for _ in 0..hum.queued() {
-            let (Some(edge), Some(track)) = (hum.pop(), self.state.armed.as_deref()) else {
+            let (Some(edge), Some(track)) = (hum.pop(), self.state.armed) else {
                 continue;
             };
             let note = edge.note;
@@ -759,7 +751,7 @@ impl LiveEngine {
     fn wrap(&mut self) {
         if let Some(end) = self.state.transport.wrap() {
             self.invalidate_hum(end);
-            self.capture.wrap(end, self.state.armed.as_deref());
+            self.capture.wrap(end, self.state.armed);
             self.click.sync(&self.state.transport);
             self.state.mixer.release_live(false);
             self.state.mixer.snap_lanes();
@@ -778,16 +770,17 @@ impl Plugins {
         prepared: Option<PreparedHosted>,
     ) -> Option<PreparedHosted> {
         let sound = track.clap_sound()?;
+        let key = ClapTargetKey::Instrument(track.key());
         match prepared.map_or_else(
             || PreparedHosted::new(track.id(), id, rate, track.clap_state().cloned()),
             Ok,
         ) {
             Ok(prepared) => {
-                self.register(track.id(), sound, Ok(prepared.state_handle()));
+                self.register(key, sound, Ok(prepared.state_handle()));
                 Some(prepared)
             }
             Err(error) => {
-                self.register(track.id(), sound, Err(error));
+                self.register(key, sound, Err(error));
                 None
             }
         }
@@ -801,22 +794,23 @@ impl Plugins {
     ) {
         // Retained instances have already loaded the requested revision, or
         // rolled back to the previous one if the load failed.
-        if !self.states.contains_key(id) {
-            self.register(id, sound, activate());
+        let key = ClapTargetKey::Effect(id.to_owned());
+        if !self.states.contains_key(&key) {
+            self.register(key, sound, activate());
         }
     }
 
     fn register(
         &mut self,
-        id: &str,
+        key: ClapTargetKey,
         sound: &ClapSound,
         result: Result<ff_clap::StateHandle, CommandError>,
     ) {
         match result {
             Ok(handle) => {
-                self.errors.remove(id);
+                self.errors.remove(&key);
                 self.states.insert(
-                    id.into(),
+                    key,
                     HostedState {
                         saved: handle.generation(),
                         handle,
@@ -825,25 +819,26 @@ impl Plugins {
                 );
             }
             Err(error) => {
-                self.errors.insert(id.into(), error);
+                self.errors.insert(key, error);
             }
         }
     }
 
-    fn load_revisions<'a>(
+    fn load_revisions(
         &mut self,
         before: &Project,
-        after: &'a Project,
-    ) -> Result<(), (&'a str, CommandError)> {
+        after: &Project,
+    ) -> Result<(), (ClapTargetKey, CommandError)> {
         let mut loaded = Vec::new();
         for (_, id, sound) in after.clap_targets() {
-            let Some(state) = self.states.get_mut(id) else {
+            let key = after.clap_key(id);
+            let Some(state) = self.states.get_mut(&key) else {
                 continue;
             };
             if state.holds(sound) {
                 continue;
             }
-            let (Some(old), Some(bytes)) = (before.clap_target(id), sound.state()) else {
+            let (Some(old), Some(bytes)) = (before.clap_sound_for_key(&key), sound.state()) else {
                 continue;
             };
             if !old.same_assignment(sound) {
@@ -857,7 +852,12 @@ impl Plugins {
                 .and_then(|previous| {
                     let dirty_baseline =
                         (state.handle.generation() != state.saved).then_some(state.saved);
-                    loaded.push((id, Arc::clone(&state.applied), previous, dirty_baseline));
+                    loaded.push((
+                        key.clone(),
+                        Arc::clone(&state.applied),
+                        previous,
+                        dirty_baseline,
+                    ));
                     load_state(id, &state.handle, bytes)
                 });
             match result {
@@ -866,17 +866,17 @@ impl Plugins {
                     state.saved = generation;
                 }
                 Err(error) => {
-                    for (id, revision, previous, dirty_baseline) in loaded.into_iter().rev() {
+                    for (key, revision, previous, dirty_baseline) in loaded.into_iter().rev() {
                         let state = self
                             .states
-                            .get_mut(id)
+                            .get_mut(&key)
                             .expect("loaded instance is still hosted");
                         if let Ok(generation) = state.handle.load(previous) {
                             state.applied = revision;
                             state.saved = dirty_baseline.unwrap_or(generation);
                         }
                     }
-                    return Err((id, error));
+                    return Err((key, error));
                 }
             }
         }
@@ -923,7 +923,7 @@ fn state_load_error(id: &str, error: &ff_clap::ClapError) -> CommandError {
 fn dispatch(
     mixer: &mut Mixer,
     capture: &mut Capture,
-    track: &str,
+    track: TrackKey,
     note: MidiNote,
     beat: f64,
     require_capture: bool,
@@ -1057,7 +1057,7 @@ impl EngineInput {
         if self.recording {
             self.finish_recording();
         } else {
-            let Some(track) = self.armed().map(str::to_owned) else {
+            let Some(track) = self.armed else {
                 return false;
             };
             if self.recorder.take.is_some() {
@@ -1129,7 +1129,7 @@ impl EngineInput {
             self.update_with_commit(
                 document.project(),
                 Some((
-                    &pass.track,
+                    pass.track,
                     Commit {
                         serials: pass.serials,
                         first_id,
@@ -1169,7 +1169,7 @@ impl EngineInput {
         self.audio_cache.set_project_path(path);
     }
 
-    /// Queues changes since the previous project snapshot.
+    /// Queues changes within the current document. Use [`Self::reset`] for a newly opened project.
     pub fn update(&mut self, project: &Project) {
         self.update_prepared(project, Assignments::new());
     }
@@ -1180,14 +1180,14 @@ impl EngineInput {
 
     pub(crate) fn prepare_assignment(
         &self,
-        track: &str,
+        track: &Track,
         id: &str,
         state: Option<Arc<[u8]>>,
         assignments: &mut Assignments,
     ) -> Result<(), CommandError> {
         if self.hosts_plugins() {
-            let prepared = PreparedHosted::new(track, id, self.rate, state)?;
-            assignments.insert(track.to_owned(), (id.to_owned(), prepared));
+            let prepared = PreparedHosted::new(track.id(), id, self.rate, state)?;
+            assignments.insert(track.key(), (id.to_owned(), prepared));
         }
         Ok(())
     }
@@ -1199,15 +1199,15 @@ impl EngineInput {
         assignments: &Assignments,
     ) -> Result<(), CommandError> {
         // New assignments were prepared at their batch line, before any later sets.
-        for (id, (plugin, hosted)) in assignments {
-            if let Ok(track) = after.track(id)
+        for (&key, (plugin, hosted)) in assignments {
+            if let Some(track) = after.track_by_key(key)
                 && track.clap_id() == Some(plugin)
                 && !before
-                    .track(id)
-                    .is_ok_and(|old| old.same_clap_assignment(track))
+                    .track_by_key(key)
+                    .is_some_and(|old| old.same_clap_assignment(track))
                 && let Some(bytes) = track.clap_state()
             {
-                load_state(id, &hosted.state_handle(), bytes)?;
+                load_state(track.id(), &hosted.state_handle(), bytes)?;
             }
         }
         self.load_live_revisions(before, after)
@@ -1229,12 +1229,12 @@ impl EngineInput {
     fn update_with_commit(
         &mut self,
         project: &Project,
-        committed: Option<(&str, Commit)>,
+        committed: Option<(TrackKey, Commit)>,
         assignments: Assignments,
     ) {
         if self
-            .armed()
-            .is_some_and(|id| project.note_track(id).is_err())
+            .armed
+            .is_some_and(|key| project.track_by_key(key).is_none())
         {
             self.set_armed(None);
         }
@@ -1249,11 +1249,8 @@ impl EngineInput {
         {
             *tail = snapshot;
         } else {
-            self.pending.push_back(Pending::Update(
-                snapshot,
-                committed.map(|(track, commit)| (track.to_owned(), commit)),
-                assignments,
-            ));
+            self.pending
+                .push_back(Pending::Update(snapshot, committed, assignments));
         }
         if self.armed.is_none() {
             self.set_armed(first_track(project));
@@ -1272,7 +1269,7 @@ impl EngineInput {
     fn prepare_update(
         &mut self,
         snapshot: Arc<Snapshot>,
-        mut committed: Option<(String, Commit)>,
+        mut committed: Option<(TrackKey, Commit)>,
         mut assignments: Assignments,
     ) {
         let before = &self.sent;
@@ -1288,40 +1285,20 @@ impl EngineInput {
                 .push_back(Message::Loop(project.loop_region().into()));
         }
         if let Some(plugins) = &mut self.plugins {
-            let retained = |id: &str| {
-                if let (Ok(current), Ok(old)) = (project.track(id), before.project.track(id)) {
-                    before.project.keeps_clap_source(old, project, current)
-                } else {
-                    project
-                        .clap_target(id)
-                        .zip(before.project.clap_target(id))
-                        .is_some_and(|(current, old)| current.same_assignment(old))
-                }
+            let retained = |key: &ClapTargetKey| {
+                project
+                    .clap_sound_for_key(key)
+                    .zip(before.project.clap_sound_for_key(key))
+                    .is_some_and(|(current, old)| current.same_assignment(old))
             };
             plugins
                 .errors
-                .retain(|id, error| retained(id) && error.code() != "clap_state_load");
-            plugins.states.retain(|id, state| {
-                if !retained(id) {
-                    return false;
-                }
-                // Independently loaded snapshots can retain an equal sound.
-                let sound = project
-                    .clap_target(id)
-                    .expect("retained CLAP target exists");
-                if !before
-                    .project
-                    .clap_target(id)
-                    .is_some_and(|old| old.same_assignment(sound))
-                {
-                    state.record_revision(sound);
-                }
-                true
-            });
+                .retain(|key, error| retained(key) && error.code() != "clap_state_load");
+            plugins.states.retain(|key, _| retained(key));
             // Session edits validate before committing. Direct input updates reach
             // the owner here, still off the audio thread.
-            if let Err((id, error)) = plugins.load_revisions(&before.project, project) {
-                plugins.errors.insert(id.into(), error);
+            if let Err((key, error)) = plugins.load_revisions(&before.project, project) {
+                plugins.errors.insert(key, error);
             }
         }
         for mut change in live_changes(
@@ -1333,7 +1310,7 @@ impl EngineInput {
             if let Some(plugins) = &mut self.plugins {
                 change.prepare_hosted(project, |track, id| {
                     let prepared = assignments
-                        .remove(track.id())
+                        .remove(&track.key())
                         .filter(|(prepared_id, _)| prepared_id == id)
                         .map(|(_, hosted)| hosted);
                     plugins.prepare(track, id, self.rate, prepared)
@@ -1343,7 +1320,7 @@ impl EngineInput {
                 });
             }
             self.prepared.awaiting_fence |= change.replaces_instrument();
-            let commit = committed.take_if(|(track, _)| change.notes_track() == Some(track));
+            let commit = committed.take_if(|(track, _)| change.notes_track() == Some(*track));
             self.prepared
                 .messages
                 .push_back(Message::Edit(change, commit.map(|(_, commit)| commit)));
@@ -1388,22 +1365,25 @@ impl EngineInput {
 
     /// The track listening to the keyboard, if the project has one.
     pub fn armed(&self) -> Option<&str> {
-        self.armed.as_deref()
+        self.desired
+            .project
+            .track_by_key(self.armed?)
+            .map(Track::id)
     }
 
     /// Routes the keyboard to a note track, returning false for other IDs.
     pub fn arm(&mut self, track: &str) -> bool {
-        if self.desired.project.note_track(track).is_err() {
+        let Ok(track) = self.desired.project.note_track(track) else {
             return false;
-        }
-        self.set_armed(Some(Arc::from(track)));
+        };
+        self.set_armed(Some(track.key()));
         true
     }
 
-    fn set_armed(&mut self, track: Option<Arc<str>>) {
+    fn set_armed(&mut self, track: Option<TrackKey>) {
         if self.armed != track {
             self.finish_recording();
-            self.armed.clone_from(&track);
+            self.armed = track;
             self.push(Message::Arm(track));
         }
     }
@@ -1464,7 +1444,10 @@ impl EngineInput {
 
     /// Load failure for the most recently prepared CLAP instrument or insert with this ID.
     pub fn plugin_error(&self, id: &str) -> Option<&CommandError> {
-        self.plugins.as_ref()?.errors.get(id)
+        self.plugins
+            .as_ref()?
+            .errors
+            .get(&self.desired.project.clap_key(id))
     }
 
     pub(crate) fn plugin_errors(&self) -> BTreeMap<String, String> {
@@ -1474,7 +1457,12 @@ impl EngineInput {
         plugins
             .errors
             .iter()
-            .map(|(id, error)| (id.clone(), error.message().to_owned()))
+            .filter_map(|(key, error)| {
+                Some((
+                    self.desired.project.clap_id_for_key(key)?.to_owned(),
+                    error.message().to_owned(),
+                ))
+            })
             .collect()
     }
 
@@ -1486,14 +1474,21 @@ impl EngineInput {
         self.plugins
             .as_ref()?
             .states
-            .get(effect)
+            .get(&ClapTargetKey::Effect(effect.to_owned()))
             .map(|state| &state.handle)
     }
 
     pub(crate) fn assignment_failed(&self, track: &Track) -> bool {
         // The error may belong to an older assignment while an edit waits to be sent.
-        self.plugin_error(track.id()).is_some()
-            && self.sent.project.note_track(track.id()).is_ok_and(|sent| {
+        self.plugins.as_ref().is_some_and(|plugins| {
+            plugins
+                .errors
+                .contains_key(&ClapTargetKey::Instrument(track.key()))
+        }) && self
+            .sent
+            .project
+            .track_by_key(track.key())
+            .is_some_and(|sent| {
                 sent.same_clap_assignment(track)
                     || (sent.clap_id().is_none() && track.clap_id().is_none())
             })
@@ -1501,14 +1496,14 @@ impl EngineInput {
 
     pub(crate) fn plugin_state_handle(
         &self,
-        id: &str,
+        key: &ClapTargetKey,
         sound: &ClapSound,
     ) -> Option<&ff_clap::StateHandle> {
         // An edit waiting behind a processor fence must not open/capture the old instance.
         if !self
             .sent
             .project
-            .clap_target(id)
+            .clap_sound_for_key(key)
             .is_some_and(|sent| sent.same_assignment(sound))
         {
             return None;
@@ -1516,7 +1511,7 @@ impl EngineInput {
         self.plugins
             .as_ref()?
             .states
-            .get(id)
+            .get(key)
             .map(|state| &state.handle)
     }
 
@@ -1542,7 +1537,7 @@ impl EngineInput {
             return Err(error.into());
         }
         let handle = self
-            .plugin_state_handle(id, sound)
+            .plugin_state_handle(&self.desired.project.clap_key(id), sound)
             .ok_or_else(|| unavailable("no live instance"))?;
         handle
             .latency()
@@ -1560,13 +1555,13 @@ impl EngineInput {
 
     pub(crate) fn plugins_dirty(&self, project: &Project) -> bool {
         self.plugins.as_ref().is_some_and(|plugins| {
-            plugins.states.iter().any(|(id, state)| {
+            plugins.states.iter().any(|(key, state)| {
                 state.handle.generation() != state.saved
                     && self
                         .sent
                         .project
-                        .clap_target(id)
-                        .zip(project.clap_target(id))
+                        .clap_sound_for_key(key)
+                        .zip(project.clap_sound_for_key(key))
                         .is_some_and(|(sent, sound)| sound.same_assignment(sent))
             })
         })
@@ -1610,9 +1605,11 @@ impl EngineInput {
         selected
             .into_iter()
             .filter_map(|(_, id, sound)| {
-                let handle = self.plugin_state_handle(id, sound)?;
+                let key = project.clap_key(id);
+                let handle = self.plugin_state_handle(&key, sound)?;
                 Some(snapshot_state(id, handle).map(|state| PluginCapture {
                     id: id.into(),
+                    key,
                     sound: sound.clone(),
                     state,
                     instance: handle.clone(),
@@ -1674,7 +1671,7 @@ impl EngineInput {
     fn param_edit_instance(&mut self, capture: &PluginCapture) -> &mut HostedState {
         self.plugins
             .as_mut()
-            .and_then(|plugins| plugins.states.get_mut(&capture.id))
+            .and_then(|plugins| plugins.states.get_mut(&capture.key))
             .filter(|state| state.handle.same_instance(&capture.instance))
             .expect("the session keeps the captured instance installed during the edit")
     }
@@ -1682,7 +1679,7 @@ impl EngineInput {
     pub(crate) fn acknowledge_plugins(&mut self, captures: &[PluginCapture]) {
         if let Some(plugins) = &mut self.plugins {
             for capture in captures {
-                if let Some(state) = plugins.states.get_mut(&capture.id)
+                if let Some(state) = plugins.states.get_mut(&capture.key)
                     && state.handle.same_instance(&capture.instance)
                     && state.holds(&capture.sound)
                 {
@@ -1778,13 +1775,13 @@ fn same_timeline(before: &Project, after: &Project) -> bool {
             .tracks()
             .iter()
             .zip(after.tracks())
-            .all(|(a, b)| a.id() == b.id() && a.kind() == b.kind() && a.clips() == b.clips())
+            .all(|(a, b)| a.key() == b.key() && a.clips() == b.clips())
 }
 
-fn first_track(project: &Project) -> Option<Arc<str>> {
+fn first_track(project: &Project) -> Option<TrackKey> {
     project
         .tracks()
         .iter()
         .find(|track| track.kind() == TrackKind::Notes)
-        .map(|track| Arc::from(track.id()))
+        .map(|track| track.key())
 }

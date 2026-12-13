@@ -6,6 +6,9 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+test-layout = []
+
 [dependencies]
 base64.workspace = true
 serde.workspace = true

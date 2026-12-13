@@ -512,7 +512,7 @@ fn live_reorder_and_bypass_keep_the_reduction_with_its_insert_id() {
     edit(&mut doc, "track add", &["bass"]);
     edit(&mut doc, "track patch", &["t1", "constant"]);
     let mut dry = Mixer::live(doc.project(), SAMPLE_RATE);
-    dry.keyboard("t1", 60, 127);
+    dry.keyboard(doc.project().tracks()[0].key(), 60, 127);
     edit(&mut doc, "track insert add", &["t1", "compressor"]);
     edit(
         &mut doc,
@@ -524,7 +524,7 @@ fn live_reorder_and_bypass_keep_the_reduction_with_its_insert_id() {
     edit(&mut doc, "track insert move", &["t1", "i3", "2"]);
     let pool = AudioPool::default();
     let mut live = Mixer::live(doc.project(), SAMPLE_RATE);
-    live.keyboard("t1", 60, 127);
+    live.keyboard(doc.project().tracks()[0].key(), 60, 127);
     let mut makeup = Compressor::new(
         CompressorSettings {
             ratio: 1.0,

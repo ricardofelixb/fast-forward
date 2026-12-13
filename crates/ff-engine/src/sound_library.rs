@@ -174,8 +174,9 @@ pub(crate) fn remove(kind: CatalogKind, reference: &str) -> Result<(), CommandEr
 pub(crate) fn prepare(
     project: &mut Project,
     command: &mut Command,
-    live: impl FnOnce(&str, &ClapSound) -> Option<StateHandle>,
+    live: impl FnOnce(&Project, &str, &ClapSound) -> Option<StateHandle>,
 ) -> Result<(), CommandError> {
+    let live = |id: &str, sound: &ClapSound| live(project, id, sound);
     let reference = match command {
         Command::AutomationSet {
             track,

@@ -19,8 +19,8 @@ pub mod view;
 
 #[derive(Debug, Default)]
 pub(crate) struct Roll {
-    editors: BTreeMap<String, Editor>,
-    active: Option<String>,
+    editors: BTreeMap<ff_core::TrackKey, Editor>,
+    active: Option<ff_core::TrackKey>,
     copied: BTreeSet<String>,
     load_generation: u64,
     velocity_hidden: bool,
@@ -148,15 +148,19 @@ impl Roll {
         if matches!(key, KeyAction::ToggleVelocityLane) {
             if self
                 .editors
-                .get(target.track.id())
+                .get(&target.track.key())
                 .is_none_or(|editor| editor.drag.is_none())
             {
                 self.velocity_hidden = !self.velocity_hidden;
             }
             return Ok(None);
         }
-        let Some(editor) = self.editors.get_mut(target.track.id()) else {
-            return Ok(None);
+        let Some(editor) = self.editors.get_mut(&target.track.key()) else {
+            // Key input can arrive before the first paint of a newly opened project.
+            return Ok((matches!(key, KeyAction::Paste)
+                && self.copied.is_empty()
+                && target.clip.is_some())
+            .then(|| Edit::Message(input::NOTHING_TO_PASTE.into())));
         };
         editor.sync(target);
         editor.keyboard(key, target, &mut self.copied, project)
@@ -165,7 +169,7 @@ impl Roll {
     pub(crate) fn quantize(&mut self, target: Option<Target<'_>>) -> EditResult {
         const EMPTY: &str = "Select notes to quantize";
         let Some((target, editor)) =
-            target.and_then(|target| Some((target, self.editors.get_mut(target.track.id())?)))
+            target.and_then(|target| Some((target, self.editors.get_mut(&target.track.key())?)))
         else {
             return Ok(Some(Edit::Message(EMPTY.into())));
         };
@@ -176,8 +180,13 @@ impl Roll {
         editor.timing(target.notes(), None, EMPTY)
     }
 
-    pub(crate) fn committed(&mut self, track: &str, length: Option<Ticks>, reply: &Value) {
-        if let Some(editor) = self.editors.get_mut(track) {
+    pub(crate) fn committed(
+        &mut self,
+        track: ff_core::TrackKey,
+        length: Option<Ticks>,
+        reply: &Value,
+    ) {
+        if let Some(editor) = self.editors.get_mut(&track) {
             if let Some(ids) = reply.get("notes").and_then(Value::as_array) {
                 editor.selected = ids
                     .iter()
@@ -237,12 +246,12 @@ impl Roll {
                 sense,
             )
         });
-        let id = target.map(|target| target.track.id());
-        if self.active.as_deref() != id {
+        let key = target.map(|target| target.track.key());
+        if self.active != key {
             if let Some(editor) = self.active.as_ref().and_then(|id| self.editors.get_mut(id)) {
                 editor.drag = None;
             }
-            self.active = id.map(str::to_owned);
+            self.active = key;
         }
         let lane_press = lane_response.as_ref().and_then(input::lane_press);
         let focus_on = |response: &egui::Response| response.clicked() || response.drag_started();
@@ -258,8 +267,7 @@ impl Roll {
         let mut edit = Ok(None);
         if let Some(target) = target {
             let notes = target.notes();
-            let track = target.track.id();
-            let editor = self.editors.entry(track.to_owned()).or_insert_with(|| {
+            let editor = self.editors.entry(target.track.key()).or_insert_with(|| {
                 let mut view = view::View::default();
                 view.row_height = row_height;
                 let pitch = view.center(notes, grid.height());

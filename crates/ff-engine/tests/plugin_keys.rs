@@ -6,7 +6,7 @@ mod engine;
 #[path = "support/plugin.rs"]
 mod plugin;
 
-use std::{fs, sync::atomic::Ordering};
+use std::sync::{Arc, atomic::Ordering};
 
 use ff_core::{Command, Document, Project, Ticks};
 use ff_engine::live::TransportCommand;
@@ -14,6 +14,12 @@ use ff_engine::live::TransportCommand;
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid command"))
         .expect("apply edit");
+}
+
+fn saved_gain(doc: &mut Document, track: &str, gain: u8) {
+    let source = doc.project().track(track).expect("fixture track").clone();
+    let state = [&[0, 255, 128, gain][..], &1.0_f64.to_le_bytes()].concat();
+    doc.capture_clap_state(&source, &Arc::from(state));
 }
 
 fn keys() -> Document {
@@ -176,7 +182,9 @@ fn swaps_follow_track_identity_without_leaking_old_keys() {
     edit(&mut doc, "track plugin", &["t2", "ff.fixture"]);
     edit(&mut doc, "track pan", &["t1", "-1"]);
     edit(&mut doc, "track pan", &["t2", "1"]);
+    edit(&mut doc, "track volume", &["t2", "-6"]);
     edit(&mut doc, "note add", &["t2", "67", "0", "8", "--vel", "30"]);
+    saved_gain(&mut doc, "t2", 64);
     let (mut live, mut input) = engine::new(doc.project(), 48_000);
     let mut midi = input.midi_router();
     let mut out = [[0.0; 2]; 600];
@@ -197,6 +205,7 @@ fn swaps_follow_track_identity_without_leaking_old_keys() {
     assert!(out[599][0] > 0.4);
 
     edit(&mut doc, "track plugin", &["t1", "ff.fixture.midi"]);
+    saved_gain(&mut doc, "t1", 120);
     input.update(doc.project());
     live.process(out.as_flattened_mut());
     assert_eq!(out[599][0].to_bits(), 0);
@@ -209,24 +218,29 @@ fn swaps_follow_track_identity_without_leaking_old_keys() {
     assert_eq!(ff_clap::fixture_instances(), (3, 1));
     assert!(out[599][0] > 0.4);
 
-    // Project order can change without changing IDs (there is no reorder command).
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("song.ffp");
-    doc.project().save(&path).unwrap();
-    let mut swapped: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    swapped["tracks"].as_array_mut().unwrap().swap(0, 1);
-    fs::write(&path, serde_json::to_vec(&swapped).unwrap()).unwrap();
-    doc = Document::new(Project::load(&path).unwrap());
+    // Simulate the next layer's positional swap, then reverse it. No command is exposed yet.
+    let before = doc.project();
+    let mut swapped = before.clone();
+    swapped.swap_test_tracks(0, 1);
+    let held = out[599][0].to_bits();
+    for (project, armed) in [(&swapped, "t2"), (before, "t1")] {
+        input.update(project);
+        assert_eq!(input.armed(), Some(armed));
+        live.process(out.as_flattened_mut());
+        input.reclaim();
+        assert!(out.iter().all(|frame| frame[0].to_bits() == held));
+        assert!(out.iter().all(|frame| frame[1].to_bits() == neighbor));
+        assert_eq!(ff_clap::fixture_instances(), (3, 1));
+    }
     edit(&mut doc, "track mute", &["t1", "on"]);
     input.update(doc.project());
     live.process(out.as_flattened_mut());
     assert_eq!(out[599][0].to_bits(), 0);
     assert!(out.iter().all(|frame| frame[1].to_bits() == neighbor));
-    assert_eq!(ff_clap::fixture_instances(), (3, 1));
     edit(&mut doc, "track mute", &["t1", "off"]);
     input.update(doc.project());
     live.process(out.as_flattened_mut());
-    assert!(out[599][0] > 0.4, "mute and reorder kept the held gate");
+    assert!(out[599][0] > 0.4, "mute kept the held gate");
     assert!(input.arm("t2"));
     live.process(out.as_flattened_mut());
     assert_eq!(out[599][0].to_bits(), 0);

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use ff_core::{CatalogFilter, ClapSound, Command, Track};
+use ff_core::{CatalogFilter, ClapSound, Command, Track, TrackKey};
 
 use super::{
     Display,
@@ -31,7 +31,7 @@ impl Direction {
 #[derive(Default)]
 pub(super) struct Presets {
     generation: u64,
-    targets: BTreeMap<String, String>,
+    targets: BTreeMap<TrackKey, String>,
 }
 
 impl Presets {
@@ -51,7 +51,7 @@ impl Presets {
             return;
         };
         match track.clap_sound() {
-            Some(sound) => self.step_clap(session, knobs, track.id(), sound, direction, display),
+            Some(sound) => self.step_clap(session, knobs, track, sound, direction, display),
             None => step_sound(session, &view, track, direction, display),
         }
     }
@@ -60,13 +60,13 @@ impl Presets {
         &mut self,
         session: &SessionHandle,
         knobs: &mut KnobControls,
-        track: &str,
+        track: &Track,
         sound: &ClapSound,
         direction: Direction,
         display: &mut Display,
     ) {
         let list = Command::PluginPresetList {
-            target: track.into(),
+            target: track.id().into(),
             find: None,
             no_wait: true,
         };
@@ -91,14 +91,14 @@ impl Presets {
         }
         let current = self
             .targets
-            .get(track)
+            .get(&track.key())
             .and_then(|target| refs.iter().position(|reference| reference == target));
         let target = refs[direction.step(current, refs.len())].to_owned();
-        self.targets.insert(track.into(), target.clone());
+        self.targets.insert(track.key(), target.clone());
         knobs.queue_clap(
             session,
             Edit {
-                track: track.into(),
+                track: track.key(),
                 sound: sound.clone(),
                 change: Change::Preset(target),
                 gesture: next_gesture(),

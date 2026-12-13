@@ -3,7 +3,7 @@ use std::sync::Arc;
 use ff_core::{Command, Document, Project, init_patch};
 use serde_json::{Value, json};
 
-use super::{AudioPool, Change, LiveChange, live_changes};
+use super::{AudioPool, Change, LiveChange, instrument_changes, live_changes};
 use crate::{Pcm, SAMPLE_RATE};
 
 const SAMPLE: &str = "audio/kick.wav";
@@ -88,8 +88,13 @@ fn changing_the_kit_assignment_or_pad_mapping_reloads_the_track() {
             "{assignment}"
         );
     }
-    data["kits"][0]["pads"][0]["pitch"] = json!(61);
-    assert!(reloads(&before, &project(data), (&pool, &pool)));
+    let mut doc = Document::new(before.clone());
+    edit(
+        &mut doc,
+        "kit pad set",
+        &["rack", "36", "init", "--pitch", "61"],
+    );
+    assert!(reloads(&before, doc.project(), (&pool, &pool)));
 }
 
 #[test]
@@ -101,7 +106,18 @@ fn changing_a_pad_patch_origin_reloads_even_with_the_same_graph() {
     let after = project(data);
     assert_eq!(before.patch("init").unwrap(), after.patch("init").unwrap());
     let pool = AudioPool::default();
-    assert!(reloads(before, &after, (&pool, &pool)));
+    // These two fixtures differ only in pad resolution. Compare the instruments
+    // directly so loading separate track identities cannot account for a rebuild.
+    let mut changes = Vec::new();
+    instrument_changes(
+        (before, &before.tracks()[0]),
+        (&after, &after.tracks()[0]),
+        0,
+        SAMPLE_RATE,
+        (&pool, &pool),
+        |change| changes.push(change),
+    );
+    assert!(matches!(changes.as_slice(), [Change::Patch(0, _)]));
 }
 
 #[test]

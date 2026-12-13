@@ -481,7 +481,7 @@ impl Capture {
                 "Release the existing input reader first.",
             ));
         }
-        project.track(&track)?;
+        feed.track = Some(project.track(&track)?.key());
         feed.attached = true;
         let route = self.route(track, project);
         feed.set_route(route);
@@ -493,8 +493,19 @@ impl Capture {
     }
 
     fn sync(&self, feed: &mut feed::ReadSide, project: &Project, force: bool) {
-        if let Some(old) = feed.route.as_ref().filter(|_| feed.attached) {
-            let route = self.route(old.track.clone(), project);
+        if let Some(old) = feed.route.as_mut().filter(|_| feed.attached) {
+            let target = if force {
+                // An explicit project open resets the reader against the new document.
+                let target = project.track(&old.track).ok();
+                feed.track = target.map(Track::key);
+                target
+            } else {
+                feed.track.and_then(|key| project.track_by_key(key))
+            };
+            if let Some(track) = target {
+                track.id().clone_into(&mut old.track);
+            }
+            let route = self.route_for(old.track.clone(), target);
             if force || *old != route {
                 feed.set_route(route);
             }
@@ -505,6 +516,10 @@ impl Capture {
 
     pub(crate) fn route(&self, track: String, project: &Project) -> InputRoute {
         let target = project.track(&track).ok();
+        self.route_for(track, target)
+    }
+
+    fn route_for(&self, track: String, target: Option<&Track>) -> InputRoute {
         let channel = target.and_then(Track::input_channel);
         let device = feed::device_state(self.status.state, self.status.reason);
         let state = match (target, channel, self.stream.as_ref()) {

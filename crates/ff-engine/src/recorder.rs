@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use ff_core::{Command, CommandError, Document, Ticks};
+use ff_core::{Command, CommandError, Document, Ticks, TrackKey};
 use rtrb::{Consumer, Producer, RingBuffer};
 
 use crate::{midi::MidiNote, transport::Clock};
@@ -46,7 +46,7 @@ enum Event {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Preview {
     pub(crate) serial: u64,
-    pub(crate) track: u64,
+    pub(crate) track: TrackKey,
     pub(crate) note: Recorded,
 }
 
@@ -156,12 +156,12 @@ impl Capture {
         }
     }
 
-    pub(crate) fn wrap(&mut self, beat: f64, track: Option<&str>) {
+    pub(crate) fn wrap(&mut self, beat: f64, track: Option<TrackKey>) {
         if self.active {
             self.boundary(beat, false);
             self.floor = None;
             if !self.pass.is_empty() {
-                let track = track_number(track.expect("a recording has an armed track"));
+                let track = track.expect("a recording has an armed track");
                 self.previews
                     .extend(self.pass.iter().map(|&(serial, note)| Preview {
                         serial,
@@ -194,7 +194,7 @@ impl Capture {
 
     pub(crate) fn replace_track(
         &mut self,
-        track: u64,
+        track: TrackKey,
         armed: bool,
         clock: Clock,
         frame: usize,
@@ -240,13 +240,6 @@ impl Capture {
     }
 }
 
-pub(crate) fn track_number(track: &str) -> u64 {
-    track
-        .strip_prefix('t')
-        .and_then(|number| number.parse().ok())
-        .expect("validated track ID")
-}
-
 #[derive(Debug)]
 pub(crate) struct Recorder {
     receive: Consumer<Event>,
@@ -256,13 +249,25 @@ pub(crate) struct Recorder {
 #[derive(Debug)]
 pub(crate) struct Pass {
     pub(crate) serials: Range<u64>,
-    pub(crate) track: String,
-    notes: Vec<Command>,
+    pub(crate) track: TrackKey,
+    notes: Vec<Recorded>,
 }
 
 impl Pass {
     pub(crate) fn commit(&mut self, document: &mut Document) -> Result<(), CommandError> {
-        document.execute_batch(std::mem::take(&mut self.notes))?;
+        let track = document.project().track_by_key(self.track).ok_or_else(|| {
+            CommandError::new(
+                "unknown_track",
+                "The recorded track no longer exists.",
+                "Pass an existing track ID, or add a track first.",
+            )
+        })?;
+        let commands: Vec<_> = self
+            .notes
+            .drain(..)
+            .map(|note| note.command(track.id()))
+            .collect();
+        document.execute_batch(commands)?;
         Ok(())
     }
 }
@@ -272,10 +277,10 @@ impl Recorder {
         while let Ok(event) = self.receive.pop() {
             let Some(take) = &mut self.take else { continue };
             match event {
-                Event::Note(note) => take.notes.push(note.command(&take.track)),
+                Event::Note(note) => take.notes.push(note),
                 Event::Boundary { first, end } => {
                     let notes = std::mem::take(&mut take.notes);
-                    let track = take.track.clone();
+                    let track = take.track;
                     if end {
                         self.take = None;
                     }
@@ -295,12 +300,12 @@ impl Recorder {
 
 #[derive(Debug)]
 pub(crate) struct Take {
-    track: String,
-    notes: Vec<Command>,
+    track: TrackKey,
+    notes: Vec<Recorded>,
 }
 
 impl Take {
-    pub(crate) const fn new(track: String) -> Self {
+    pub(crate) const fn new(track: TrackKey) -> Self {
         Self {
             track,
             notes: Vec::new(),

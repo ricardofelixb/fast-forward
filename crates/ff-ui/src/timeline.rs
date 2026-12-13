@@ -13,7 +13,7 @@ pub(crate) use paint::PaintState;
 use std::collections::BTreeMap;
 
 use egui::Rect;
-use ff_core::{Clip, Project, Ticks, Track, split_param_target};
+use ff_core::{Clip, Project, Ticks, Track, TrackKey, split_param_target};
 use view::{Rows, View, clip_at};
 
 use crate::param_catalog::ParamCatalog;
@@ -35,7 +35,7 @@ pub(crate) struct Timeline {
     preview: Option<input::Preview>,
     automation_cursor: Option<Ticks>,
     breakpoint_drag: Option<automation::BreakpointDrag>,
-    shown_targets: BTreeMap<String, String>,
+    shown_targets: BTreeMap<TrackKey, String>,
     pub(crate) params: ParamCatalog,
 }
 
@@ -88,7 +88,7 @@ impl Timeline {
 
     fn shown_target(&self, track: &Track) -> &str {
         self.shown_targets
-            .get(track.id())
+            .get(&track.key())
             .filter(|name| {
                 split_param_target(name).is_none()
                     || track.automation().iter().any(|lane| lane.target() == *name)
@@ -97,9 +97,9 @@ impl Timeline {
             .map_or("volume", String::as_str)
     }
 
-    pub(crate) fn show_target(&mut self, track: &str, target: String) {
+    pub(crate) fn show_target(&mut self, track: TrackKey, target: String) {
         self.breakpoint_drag = None;
-        self.shown_targets.insert(track.to_owned(), target);
+        self.shown_targets.insert(track, target);
     }
 
     fn next_target(&mut self, project: &Project, track: &Track) {
@@ -124,9 +124,9 @@ impl Timeline {
             .find(|name| name == shown)
             .and_then(|_| targets.next());
         if let Some(name) = next {
-            self.show_target(track.id(), name);
+            self.show_target(track.key(), name);
         } else {
-            self.shown_targets.remove(track.id());
+            self.shown_targets.remove(&track.key());
         }
     }
 
