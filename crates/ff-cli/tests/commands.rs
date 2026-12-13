@@ -92,6 +92,25 @@ fn generate_lists_available_models_without_a_runtime_or_song() {
 }
 
 #[test]
+fn generate_models_dir_reports_the_default_without_creating_it() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let cache = dir.join("cache");
+    let default = cache.join("fast-forward/models");
+    let args = ["generate", "models-dir", "--json"];
+    let output = fast_forward(dir, &args)
+        .env("XDG_CACHE_HOME", &cache)
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&ok(&args, output)).unwrap();
+    assert_eq!(
+        reply,
+        serde_json::json!({"path": default, "configured": false, "exists": false})
+    );
+    assert!(!cache.exists());
+}
+
+#[test]
 fn generate_checks_arguments_before_inference() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
