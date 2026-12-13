@@ -44,6 +44,8 @@ pub enum Call {
 pub enum Input {
     /// WM resize or plugin resize request.
     Resize(u32, u32),
+    /// Space pressed in the editor.
+    ToggleTransport,
     /// WM delete protocol.
     Close,
     /// Plugin visibility request.

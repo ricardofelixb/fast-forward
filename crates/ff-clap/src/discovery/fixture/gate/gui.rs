@@ -24,7 +24,7 @@ impl Main<'_> {
                 gui.closed(host, destroyed);
                 Ok(())
             }
-            Input::Close => Err(FAILURE),
+            Input::Close | Input::ToggleTransport => Err(FAILURE),
         }
     }
 
