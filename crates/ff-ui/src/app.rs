@@ -2046,6 +2046,7 @@ impl App {
                     }
                 }
             }
+            Ok(Some(TimelineAction::SeekIfStopped(command))) => self.seek_if_stopped(command),
             Ok(Some(TimelineAction::Prompt(prefix, value))) => {
                 self.error = false;
                 self.prompt
@@ -2087,7 +2088,8 @@ impl App {
                             .into(),
                         );
                     }
-                    PointAction::Seek(command) | PointAction::EditAutomation(Ok(command)) => {
+                    PointAction::Seek(command) => self.seek_if_stopped(command),
+                    PointAction::EditAutomation(Ok(command)) => {
                         self.execute(command.into());
                     }
                     PointAction::EditAutomation(Err(message)) => self.fail(message.into()),
@@ -2097,6 +2099,12 @@ impl App {
             }
             Ok(None) => {}
             Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    fn seek_if_stopped(&mut self, command: Command) {
+        if !self.handle.status().transport.playing {
+            self.execute(command.into());
         }
     }
 

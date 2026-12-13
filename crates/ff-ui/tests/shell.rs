@@ -228,6 +228,7 @@ fn window_close_over_shortcut_help_accepts_discard() {
 }
 
 const FIT_ALL_HELP_ROWS: f32 = 1240.0;
+const PLAY_HELP: &str = "Play from playhead / stop";
 
 #[test]
 fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
@@ -264,7 +265,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     let chord = ui.get_by_label("Ctrl+Shift+Z").rect();
     assert!((undo.left() - redo.left()).abs() < 1.0 && chord.right() < redo.left());
 
-    let first = ui.get_by_label("Play / stop").rect();
+    let first = ui.get_by_label(PLAY_HELP).rect();
     for label in [
         "Ctrl+O",
         "Open song",
@@ -320,7 +321,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     };
     ui.event(down());
     ui.run_steps(4);
-    assert_eq!(ui.get_by_label("Play / stop").rect(), first);
+    assert_eq!(ui.get_by_label(PLAY_HELP).rect(), first);
 
     ui.set_size(vec2(390.0, 280.0));
     ui.run_steps(4);

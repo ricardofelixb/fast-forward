@@ -128,7 +128,8 @@ if a desktop or MIME cache tool is missing.
 
 | Keys | Action |
 | --- | --- |
-| Space, R, Home | Play or stop, record, seek to beat zero |
+| Space | Play from the current playhead or stop in place |
+| R, Home | Record, seek to beat zero |
 | L, C, I, X | Toggle loop, click, patch panel, or mixer |
 | J / Down, K / Up | Select and arm the next or previous track |
 | A | Add a MIDI track |
@@ -171,7 +172,7 @@ then **Show all** for the full list. In the timeline:
 | `,` / `.` | Decrease or increase the clip's repeat count |
 | Delete / Backspace | Remove the clip, not the track |
 | Shift+L | Set the song loop range to the clip's full span |
-| Click a lane | Focus the timeline, select the track, and point at the clicked bar |
+| Click a lane | Select the track or clip; move the playhead to the clicked bar only when stopped |
 | Double-click an empty bar on a note track | Add a one-bar clip and arm its track |
 | Double-click a note clip | Open the piano roll drawer on that clip |
 | Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |
@@ -179,7 +180,7 @@ then **Show all** for the full list. In the timeline:
 | Drag an audio clip's left edge | Trim its start in bars; hold Alt to snap to beats |
 | Right-click a clip | Remove the clip |
 | Esc during a drag | Cancel without editing |
-| Click the ruler | Seek to the start of the clicked bar |
+| Click the ruler | Seek to the start of the clicked bar, even during playback |
 | Vertical wheel | Scroll tracks without arming a different track (also works over the track list) |
 | Horizontal wheel or Shift+wheel | Scroll bars |
 | Ctrl+wheel | Zoom time around the pointer; wheel up zooms in |

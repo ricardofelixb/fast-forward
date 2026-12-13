@@ -157,7 +157,7 @@ fn automation_mode_keeps_clip_pointer_gestures_read_only() {
 }
 
 #[test]
-fn clip_click_selects_and_seeks_and_right_click_only_removes_clips() {
+fn stopped_clip_click_selects_and_seeks_and_right_click_only_removes_clips() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "clip add", &["t2", "5", "3"]);
@@ -182,6 +182,23 @@ fn clip_click_selects_and_seeks_and_right_click_only_removes_clips() {
     assert_eq!(handle.status().undo_depth, base + 1);
     assert!(handle.snapshot().clip("c1").is_err());
     assert!((handle.status().transport.position - 4.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn playing_clip_click_selects_without_seeking() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t2", "5", "3"]);
+    execute(&handle, "play", &[]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let pos = pos2(bar.center().x + bar.width(), lane_y(&ui, "t2"));
+    click(&mut ui, pos, PointerButton::Primary, 1);
+    let status = handle.status();
+    assert!(status.transport.playing);
+    assert!(status.transport.position < 4.0);
+    assert_eq!(status.armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 2  c1");
 }
 
 fn begin_drag(ui: &mut Window, from: Pos2, to: Pos2) {

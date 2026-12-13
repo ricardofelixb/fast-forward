@@ -178,7 +178,7 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::Space],
         Modifiers::NONE,
-        ("Space", "Play / stop"),
+        ("Space", "Play from playhead / stop"),
         Action::Toggle("play", "stop", |s| s.transport.playing),
     ),
     Binding(

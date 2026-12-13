@@ -13,6 +13,7 @@ use crate::keys::TimelineShortcut as Shortcut;
 
 pub(crate) enum TimelineAction {
     Run(Request, AfterCommand),
+    SeekIfStopped(Command),
     Prompt(String, Option<String>),
     SearchParams(String),
     Refused(String),
@@ -620,7 +621,7 @@ impl Timeline {
             }),
             None if response.clicked_by(PointerButton::Primary) => {
                 let beat = self.view.beat_at(point.x - pane.left());
-                TimelineAction::run(seek(View::bar_of(beat))?)
+                TimelineAction::SeekIfStopped(seek(View::bar_of(beat))?)
             }
             _ => return Ok(None),
         };
