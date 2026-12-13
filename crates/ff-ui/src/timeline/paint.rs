@@ -189,6 +189,9 @@ impl Timeline {
                 } else {
                     palette.muted
                 };
+                if preview.duplicate && preview.allowed {
+                    painter.rect_filled(span, 0, color.gamma_multiply(0.2));
+                }
                 painter.rect_stroke(span, 0, (2.0, color), StrokeKind::Inside);
             }
         }

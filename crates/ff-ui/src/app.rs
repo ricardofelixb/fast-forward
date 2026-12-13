@@ -1298,6 +1298,12 @@ impl App {
                             continue;
                         }
                     };
+                    if matches!(shortcut, keys::TimelineShortcut::StepAudioGain(_))
+                        && (self.timeline.dragging()
+                            || ctx.input(|input| input.pointer.primary_down()))
+                    {
+                        continue;
+                    }
                     let (fresh, generation) = self.handle.snapshot_with_generation();
                     let armed = self.handle.status().armed;
                     let selected = self

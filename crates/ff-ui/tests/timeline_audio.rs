@@ -454,12 +454,12 @@ fn left_edge_trim_preserves_the_end_of_a_right_trimmed_clip() {
         pos,
         button: PointerButton::Primary,
         pressed,
-        modifiers: Modifiers::ALT,
+        modifiers: Modifiers::CTRL,
     };
     let depth = handle.status().undo_depth;
     for event in [
         Event::PointerMoved(from),
-        Event::ModifiersChanged(Modifiers::ALT),
+        Event::ModifiersChanged(Modifiers::CTRL),
         button(from, true),
         Event::PointerMoved(to),
     ] {
@@ -539,6 +539,7 @@ fn corner_handles_preview_and_commit_one_fade_each() {
         ui.event(Event::PointerMoved(to));
         if modifiers.ctrl {
             ui.key_press_modifiers(Modifiers::CTRL, Key::ArrowUp);
+            ui.event(Event::ModifiersChanged(modifiers));
         }
         ui.step();
         assert_eq!(fade(side), 0.0_f64.to_bits());

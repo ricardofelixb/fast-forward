@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Rect, Response, Ui};
+use egui::{CursorIcon, Event, Modifiers, MouseWheelUnit, PointerButton, Rect, Response, Ui};
 use ff_core::{CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKey, TrackKind, ValueError};
 use ff_engine::Request;
 
@@ -67,6 +67,7 @@ pub(super) struct Preview {
     span: Ticks,
     pub(super) end: f64,
     pub(super) allowed: bool,
+    pub(super) duplicate: bool,
     trim: Option<Trim>,
     pub(super) fade: Option<FadeEdit>,
 }
@@ -83,11 +84,12 @@ impl Drag {
         tracks: &[Arc<Track>],
         target: Option<usize>,
         beat: f64,
-        alt: bool,
+        mods: Modifiers,
         tempo: f64,
     ) -> Option<Preview> {
         let (source, clip) = self.source(tracks)?;
-        let step = if alt { 1.0 } else { Ticks::BAR.beats() };
+        let duplicate = self.part == ClipPart::Body && mods.alt;
+        let step = if mods.ctrl { 1.0 } else { Ticks::BAR.beats() };
         let snap = |beats: f64| (beats / step).round() * step;
         let delta = beat - self.grab;
         let mut start = clip.start();
@@ -133,7 +135,7 @@ impl Drag {
             .take_while(|other| {
                 end_tick.map_or_else(|| other.start().beats() < end, |end| other.start() < end)
             })
-            .any(|other| other.id() != self.clip);
+            .any(|other| duplicate || other.id() != self.clip);
         Some(Preview {
             lane,
             start,
@@ -144,6 +146,7 @@ impl Drag {
                 && !overlaps
                 && trim.as_ref().is_none_or(Trim::allowed)
                 && tracks[lane].kind() == tracks[source].kind(),
+            duplicate,
             trim,
             fade,
         })
@@ -170,6 +173,13 @@ impl Drag {
                     span: preview.span,
                 })
             });
+        }
+        if preview.duplicate {
+            return Some(TimelineAction::run(Command::ClipCopy {
+                clip: self.clip,
+                start: preview.start,
+                track: (track != self.track).then(|| track.to_owned()),
+            }));
         }
         if track == self.track && preview.start == clip.start() {
             return None;
@@ -427,6 +437,10 @@ impl Timeline {
         self.clip_anchor = Some(anchor);
     }
 
+    pub(crate) fn dragging(&self) -> bool {
+        self.drag.is_some() || self.breakpoint_drag.is_some()
+    }
+
     pub(crate) fn cancel_drag(&mut self) -> bool {
         self.preview = None;
         let clip = self.drag.take().is_some();
@@ -480,11 +494,13 @@ impl Timeline {
         tempo: f64,
     ) -> Option<TimelineAction> {
         let drag = self.drag.as_ref()?;
-        let (alt, down) = response
+        let (mods, down) = response
             .ctx
-            .input(|input| (input.modifiers.alt, input.pointer.primary_down()));
+            .input(|input| (input.modifiers, input.pointer.primary_down()));
         if drag.part != ClipPart::Body {
             response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
+        } else if mods.alt {
+            response.ctx.set_cursor_icon(CursorIcon::Copy);
         }
         self.preview = response.interact_pointer_pos().and_then(|point| {
             let target = match self.view.hit_test(response.rect, rows, tracks, point) {
@@ -492,7 +508,7 @@ impl Timeline {
                 _ => None,
             };
             let beat = self.view.beat_at(point.x - response.rect.left());
-            drag.preview(tracks, target, beat, alt, tempo)
+            drag.preview(tracks, target, beat, mods, tempo)
         });
         if response.drag_stopped_by(PointerButton::Primary) {
             return self.drag.take()?.finish(tracks, self.preview.take()?);
@@ -512,8 +528,7 @@ impl Timeline {
             let Some(point) = input.pointer.hover_pos() else {
                 return 0.0;
             };
-            if self.drag.is_some() || self.breakpoint_drag.is_some() || input.pointer.primary_down()
-            {
+            if self.dragging() || input.pointer.primary_down() {
                 return 0.0;
             }
             let x = (point.x - pane.left()).max(0.0);
