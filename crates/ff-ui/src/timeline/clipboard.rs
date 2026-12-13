@@ -121,3 +121,44 @@ fn clip_count(verb: &str, count: usize) -> String {
     let noun = if count == 1 { "clip" } else { "clips" };
     format!("{verb} {count} {noun}.")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ff_core::Document;
+
+    #[test]
+    fn paste_at_a_half_tick_keeps_adjacent_clips_abutting() {
+        let mut doc = Document::new(Project::new("Clipboard"));
+        for (name, args) in [
+            ("track add", &["Source"][..]),
+            ("track add", &["Target"][..]),
+            ("clip add", &["t1", "0", "0.3333333333333333"][..]),
+            ("clip add", &["t1", "0.3333333333333333", "1"][..]),
+        ] {
+            doc.execute(Command::parse_text(name, args).unwrap())
+                .unwrap();
+        }
+        let mut timeline = Timeline {
+            clip_selection: Some(["c1".into(), "c2".into()].into()),
+            ..Timeline::default()
+        };
+        let playhead = 11.5 / 960.0;
+        let TimelineAction::Copy(clips) =
+            timeline.clipboard_key(ClipboardKey::Copy, doc.project(), Some(0), playhead)
+        else {
+            panic!("copy the two selected clips");
+        };
+        timeline.store_clips(clips, "Copied");
+        let TimelineAction::Run(Request::Batch(batch), _) =
+            timeline.clipboard_key(ClipboardKey::Paste, doc.project(), Some(1), playhead)
+        else {
+            panic!("paste both clips");
+        };
+        doc.execute_numbered_batch(batch).unwrap();
+        let left = doc.project().clip("c3").unwrap().1;
+        let right = doc.project().clip("c4").unwrap().1;
+        assert_eq!(left.start(), Ticks::try_from(12.0 / 960.0).unwrap());
+        assert_eq!(left.end(), right.start());
+    }
+}
