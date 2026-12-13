@@ -45,3 +45,4 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 - The [sound and mix guide](references/sound-and-mix.md) turns requests like “darker” or “more space” into edits you can check.
 - The [targeted edits guide](references/targeted-edits.md) shows how to change one part and check which bars stayed the same.
 - The [generation guide](references/generation.md) shows how to prompt, place and check one locally generated instrument part.
+- The [stem splitting guide](references/stems.md) shows how to split an audio clip with Demucs and line up the stems.
