@@ -274,7 +274,10 @@ fn alt_drag_previews_and_duplicates_the_body_in_one_undo_step() {
     let to = from + vec2(2.0 * bar.width(), 0.0);
     ui.event(Event::ModifiersChanged(Modifiers::ALT));
     begin_drag(&mut ui, from, to);
-    assert_eq!(ui.output().platform_output.cursor_icon, egui::CursorIcon::Copy);
+    assert_eq!(
+        ui.output().platform_output.cursor_icon,
+        egui::CursorIcon::Copy
+    );
     assert!(has_outline(
         &ui,
         Palette::default().accent(),
@@ -566,4 +569,85 @@ fn prompt_blocks_double_click_in_a_lane() {
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     assert_eq!(handle.status().undo_depth, base);
     assert!(handle.snapshot().clip("c1").is_err());
+}
+
+#[test]
+fn clip_copy_pastes_a_snapshot_at_the_marker_not_the_cursor_or_head() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1"]);
+    execute(&handle, "clip loop", &["c1", "2"]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    click(&mut ui, from, PointerButton::Primary, 1);
+    let base = handle.status().undo_depth;
+    ui.key_press_modifiers(Modifiers::CTRL, Key::C);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base);
+    assert!(!handle.status().click);
+    execute(&handle, "clip remove", &["c1"]);
+
+    click(
+        &mut ui,
+        from + vec2(2.0 * bar.width(), 0.0),
+        PointerButton::Primary,
+        1,
+    );
+    ui.key_press(Key::ArrowRight);
+    ui.step();
+    execute(&handle, "seek", &["28"]);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::V);
+    ui.step();
+    let project = handle.snapshot();
+    let (track, clip) = project.clip("c2").unwrap();
+    assert_eq!(track.id(), "t1");
+    assert_eq!(clip.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(clip.loops(), 2);
+    assert_eq!(clip.notes()[0].id(), "n2");
+    assert_eq!(clip.notes()[0].start(), Ticks::try_from(9.0).unwrap());
+    assert_eq!(handle.status().undo_depth, base + 2);
+
+    ui.key_press(Key::C);
+    ui.step();
+    assert!(handle.status().click);
+}
+
+#[test]
+fn shift_selected_clips_keep_timing_and_track_gaps_when_cut_and_pasted() {
+    let handle = session();
+    for _ in 0..3 {
+        execute(&handle, "track add", &[]);
+    }
+    execute(&handle, "clip add", &["t1", "4", "4"]);
+    execute(&handle, "clip add", &["t3", "0", "4"]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let lower = pos2(bar.center().x, lane_y(&ui, "t3"));
+    let upper = pos2(bar.center().x + bar.width(), lane_y(&ui, "t1"));
+    click(&mut ui, lower, PointerButton::Primary, 1);
+    ui.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    click(&mut ui, upper, PointerButton::Primary, 1);
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    let base = handle.status().undo_depth;
+    ui.event(Event::Cut);
+    ui.step();
+    assert!(handle.snapshot().clip("c1").is_err());
+    assert!(handle.snapshot().clip("c2").is_err());
+    assert_eq!(handle.status().undo_depth, base + 1);
+
+    let target = pos2(bar.center().x + 3.0 * bar.width(), lane_y(&ui, "t2"));
+    click(&mut ui, target, PointerButton::Primary, 1);
+    ui.event(Event::Paste("unrelated text".into()));
+    ui.step();
+    let project = handle.snapshot();
+    for (id, lane, beat) in [("c3", "t2", 16.0), ("c4", "t4", 12.0)] {
+        let (track, clip) = project.clip(id).unwrap();
+        assert_eq!(track.id(), lane);
+        assert_eq!(clip.start(), Ticks::try_from(beat).unwrap());
+    }
+    assert_eq!(handle.status().undo_depth, base + 2);
+    execute(&handle, "undo", &[]);
+    assert!(handle.snapshot().clip("c3").is_err());
+    assert!(handle.snapshot().clip("c4").is_err());
 }

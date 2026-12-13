@@ -699,6 +699,52 @@ fn audio_gain_keys_step_the_selected_clip_with_one_undo_each() {
     assert_eq!(gain(), 0.0_f64.to_bits());
 }
 
+#[test]
+fn audio_clip_paste_refuses_note_tracks_and_preserves_audio_settings() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 16_000).to_str().unwrap()],
+    );
+    execute(&handle, "track add", &["destination", "--audio"]);
+    execute(&handle, "audio gain", &["c1", "-4"]);
+    execute(&handle, "audio fade", &["c1", "--in", "0.5", "--out", "1"]);
+    execute(&handle, "audio pitch", &["c1", "2", "--cents", "15"]);
+    execute(
+        &handle,
+        "audio swing",
+        &["c1", "--grid", "1/16", "--amount", "60"],
+    );
+    execute(&handle, "clip loop", &["c1", "2"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let clip = audio_rect(&ui);
+    click(&mut ui, clip.center());
+    ui.event(Event::Copy);
+    ui.step();
+
+    let x = clip.right() + clip.width() / 4.0;
+    for lane in ["t1 ", "t3 "] {
+        let y = ui.get_by_label_contains(lane).rect().center().y;
+        click(&mut ui, pos2(x, y));
+        press(&mut ui, Modifiers::CTRL, Key::V);
+        if lane == "t1 " {
+            ui.get_by_label_contains("t1 is a note track");
+            assert_eq!(handle.status().undo_depth, base);
+            assert!(handle.snapshot().clip("c2").is_err());
+        }
+    }
+    let project = handle.snapshot();
+    let original = project.clip("c1").unwrap().1;
+    let (track, copy) = project.clip("c2").unwrap();
+    assert_eq!(track.id(), "t3");
+    assert_eq!(copy.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(copy.span(), original.span());
+    assert_eq!(copy.audio(), original.audio());
+    assert_eq!(handle.status().undo_depth, base + 1);
+}
+
 fn assert_audio_span(handle: &SessionHandle, start: f64, length: f64, offset: f64) {
     let project = handle.snapshot();
     let (_, clip) = project.clip("c1").expect("imported clip");
