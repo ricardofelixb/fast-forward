@@ -167,6 +167,41 @@ fn wheel(ui: &mut Window, point: Pos2, unit: MouseWheelUnit, delta: Vec2, modifi
 }
 
 #[test]
+fn arrangement_click_sets_the_next_start_without_interrupting_playback() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    let bar = cursor(&ui);
+    let ruler_y = ui.get_by_label("bar 1").rect().center().y;
+    press(&mut ui, Key::Space);
+    click(
+        &mut ui,
+        pos2(bar.center().x + 2.0 * bar.width(), bar.center().y),
+    );
+    let transport = handle.status().transport;
+    assert!(transport.playing);
+    assert!(transport.position < 8.0, "lane click jumped the playhead");
+
+    click(
+        &mut ui,
+        pos2(bar.center().x + 4.0 * bar.width(), ruler_y),
+    );
+    assert!((16.0..20.0).contains(&handle.status().transport.position));
+    press(&mut ui, Key::Space);
+    let stopped = handle.status().transport;
+    assert!(!stopped.playing);
+
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::Space);
+    ui.step();
+    let resumed = handle.status().transport;
+    assert!(resumed.playing);
+    assert!((stopped.position..20.0).contains(&resumed.position));
+    press(&mut ui, Key::Space);
+    press(&mut ui, Key::Space);
+    assert!(handle.status().transport.playing);
+    assert!((8.0..12.0).contains(&handle.status().transport.position));
+}
+
+#[test]
 fn empty_lane_click_seeks_and_arms_while_ruler_click_only_seeks() {
     let handle = session();
     execute(&handle, "track add", &[]);
