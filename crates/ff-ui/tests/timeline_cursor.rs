@@ -167,19 +167,28 @@ fn wheel(ui: &mut Window, point: Pos2, unit: MouseWheelUnit, delta: Vec2, modifi
 }
 
 #[test]
-fn arrangement_click_sets_the_next_start_without_interrupting_playback() {
+fn space_plays_from_a_stopped_click_and_resumes_from_the_stop_point() {
     let handle = session();
     let mut ui = frame(&handle);
     let bar = cursor(&ui);
     let ruler_y = ui.get_by_label("bar 1").rect().center().y;
-    press(&mut ui, Key::Space);
     click(
         &mut ui,
         pos2(bar.center().x + 2.0 * bar.width(), bar.center().y),
     );
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
+    press(&mut ui, Key::Space);
+    assert!(handle.status().transport.playing);
+    assert!((8.0..12.0).contains(&handle.status().transport.position));
+
+    click(
+        &mut ui,
+        pos2(bar.center().x + 3.0 * bar.width(), bar.center().y),
+    );
     let transport = handle.status().transport;
     assert!(transport.playing);
-    assert!(transport.position < 8.0, "lane click jumped the playhead");
+    assert!(transport.position < 12.0, "lane click jumped the playhead");
+    ui.get_by_label("bar 4");
 
     click(&mut ui, pos2(bar.center().x + 4.0 * bar.width(), ruler_y));
     assert!((16.0..20.0).contains(&handle.status().transport.position));
@@ -189,13 +198,11 @@ fn arrangement_click_sets_the_next_start_without_interrupting_playback() {
 
     ui.key_press_modifiers(Modifiers::SHIFT, Key::Space);
     ui.step();
+    assert_eq!(handle.status().transport, stopped);
+    press(&mut ui, Key::Space);
     let resumed = handle.status().transport;
     assert!(resumed.playing);
     assert!((stopped.position..20.0).contains(&resumed.position));
-    press(&mut ui, Key::Space);
-    press(&mut ui, Key::Space);
-    assert!(handle.status().transport.playing);
-    assert!((8.0..12.0).contains(&handle.status().transport.position));
 }
 
 #[test]
