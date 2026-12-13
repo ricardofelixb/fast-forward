@@ -41,14 +41,7 @@ fn cli_controls_the_silent_playhead() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let commands: Value = serde_json::from_slice(&run(root, &["commands", "--json"])).unwrap();
-    for name in [
-        "play",
-        "resume",
-        "stop",
-        "seek",
-        "insert-marker",
-        "audio buffer",
-    ] {
+    for name in ["play", "stop", "seek", "audio buffer"] {
         assert!(
             commands["commands"].as_array().unwrap().iter().any(|spec| {
                 spec["name"] == name && spec["kind"] == "session" && spec["needs_app"] == true
@@ -115,15 +108,6 @@ fn cli_controls_the_silent_playhead() {
     assert_eq!(status()["transport"]["position"], 0.0);
     run(root, &["seek", "8"]);
     assert_eq!(status()["transport"]["position"], 8.0);
-    run(root, &["insert-marker", "16"]);
-    let marked = status();
-    assert_eq!(marked["transport"]["insert_marker"], 16.0);
-    assert_eq!(marked["transport"]["position"], 8.0);
-    run(root, &["resume"]);
-    assert!((8.0..12.0).contains(&status()["transport"]["position"].as_f64().unwrap()));
-    run(root, &["stop"]);
-    run(root, &["play"]);
-    assert!((16.0..20.0).contains(&status()["transport"]["position"].as_f64().unwrap()));
     assert_eq!(status()["undo_depth"], 0);
     run(root, &["quit"]);
     assert!(server.0.wait().unwrap().success());

@@ -228,7 +228,7 @@ fn window_close_over_shortcut_help_accepts_discard() {
 }
 
 const FIT_ALL_HELP_ROWS: f32 = 1240.0;
-const PLAY_HELP: &str = "Play from insert marker / stop";
+const PLAY_HELP: &str = "Play from playhead / stop";
 
 #[test]
 fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {

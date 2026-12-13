@@ -178,14 +178,8 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::Space],
         Modifiers::NONE,
-        ("Space", "Play from insert marker / stop"),
+        ("Space", "Play from playhead / stop"),
         Action::Toggle("play", "stop", |s| s.transport.playing),
-    ),
-    Binding(
-        &[Key::Space],
-        Modifiers::SHIFT,
-        ("Shift+Space", "Continue from the stop point"),
-        Action::Run("resume", &[]),
     ),
     Binding(
         &[Key::R],

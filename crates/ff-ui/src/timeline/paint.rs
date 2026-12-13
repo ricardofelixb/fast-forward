@@ -198,18 +198,6 @@ impl Timeline {
                 painter.vline(x, pane.y_range(), (1.0, palette.foreground));
             }
         }
-        let marker = pane.left() + view.x_of(transport.insert_marker);
-        if pane.x_range().contains(marker) {
-            let top = ruler.bottom();
-            let ink = Stroke::new(2.0, palette.cyan);
-            painter.extend(Shape::dashed_line(
-                &[pos2(marker, top), pos2(marker, pane.bottom())],
-                ink,
-                4.0,
-                4.0,
-            ));
-            painter.hline(marker - 4.0..=marker + 4.0, top + 1.0, ink);
-        }
         let head = pane.left() + view.x_of(transport.position);
         if pane.x_range().contains(head) {
             let color = if state.status.recording {

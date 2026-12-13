@@ -13,6 +13,7 @@ use crate::keys::TimelineShortcut as Shortcut;
 
 pub(crate) enum TimelineAction {
     Run(Request, AfterCommand),
+    SeekIfStopped(Command),
     Prompt(String, Option<String>),
     SearchParams(String),
     Refused(String),
@@ -29,7 +30,7 @@ pub(crate) enum TimelineAction {
 
 pub(crate) enum PointAction {
     Stay,
-    InsertMarker(Ticks),
+    Seek(Command),
     Add(Ticks),
     EditAutomation(Result<Command, &'static str>),
     AudioClip(String),
@@ -595,7 +596,7 @@ impl Timeline {
                     start: clip.start(),
                 });
                 let next = if !double {
-                    PointAction::InsertMarker(Ticks::try_from(self.cursor_beat())?)
+                    PointAction::Seek(seek(self.bar)?)
                 } else if let Some(clip) = clip {
                     if clip.audio().is_some() {
                         PointAction::AudioClip(clip.id().to_owned())
@@ -620,9 +621,7 @@ impl Timeline {
             }),
             None if response.clicked_by(PointerButton::Primary) => {
                 let beat = self.view.beat_at(point.x - pane.left());
-                TimelineAction::run(Command::InsertMarker {
-                    beat: Ticks::try_from(View::beat_of_bar(View::bar_of(beat)))?,
-                })
+                TimelineAction::SeekIfStopped(seek(View::bar_of(beat))?)
             }
             _ => return Ok(None),
         };

@@ -2046,6 +2046,7 @@ impl App {
                     }
                 }
             }
+            Ok(Some(TimelineAction::SeekIfStopped(command))) => self.seek_if_stopped(command),
             Ok(Some(TimelineAction::Prompt(prefix, value))) => {
                 self.error = false;
                 self.prompt
@@ -2087,9 +2088,7 @@ impl App {
                             .into(),
                         );
                     }
-                    PointAction::InsertMarker(beat) => {
-                        self.execute(Command::InsertMarker { beat }.into());
-                    }
+                    PointAction::Seek(command) => self.seek_if_stopped(command),
                     PointAction::EditAutomation(Ok(command)) => {
                         self.execute(command.into());
                     }
@@ -2100,6 +2099,12 @@ impl App {
             }
             Ok(None) => {}
             Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    fn seek_if_stopped(&mut self, command: Command) {
+        if !self.handle.status().transport.playing {
+            self.execute(command.into());
         }
     }
 
@@ -2292,7 +2297,7 @@ impl App {
 }
 
 fn playback_warnings(name: &str, value: &Value) -> Option<String> {
-    if !matches!(name, "play" | "resume" | "record") {
+    if !matches!(name, "play" | "record") {
         return None;
     }
     let warnings = value["warnings"].as_array()?;

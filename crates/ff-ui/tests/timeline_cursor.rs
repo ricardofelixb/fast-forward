@@ -206,7 +206,7 @@ fn space_plays_from_a_stopped_click_and_resumes_from_the_stop_point() {
 }
 
 #[test]
-fn empty_lane_click_sets_the_marker_and_arms_while_ruler_click_only_seeks() {
+fn empty_lane_click_seeks_and_arms_while_ruler_click_only_seeks() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let base = handle.status().undo_depth;
@@ -223,44 +223,35 @@ fn empty_lane_click_sets_the_marker_and_arms_while_ruler_click_only_seeks() {
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 3");
     assert!(lane.y_range().contains(cursor(&ui).center().y));
-    let transport = handle.status().transport;
-    assert!((transport.insert_marker - 8.0).abs() < f64::EPSILON);
-    assert!(transport.position.abs() < f64::EPSILON);
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
 
     click(
         &mut ui,
         pos2(start.center().x + 4.0 * start.width(), ruler_y),
     );
-    let transport = handle.status().transport;
-    assert!((transport.position - 16.0).abs() < f64::EPSILON);
-    assert!((transport.insert_marker - 8.0).abs() < f64::EPSILON);
+    assert!((handle.status().transport.position - 16.0).abs() < f64::EPSILON);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 3");
     assert_eq!(handle.status().undo_depth, base);
 }
 
 #[test]
-fn clicking_below_tracks_sets_the_marker_without_changing_the_selection() {
+fn clicking_below_tracks_seeks_only_when_stopped_without_changing_selection() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "track arm", &["t2"]);
     let mut ui = frame(&handle);
     let start = cursor(&ui);
     let lane = ui.get_by_label_contains("t2 ").rect();
-    execute(&handle, "play", &[]);
-    assert!(handle.status().transport.position < 8.0);
+    let y = lane.bottom() + lane.height();
+    click(&mut ui, pos2(start.center().x + 2.0 * start.width(), y));
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
 
-    click(
-        &mut ui,
-        pos2(
-            start.center().x + 2.0 * start.width(),
-            lane.bottom() + lane.height(),
-        ),
-    );
+    execute(&handle, "play", &[]);
+    click(&mut ui, pos2(start.center().x + 4.0 * start.width(), y));
     let status = handle.status();
     assert!(status.transport.playing);
-    assert!((status.transport.insert_marker - 8.0).abs() < f64::EPSILON);
-    assert!(status.transport.position < 8.0);
+    assert!((8.0..12.0).contains(&status.transport.position));
     assert_eq!(status.armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 1");
 }

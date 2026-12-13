@@ -759,13 +759,9 @@ impl Session {
                 Ok(json!({"command":command.spec().name}))
             }
             Command::Record => self.record(),
-            Command::Play => self.transport("play", TransportCommand::PlayFromMarker),
-            Command::Resume => self.transport("resume", TransportCommand::Play),
+            Command::Play => self.transport("play", TransportCommand::Play),
             Command::Stop => self.transport("stop", TransportCommand::Stop),
             Command::Seek { beat } => self.transport("seek", TransportCommand::Seek(beat)),
-            Command::InsertMarker { beat } => {
-                self.transport("insert-marker", TransportCommand::InsertMarker(beat))
-            }
             Command::Undo | Command::Redo => {
                 self.history(matches!(command, Command::Redo), assignments)
             }
@@ -1175,7 +1171,7 @@ impl Session {
     fn transport(&mut self, name: &str, command: TransportCommand) -> Result<Value, RequestError> {
         self.engine.transport(command);
         self.await_audio()?;
-        Ok(if matches!(name, "play" | "resume") {
+        Ok(if name == "play" {
             self.playback_reply(name)
         } else {
             json!({"command":name})
@@ -1399,10 +1395,8 @@ fn changes_live_status(request: &Request) -> bool {
         request,
         Request::Command(
             Command::Play
-                | Command::Resume
                 | Command::Stop
                 | Command::Seek { .. }
-                | Command::InsertMarker { .. }
                 | Command::TrackArm { .. }
                 | Command::Record
                 | Command::ClickOn

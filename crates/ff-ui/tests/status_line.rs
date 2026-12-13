@@ -94,7 +94,6 @@ fn row() -> Harness<'static, Status> {
         transport: TransportStatus {
             playing: false,
             position: 3.0,
-            insert_marker: 0.0,
             tempo: 20.0,
             loop_region: Loop {
                 on: true,

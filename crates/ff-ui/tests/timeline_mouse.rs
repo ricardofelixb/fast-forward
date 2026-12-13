@@ -157,7 +157,7 @@ fn automation_mode_keeps_clip_pointer_gestures_read_only() {
 }
 
 #[test]
-fn clip_click_selects_and_sets_the_marker_and_right_click_only_removes_clips() {
+fn stopped_clip_click_selects_and_seeks_and_right_click_only_removes_clips() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "clip add", &["t2", "5", "3"]);
@@ -171,9 +171,7 @@ fn clip_click_selects_and_sets_the_marker_and_right_click_only_removes_clips() {
     release(&mut ui, pos);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     assert_eq!(handle.status().undo_depth, base);
-    let transport = handle.status().transport;
-    assert!((transport.insert_marker - 4.0).abs() < f64::EPSILON);
-    assert!(transport.position.abs() < f64::EPSILON);
+    assert!((handle.status().transport.position - 4.0).abs() < f64::EPSILON);
     ui.get_by_label("bar 2  c1");
 
     let empty = pos + vec2(bar.width(), 0.0);
@@ -183,8 +181,24 @@ fn clip_click_selects_and_sets_the_marker_and_right_click_only_removes_clips() {
     click(&mut ui, pos, PointerButton::Secondary, 1);
     assert_eq!(handle.status().undo_depth, base + 1);
     assert!(handle.snapshot().clip("c1").is_err());
-    assert!((handle.status().transport.insert_marker - 4.0).abs() < f64::EPSILON);
-    assert!(handle.status().transport.position.abs() < f64::EPSILON);
+    assert!((handle.status().transport.position - 4.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn playing_clip_click_selects_without_seeking() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t2", "5", "3"]);
+    execute(&handle, "play", &[]);
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let pos = pos2(bar.center().x + bar.width(), lane_y(&ui, "t2"));
+    click(&mut ui, pos, PointerButton::Primary, 1);
+    let status = handle.status();
+    assert!(status.transport.playing);
+    assert!(status.transport.position < 4.0);
+    assert_eq!(status.armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 2  c1");
 }
 
 fn begin_drag(ui: &mut Window, from: Pos2, to: Pos2) {
@@ -208,12 +222,11 @@ fn has_outline(ui: &Window, color: Color32, left: f32, right: f32, y: f32) -> bo
 }
 
 #[test]
-fn body_drag_moves_clip_and_notes_without_moving_the_marker() {
+fn body_drag_moves_clip_and_notes_without_seeking() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "note add", &["t1", "C4", "1", "1"]);
     execute(&handle, "seek", &["16"]);
-    execute(&handle, "insert-marker", &["12"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
@@ -237,9 +250,7 @@ fn body_drag_moves_clip_and_notes_without_moving_the_marker() {
     assert!((handle.status().transport.position - 16.0).abs() < f64::EPSILON);
 
     release(&mut ui, to);
-    let transport = handle.status().transport;
-    assert!((transport.position - 16.0).abs() < f64::EPSILON);
-    assert!((transport.insert_marker - 12.0).abs() < f64::EPSILON);
+    assert!((handle.status().transport.position - 16.0).abs() < f64::EPSILON);
     let project = handle.snapshot();
     let (_, clip) = project.clip("c1").unwrap();
     assert_eq!(clip.start(), Ticks::try_from(8.0).unwrap());
@@ -252,7 +263,7 @@ fn body_drag_moves_clip_and_notes_without_moving_the_marker() {
 }
 
 #[test]
-fn dragging_empty_timeline_space_does_not_move_the_marker() {
+fn dragging_empty_timeline_space_does_not_seek() {
     let handle = session();
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
@@ -263,9 +274,7 @@ fn dragging_empty_timeline_space_does_not_move_the_marker() {
         begin_drag(&mut ui, from, to);
         assert!(handle.status().transport.position.abs() < f64::EPSILON);
         release(&mut ui, to);
-        let transport = handle.status().transport;
-        assert!(transport.position.abs() < f64::EPSILON);
-        assert!(transport.insert_marker.abs() < f64::EPSILON);
+        assert!(handle.status().transport.position.abs() < f64::EPSILON);
     }
 }
 

@@ -4,7 +4,7 @@
 #[path = "support/engine.rs"]
 mod engine;
 
-use ff_core::{Command, Document, Project};
+use ff_core::{Command, Document, Project, Ticks};
 use ff_dsp::{SAMPLE_RATE, render};
 use ff_engine::live::TransportCommand;
 
@@ -94,17 +94,14 @@ fn loop_restarts_the_note_on_the_same_sample_each_time() {
 #[test]
 fn stopped_frames_do_not_expire_the_loop_before_play() {
     let project = song(&[("loop set", &["2", "3"]), ("loop on", &[])]);
-    for command in [TransportCommand::Play, TransportCommand::PlayFromMarker] {
+    for start in [0.0, 1.0] {
         let (mut engine, mut input) = engine::new(&project, SAMPLE_RATE);
+        input.transport(TransportCommand::Seek(Ticks::try_from(start).unwrap()));
         engine.process(&mut vec![0.0; SAMPLE_RATE as usize * 4]);
 
-        input.transport(command);
+        input.transport(TransportCommand::Play);
         engine.process(&mut vec![0.0; SAMPLE_RATE as usize / 2]);
-        let position = input.status().position;
-        assert!(
-            (position - 0.5).abs() < 1e-12,
-            "{command:?} reached {position}"
-        );
+        assert!((input.status().position - (start + 0.5)).abs() < 1e-12);
     }
 }
 

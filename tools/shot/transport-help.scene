@@ -1,5 +1,0 @@
-# Show the global transport shortcuts alongside the timeline keys.
-ff track add Lead
-key Tab
-key question
-key Return

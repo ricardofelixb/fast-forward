@@ -12,8 +12,6 @@ The user runs `fast-forward open song.ffp` to open the window. There is one sess
 
 If no session is running, you can start `fast-forward serve song.ffp` in the background to play a draft through the speakers. Use `fast-forward serve --no-audio --no-midi` when you don't want to open any devices. Transport commands such as `fast-forward play` and `fast-forward stop` still work without audio.
 
-Use `fast-forward insert-marker 8` to set where `fast-forward play` starts without moving the playhead. The marker defaults to beat zero and is reported as `transport.insert_marker` in `fast-forward status --json`. Use `fast-forward resume` to continue from the stopped playhead (or after a stopped `seek`). `fast-forward seek 8` moves the playhead immediately without changing the marker. Both `play` and `resume` report playback warnings.
-
 `launcher install` needs no session and registers `.ffp` songs. Its JSON includes the `mime` package path. Both launcher commands list missing cache tools in `missing_tools`.
 
 ## Check a Komplete Kontrol keyboard

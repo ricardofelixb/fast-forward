@@ -161,7 +161,7 @@ pub(crate) fn listening(socket: &Path) -> Result<()> {
 
 pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
     if matches!(command, "patch list" | "patch show")
-        || (matches!(command, "play" | "resume" | "record") && !json)
+        || (matches!(command, "play" | "record") && !json)
     {
         write_warnings(&mut data)?;
     }

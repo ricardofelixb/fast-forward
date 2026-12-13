@@ -24,7 +24,7 @@ Use `fast-forward -p song.ffp clip span c1 10` to stop a four-beat clip halfway 
 
 Run `fast-forward -p song.ffp render draft.wav` and give the user the path to `draft.wav` for their player. An unchanged project rendered with the same settings gives the same samples.
 
-In a live session with audio enabled, use `fast-forward insert-marker 0`, then `fast-forward play`. To audition a section on repeat, set its beat range with `fast-forward loop set 0 16` and enable it with `fast-forward loop on`. Use `fast-forward stop` to stop playback.
+In a live session with audio enabled, use `fast-forward seek 0`, then `fast-forward play`. To audition a section on repeat, set its beat range with `fast-forward loop set 0 16` and enable it with `fast-forward loop on`. Use `fast-forward stop` to stop playback.
 
 ## 5. Check
 

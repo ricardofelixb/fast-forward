@@ -205,7 +205,6 @@ fn assert_ticks_and_grid(ui: &Window) {
 fn filled_playhead_triangle_meets_the_transport_line() {
     let handle = session();
     execute(&handle, "seek", &["8"]);
-    execute(&handle, "insert-marker", &["8"]);
     let mut ui = frame(&handle);
     let ruler = ruler(&ui);
     let style = Palette::default().visuals();
@@ -235,67 +234,10 @@ fn filled_playhead_triangle_meets_the_transport_line() {
             })
             .expect("filled triangle in the ruler");
         assert!((marker.y - ruler.bottom()).abs() < 0.01);
-        assert!(
-            vertical_lines(&ui, color)
-                .any(|[top, bottom]| { (top - *marker).length() < 0.01 && bottom.y > top.y })
-        );
-    }
-}
-
-#[test]
-fn transport_lines_stay_within_the_track_rows() {
-    let handle = session();
-    execute(&handle, "track add", &[]);
-    execute(&handle, "seek", &["8"]);
-    execute(&handle, "insert-marker", &["12"]);
-    let mut ui = frame(&handle);
-    let ruler = ruler(&ui);
-    let palette = Palette::default();
-    let first_lane = fills(&ui, palette.visuals().faint_bg_color)
-        .find(|rect| {
-            (rect.top() - ruler.bottom()).abs() < 0.01
-                && (rect.width() - ruler.width()).abs() < 0.01
-        })
-        .expect("the first track's grid background");
-    for has_tracks in [true, false] {
-        let bottom = ruler.bottom()
-            + if has_tracks {
-                2.0 * first_lane.height()
-            } else {
-                0.0
-            };
-        for color in [palette.accent(), Color32::from_rgb(95, 215, 215)] {
-            let ends = ui.output().shapes.iter().filter_map(|shape| {
-                let Shape::LineSegment {
-                    points: [start, end],
-                    stroke,
-                } = shape.shape
-                else {
-                    return None;
-                };
-                (stroke.color == color
-                    && ruler.x_range().contains(start.x)
-                    && (start.x - end.x).abs() < 0.01
-                    && end.y > ruler.bottom())
-                .then_some(end.y.min(shape.clip_rect.bottom()))
-            });
-            let end = ends.max_by(f32::total_cmp).unwrap_or(ruler.bottom());
-            assert!(
-                end <= bottom + 0.01,
-                "{color:?} ends at {end}, row at {bottom}"
-            );
-            if has_tracks {
-                assert!(
-                    end > bottom - 8.0,
-                    "{color:?} does not reach the last track"
-                );
-            }
-        }
-        if has_tracks {
-            execute(&handle, "track remove", &["t2"]);
-            execute(&handle, "track remove", &["t1"]);
-            ui.step();
-        }
+        assert!(vertical_lines(&ui, color).any(|[top, bottom]| {
+            (top - *marker).length() < 0.01
+                && bottom.y > ui.get_by_label_contains("t1 ").rect().bottom()
+        }));
     }
 }
 

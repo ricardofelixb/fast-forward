@@ -261,7 +261,7 @@ impl Bindings {
     ) {
         let command = match action {
             Action::TogglePlay if session.status().transport.playing => Command::Stop,
-            Action::TogglePlay => Command::Resume,
+            Action::TogglePlay => Command::Play,
             Action::Restart => {
                 let project = session.snapshot();
                 let region = project.loop_region();
@@ -277,7 +277,7 @@ impl Bindings {
                 {
                     return;
                 }
-                Command::Resume
+                Command::Play
             }
             Action::Record => Command::Record,
             Action::Stop => Command::Stop,
