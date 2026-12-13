@@ -39,9 +39,25 @@ impl StateHandle {
     /// # Errors
     /// Returns an error if the instance, embedded GUI or X display is unavailable.
     pub fn show_editor(&self) -> Result<(), EditorError> {
+        self.open_editor(None)
+    }
+
+    /// Opens or raises the editor and sends unmodified Space presses as transport toggles.
+    /// A full or disconnected channel drops the notification without blocking the CLAP owner.
+    ///
+    /// # Errors
+    /// Returns an error if the instance, embedded GUI or X display is unavailable.
+    pub fn show_editor_with_transport(
+        &self,
+        toggle: mpsc::SyncSender<()>,
+    ) -> Result<(), EditorError> {
+        self.open_editor(Some(toggle))
+    }
+
+    fn open_editor(&self, toggle: Option<mpsc::SyncSender<()>>) -> Result<(), EditorError> {
         let (reply, result) = mpsc::sync_channel(0);
         self.owner
-            .send(Message::Show(self.token, reply))
+            .send(Message::Show(self.token, toggle, reply))
             .map_err(|_disconnected| EditorError::NoLiveInstance)?;
         result
             .recv()
@@ -112,12 +128,14 @@ trait Window {
     fn resize(&self, size: GuiSize) -> WindowResult<()>;
     fn visible(&self, shown: bool) -> WindowResult<()>;
     fn raise(&self) -> WindowResult<()>;
+    fn enable_transport(&self) {}
     fn event(&self) -> WindowResult<Option<Event>>;
 }
 
 enum Event {
     Close,
     Resize(GuiSize),
+    ToggleTransport,
 }
 
 pub(super) struct Editor {
@@ -126,9 +144,17 @@ pub(super) struct Editor {
     size: GuiSize,
     minimum: GuiSize,
     shown: bool,
+    transport: Option<mpsc::SyncSender<()>>,
 }
 
 impl Editor {
+    fn enable_transport(&mut self, transport: Option<mpsc::SyncSender<()>>) {
+        if let Some(transport) = transport {
+            self.window.enable_transport();
+            self.transport = Some(transport);
+        }
+    }
+
     fn visibility(
         &mut self,
         plugin: PluginMainThreadHandle<'_>,
@@ -213,6 +239,11 @@ impl Editor {
             Some(Event::Resize(size)) if pending.resize.is_none() => {
                 self.resize_from_wm(plugin, size)?;
             }
+            Some(Event::ToggleTransport) if self.shown => {
+                if let Some(transport) = &self.transport {
+                    let _queued = transport.try_send(());
+                }
+            }
             _ => {}
         }
         if let Some(size) = pending.resize {
@@ -233,12 +264,16 @@ impl Editor {
 }
 
 impl Active {
-    pub(super) fn show_editor(&mut self) -> Result<(), EditorError> {
+    pub(super) fn show_editor(
+        &mut self,
+        transport: Option<mpsc::SyncSender<()>>,
+    ) -> Result<(), EditorError> {
         if self.offline {
             return Err(EditorError::NoLiveInstance);
         }
         self.service_editor();
         if let Some(editor) = &mut self.editor {
+            editor.enable_transport(transport);
             let result = editor
                 .visibility(self.instance.0.plugin_handle(), true)
                 .and_then(|()| Ok(editor.window.raise()?));
@@ -279,7 +314,9 @@ impl Active {
                 height: 1,
             },
             shown: false,
+            transport: None,
         };
+        editor.enable_transport(transport);
         let result = (|| {
             editor.size = gui
                 .get_size(&plugin)

@@ -107,6 +107,7 @@ pub struct Session {
     engine: EngineInput,
     midi: Option<Ports>,
     controller: Arc<RwLock<ControllerStatus>>,
+    editor_transport: mpsc::SyncSender<()>,
     capture_error: Option<RequestError>,
 }
 
@@ -282,8 +283,11 @@ impl Session {
         let input_backend =
             (!audio.no_audio).then(|| -> Box<dyn InputBackend> { Box::new(backend) });
         let controller = Arc::new(RwLock::new(ControllerStatus::default()));
+        // The CLAP owner must not wait for a session that can be waiting on it.
+        let (editor_transport, editor_keys) = mpsc::sync_channel(8);
         let mut session = Self {
             controller: Arc::clone(&controller),
+            editor_transport,
             document: Document::new(project),
             load_generation: 0,
             project_path,
@@ -313,17 +317,13 @@ impl Session {
                         midi.poll();
                     }
                     session.poll_recording(&published, &callbacks);
+                    if editor_keys.try_recv().is_ok() {
+                        session.toggle_editor_transport(&published, &callbacks);
+                    }
                     if let Some(bank) = &published_meters {
                         session.notify_meter_onset(bank, &mut meters_active, &callbacks);
                     }
-                    let poll = if session.engine.recording() {
-                        1
-                    } else if session.hum.active() {
-                        2
-                    } else {
-                        10
-                    };
-                    let message = receive.recv_timeout(Duration::from_millis(poll));
+                    let message = receive.recv_timeout(session.poll_interval());
                     if session.poll_status(&published) {
                         session.publish(&published, &callbacks);
                     }
@@ -366,6 +366,16 @@ impl Session {
             snapshot,
             controller,
             meters,
+        })
+    }
+
+    fn poll_interval(&self) -> Duration {
+        Duration::from_millis(if self.engine.recording() {
+            1
+        } else if self.hum.active() {
+            2
+        } else {
+            10
         })
     }
 
@@ -980,7 +990,7 @@ impl Session {
                     .plugin_state_handle(&self.document.project().clap_key(id), sound)
             })
             .ok_or(EditorError::NoLiveInstance)
-            .and_then(ff_clap::StateHandle::show_editor)
+            .and_then(|handle| handle.show_editor_with_transport(self.editor_transport.clone()))
             .map_err(|error| {
                 let (code, hint) = match error {
                     EditorError::NoLiveInstance => (
@@ -1166,6 +1176,15 @@ impl Session {
         }
         self.await_audio()?;
         Ok(self.playback_reply("record"))
+    }
+
+    fn toggle_editor_transport(&mut self, published: &RwLock<Snapshot>, callbacks: &[Callback]) {
+        let command = if self.engine.status().playing {
+            Command::Stop
+        } else {
+            Command::Play
+        };
+        self.handle_request(command.into(), RequestMode::Current, published, callbacks);
     }
 
     fn transport(&mut self, name: &str, command: TransportCommand) -> Result<Value, RequestError> {

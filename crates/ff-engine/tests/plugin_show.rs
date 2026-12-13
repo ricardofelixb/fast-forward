@@ -1,11 +1,14 @@
 //! Route editor commands through an isolated session and a simulated audio clock.
 #![forbid(unsafe_code)]
 
-use std::{fs, time::Duration};
+use std::{
+    fs, thread,
+    time::{Duration, Instant},
+};
 
 use ff_clap::{
     fixture_instances,
-    test_editor::{Call, recording_window},
+    test_editor::{Call, Input, recording_window},
 };
 use ff_core::Command;
 use ff_engine::{
@@ -86,6 +89,34 @@ fn show_opens_track_and_return_effects() {
             assert_eq!(calls.recv_timeout(Duration::from_secs(2)).unwrap(), call);
         }
     }
+}
+
+#[test]
+fn focused_plugin_editor_toggles_transport() {
+    if !plugin::in_fixture("focused_plugin_editor_toggles_transport") {
+        return;
+    }
+    let live = Session::start_with_input(None, false, NoInput).unwrap();
+    for (name, args) in [
+        ("track add", &["synth"][..]),
+        ("track plugin", &["t1", "ff.fixture.gui"]),
+    ] {
+        live.execute(command(name, args).into()).result.unwrap();
+    }
+    let (window, _calls) = recording_window(None);
+    show(&live, "t1").result.unwrap();
+    let revision = live.status().revision;
+    assert!(!live.status().transport.playing);
+    for playing in [true, false] {
+        window.send(Input::ToggleTransport).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while live.status().transport.playing != playing {
+            assert!(Instant::now() < deadline, "editor did not toggle playback");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+    assert_eq!(live.status().revision, revision);
+    live.shutdown_and_wait();
 }
 
 #[test]
