@@ -1394,6 +1394,8 @@ impl Project {
             | Command::Quit { .. }
             | Command::Status
             | Command::Play
+            | Command::Resume
+            | Command::InsertMarker { .. }
             | Command::Record
             | Command::ClickOn
             | Command::ClickOff

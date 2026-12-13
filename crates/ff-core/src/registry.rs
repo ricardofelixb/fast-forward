@@ -53,8 +53,10 @@ impl CommandSpec {
                 | "status"
                 | "meters"
                 | "play"
+                | "resume"
                 | "stop"
                 | "seek"
+                | "insert-marker"
                 | "track arm"
                 | "patch audition"
                 | "plugin show"
@@ -1011,7 +1013,8 @@ commands! {
     Quit { force: bool => param("force", OnOff, false, Some("off"), Argument::Switch, "Discard unsaved edits") }
         => "quit", Session, "Quit the running app", "fast-forward quit --force";
     Status => "status", Query, "Show the running project's status", "fast-forward status";
-    Play => "play", Session, "Play from the current beat", "fast-forward play";
+    Play => "play", Session, "Start playback from the insert marker", "fast-forward play";
+    Resume => "resume", Session, "Continue playback from the stopped playhead", "fast-forward resume";
     Record => "record", Session, "Start or end a MIDI take", "fast-forward record";
     ClickOn => "click on", Session, "Enable the metronome", "fast-forward click on";
     ClickOff => "click off", Session, "Disable the metronome", "fast-forward click off";
@@ -1031,7 +1034,9 @@ commands! {
     HumStatus => "hum status", Query, "Show the live hum route and dropped evidence", "fast-forward hum status --json";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "fast-forward stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
-        => "seek", Session, "Move the playhead", "fast-forward seek 8";
+        => "seek", Session, "Move the playhead without changing the insert marker", "fast-forward seek 8";
+    InsertMarker { beat: Ticks => param("beat", Beats, true, None, Positional, "Start position in beats") }
+        => "insert-marker", Session, "Set where play starts without moving the playhead", "fast-forward insert-marker 8";
     Serve {
         file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; starts a new song with MIDI and audio tracks if omitted"),
         buffer: Option<u32> => BUFFER,
@@ -1375,7 +1380,7 @@ impl Command {
             Self::LoopSet { start, end } if *start < Ticks::ZERO || end <= start => Err(self
                 .spec()
                 .arg_error("end must be after start, and start must not be negative")),
-            Self::Seek { beat } if *beat < Ticks::ZERO => {
+            Self::Seek { beat } | Self::InsertMarker { beat } if *beat < Ticks::ZERO => {
                 Err(self.spec().arg_error("beat must not be negative"))
             }
             Self::Measure {
@@ -1614,6 +1619,8 @@ impl Command {
             | Self::Quit { .. }
             | Self::Status
             | Self::Play
+            | Self::Resume
+            | Self::InsertMarker { .. }
             | Self::Record
             | Self::ClickOn
             | Self::ClickOff

@@ -9,7 +9,7 @@ use super::{
 };
 
 const TIMELINE_POINTER: &[HelpRow] = &[
-    ("Lane click", "Point at bar and arm track"),
+    ("Lane click", "Set insert marker and select"),
     ("Ruler click", "Seek to bar under pointer"),
     (
         "Wheel (vertical/horizontal)",

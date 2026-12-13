@@ -181,10 +181,7 @@ fn arrangement_click_sets_the_next_start_without_interrupting_playback() {
     assert!(transport.playing);
     assert!(transport.position < 8.0, "lane click jumped the playhead");
 
-    click(
-        &mut ui,
-        pos2(bar.center().x + 4.0 * bar.width(), ruler_y),
-    );
+    click(&mut ui, pos2(bar.center().x + 4.0 * bar.width(), ruler_y));
     assert!((16.0..20.0).contains(&handle.status().transport.position));
     press(&mut ui, Key::Space);
     let stopped = handle.status().transport;
@@ -202,7 +199,7 @@ fn arrangement_click_sets_the_next_start_without_interrupting_playback() {
 }
 
 #[test]
-fn empty_lane_click_seeks_and_arms_while_ruler_click_only_seeks() {
+fn empty_lane_click_sets_the_marker_and_arms_while_ruler_click_only_seeks() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let base = handle.status().undo_depth;
@@ -219,20 +216,24 @@ fn empty_lane_click_seeks_and_arms_while_ruler_click_only_seeks() {
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 3");
     assert!(lane.y_range().contains(cursor(&ui).center().y));
-    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
+    let transport = handle.status().transport;
+    assert!((transport.insert_marker - 8.0).abs() < f64::EPSILON);
+    assert!(transport.position.abs() < f64::EPSILON);
 
     click(
         &mut ui,
         pos2(start.center().x + 4.0 * start.width(), ruler_y),
     );
-    assert!((handle.status().transport.position - 16.0).abs() < f64::EPSILON);
+    let transport = handle.status().transport;
+    assert!((transport.position - 16.0).abs() < f64::EPSILON);
+    assert!((transport.insert_marker - 8.0).abs() < f64::EPSILON);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 3");
     assert_eq!(handle.status().undo_depth, base);
 }
 
 #[test]
-fn clicking_below_tracks_jumps_playback_without_changing_the_selection() {
+fn clicking_below_tracks_sets_the_marker_without_changing_the_selection() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "track arm", &["t2"]);
@@ -251,7 +252,8 @@ fn clicking_below_tracks_jumps_playback_without_changing_the_selection() {
     );
     let status = handle.status();
     assert!(status.transport.playing);
-    assert!((8.0..12.0).contains(&status.transport.position));
+    assert!((status.transport.insert_marker - 8.0).abs() < f64::EPSILON);
+    assert!(status.transport.position < 8.0);
     assert_eq!(status.armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 1");
 }

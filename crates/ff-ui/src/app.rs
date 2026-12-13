@@ -2087,7 +2087,10 @@ impl App {
                             .into(),
                         );
                     }
-                    PointAction::Seek(command) | PointAction::EditAutomation(Ok(command)) => {
+                    PointAction::InsertMarker(beat) => {
+                        self.execute(Command::InsertMarker { beat }.into());
+                    }
+                    PointAction::EditAutomation(Ok(command)) => {
                         self.execute(command.into());
                     }
                     PointAction::EditAutomation(Err(message)) => self.fail(message.into()),
@@ -2289,7 +2292,7 @@ impl App {
 }
 
 fn playback_warnings(name: &str, value: &Value) -> Option<String> {
-    if !matches!(name, "play" | "record") {
+    if !matches!(name, "play" | "resume" | "record") {
         return None;
     }
     let warnings = value["warnings"].as_array()?;

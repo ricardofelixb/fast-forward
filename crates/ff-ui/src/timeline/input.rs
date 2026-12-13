@@ -29,7 +29,7 @@ pub(crate) enum TimelineAction {
 
 pub(crate) enum PointAction {
     Stay,
-    Seek(Command),
+    InsertMarker(Ticks),
     Add(Ticks),
     EditAutomation(Result<Command, &'static str>),
     AudioClip(String),
@@ -595,7 +595,7 @@ impl Timeline {
                     start: clip.start(),
                 });
                 let next = if !double {
-                    PointAction::Seek(seek(self.bar)?)
+                    PointAction::InsertMarker(Ticks::try_from(self.cursor_beat())?)
                 } else if let Some(clip) = clip {
                     if clip.audio().is_some() {
                         PointAction::AudioClip(clip.id().to_owned())
@@ -620,7 +620,9 @@ impl Timeline {
             }),
             None if response.clicked_by(PointerButton::Primary) => {
                 let beat = self.view.beat_at(point.x - pane.left());
-                TimelineAction::run(seek(View::bar_of(beat))?)
+                TimelineAction::run(Command::InsertMarker {
+                    beat: Ticks::try_from(View::beat_of_bar(View::bar_of(beat)))?,
+                })
             }
             _ => return Ok(None),
         };

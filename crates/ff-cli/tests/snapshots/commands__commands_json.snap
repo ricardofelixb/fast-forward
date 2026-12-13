@@ -252,7 +252,17 @@ exit_code: 0
       "name": "play",
       "needs_app": true,
       "params": [],
-      "summary": "Play from the current beat",
+      "summary": "Start playback from the insert marker",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward resume",
+      "group": "",
+      "kind": "session",
+      "name": "resume",
+      "needs_app": true,
+      "params": [],
+      "summary": "Continue playback from the stopped playhead",
       "undoable": false
     },
     {
@@ -294,7 +304,29 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "Move the playhead",
+      "summary": "Move the playhead without changing the insert marker",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward insert-marker 8",
+      "group": "",
+      "kind": "session",
+      "name": "insert-marker",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Start position in beats",
+          "max": null,
+          "min": null,
+          "name": "beat",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Set where play starts without moving the playhead",
       "undoable": false
     },
     {

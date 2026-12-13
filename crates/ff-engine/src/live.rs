@@ -504,7 +504,15 @@ impl LiveEngine {
 
     fn apply_transport(&mut self, command: TransportCommand, sequence: u64) {
         self.applied = sequence;
-        if self.count_in.is_some() && matches!(command, TransportCommand::Play) {
+        if matches!(command, TransportCommand::InsertMarker(_)) {
+            self.state.transport.command(command);
+            return;
+        }
+        let starting = matches!(
+            command,
+            TransportCommand::Play | TransportCommand::PlayFromMarker
+        );
+        if self.count_in.is_some() && starting {
             return;
         }
         let stopping = matches!(command, TransportCommand::Stop);
@@ -534,7 +542,7 @@ impl LiveEngine {
         if jumped || !was_playing {
             self.restart_live_sources();
         }
-        if !was_playing || !matches!(command, TransportCommand::Play) {
+        if !was_playing || !starting {
             self.click.sync(&self.state.transport);
         }
         self.reposition();

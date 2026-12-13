@@ -21,10 +21,12 @@ fast-forward save [file]   Save the running project
 fast-forward open [file] [--discard] [--buffer FRAMES] [--no-audio] [--no-midi]   Open a project or start the window
 fast-forward quit [--force]   Quit the running app
 fast-forward status   Show the running project's status
-fast-forward play   Play from the current beat
+fast-forward play   Start playback from the insert marker
+fast-forward resume   Continue playback from the stopped playhead
 fast-forward record   Start or end a MIDI take
 fast-forward stop   Stop playback; stop again to rewind
-fast-forward seek <beat>   Move the playhead
+fast-forward seek <beat>   Move the playhead without changing the insert marker
+fast-forward insert-marker <beat>   Set where play starts without moving the playhead
 fast-forward serve [file] [--buffer FRAMES] [--no-audio] [--no-midi]   Start a headless live session
 fast-forward generate --model ID --prompt TEXT [--seed N] [--negative-prompt TEXT] [--cfg NUMBER] [--bars N] [--seconds SECONDS] [--track T] [--start BEAT] [--out WAV]   Generate a local audio part as a WAV or clip
 fast-forward measure [--track T] [--pad PAD] [--return R] [--from B] [--to B] [--tail SECONDS]   Measure levels and brightness

@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 pub enum TransportCommand {
     /// Start or resume from the current beat.
     Play,
+    /// Start from the insert marker if stopped.
+    PlayFromMarker,
+    /// Set the next start beat without moving the playhead.
+    InsertMarker(Ticks),
     /// Release notes, or rewind when already stopped.
     Stop,
     /// Move the playhead to a beat.
@@ -46,6 +50,9 @@ pub struct TransportStatus {
     pub playing: bool,
     /// Beat of the next frame to be rendered.
     pub position: f64,
+    /// Beat where a fresh playback starts.
+    #[serde(default)]
+    pub insert_marker: f64,
     /// Current tempo in BPM.
     pub tempo: f64,
     /// Configured loop.
@@ -57,6 +64,7 @@ pub struct TransportStatus {
 pub(crate) struct Playhead {
     playing: AtomicBool,
     position: AtomicU64,
+    insert_marker: AtomicU64,
     applied: AtomicU64,
     count_in_pulse: AtomicBool,
 }
@@ -66,6 +74,7 @@ impl Playhead {
         TransportStatus {
             playing: self.playing.load(Relaxed),
             position: f64::from_bits(self.position.load(Relaxed)),
+            insert_marker: f64::from_bits(self.insert_marker.load(Relaxed)),
             tempo: project.tempo(),
             loop_region: project.loop_region().into(),
         }
@@ -73,6 +82,8 @@ impl Playhead {
 
     pub(crate) fn publish(&self, transport: &Transport, applied: u64, count_in_pulse: bool) {
         self.position.store(transport.beat().to_bits(), Relaxed);
+        self.insert_marker
+            .store(transport.insert_marker.beats().to_bits(), Relaxed);
         self.playing.store(transport.playing, Relaxed);
         self.count_in_pulse.store(count_in_pulse, Relaxed);
         self.applied.store(applied, Release);
@@ -91,6 +102,7 @@ impl Playhead {
 pub(crate) struct Transport {
     pub(crate) clock: Clock,
     pub(crate) playing: bool,
+    insert_marker: Ticks,
     region: Loop,
     loop_end: f64,
     pub(crate) frame: usize,
@@ -122,6 +134,7 @@ impl Transport {
                 rate: f64::from(rate),
             },
             playing: false,
+            insert_marker: Ticks::ZERO,
             region: project.loop_region().into(),
             loop_end: 0.0,
             frame: 0,
@@ -225,6 +238,17 @@ impl Transport {
                 self.update_loop_end();
                 self.playing = true;
             }
+            TransportCommand::PlayFromMarker => {
+                if !self.playing {
+                    self.playing = true;
+                    let beat = self.insert_marker.beats();
+                    if (beat - self.beat()).abs() > f64::EPSILON {
+                        self.anchor(beat);
+                        return true;
+                    }
+                }
+            }
+            TransportCommand::InsertMarker(beat) => self.insert_marker = beat,
             TransportCommand::Stop => {
                 let beat = if self.playing {
                     self.beat()

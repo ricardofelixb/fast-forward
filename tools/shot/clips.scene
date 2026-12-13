@@ -13,9 +13,12 @@ ff note add t1 E4 17 2.5
 ff clip loop c1 2
 ff clip add t2 8 12
 ff track arm t1
+ff insert-marker 12
+ff seek 20
 key Tab
 key ctrl+equal
 key Right
 expect has blue 300
 expect has green 300
 expect has foreground
+expect has cyan 30

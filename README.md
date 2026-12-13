@@ -88,7 +88,8 @@ without arming the track. Each click is one undo step. Click elsewhere in the he
 
 As you zoom out, bar numbers and grid lines thin out in steps of four. Strong grid lines mark bars
 1, 5, 9 and so on when visible. The space below the last track has no grid. The playhead uses the
-accent colour when stopped, green when playing, and red when recording.
+accent colour when stopped, green when playing, and red when recording. The dashed cyan insert
+marker shows where playback will start the next time you press Space from stop.
 
 The list and timeline show as many tracks as fit. Scroll them together to see more tracks without
 changing which one is armed. The arrangement brings the armed track into view when you arm a
@@ -128,7 +129,9 @@ if a desktop or MIME cache tool is missing.
 
 | Keys | Action |
 | --- | --- |
-| Space, R, Home | Play or stop, record, seek to beat zero |
+| Space | Play from the insert marker or stop |
+| Shift+Space | Continue from the stopped playhead |
+| R, Home | Record, seek to beat zero |
 | L, C, I, X | Toggle loop, click, patch panel, or mixer |
 | J / Down, K / Up | Select and arm the next or previous track |
 | A | Add a MIDI track |
@@ -171,7 +174,7 @@ then **Show all** for the full list. In the timeline:
 | `,` / `.` | Decrease or increase the clip's repeat count |
 | Delete / Backspace | Remove the clip, not the track |
 | Shift+L | Set the song loop range to the clip's full span |
-| Click a lane | Focus the timeline, select the track, and point at the clicked bar |
+| Click a lane | Focus the timeline, select the track or clip, and set the insert marker at the clicked bar without seeking |
 | Double-click an empty bar on a note track | Add a one-bar clip and arm its track |
 | Double-click a note clip | Open the piano roll drawer on that clip |
 | Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |
@@ -388,8 +391,10 @@ add `--no-default-features` to the Cargo install command and start sessions with
 
 ### Play the live project
 
-`fast-forward play` starts at the current beat. `fast-forward stop` releases sounding notes and holds the position;
-stop again to return to the loop start or beat zero. `fast-forward seek 8` moves the playhead to beat eight.
+`fast-forward play` starts at the insert marker, which defaults to beat zero. `fast-forward insert-marker 8`
+sets it to beat eight without moving the playhead. `fast-forward stop` releases sounding notes and holds the position;
+stop again to return to the loop start or beat zero. `fast-forward resume` starts from the stopped playhead.
+`fast-forward seek 8` moves the playhead to beat eight without moving the insert marker.
 Tempo changes keep the current beat. Edits to notes and synth settings take effect during playback.
 
 `fast-forward open` and `fast-forward serve` open the default stereo output at the device's sample rate. It prefers PipeWire and
@@ -577,7 +582,7 @@ saved copy of the live project with `-p`, but cannot edit it that way. In `fast-
 | `note add t1 C4 0 1 --vel 90`, `note set n1 --length 0.5` | Add or change a note. Note IDs are unique across tracks. |
 | `note remove n1 n2`, `note clear t1 --from 0 --to 4` | Remove notes by ID or by starting beat. |
 | `tempo set 100`, `loop set 0 4`, `loop on`, `loop off` | Change tempo or loop settings. |
-| `play`, `stop`, `seek 8` | Control the running session's playhead. |
+| `play`, `resume`, `stop`, `seek 8`, `insert-marker 8` | Control playback and the insert marker. |
 | `audio info drums/kick.wav --json` | Inspect the format, channels, sample rate, and duration of a WAV, FLAC, MP3, or Ogg Vorbis file. No project needed. |
 | `audio import drums/loop.wav --start 8` | Import a file as a clip on a new audio track. Use `--track t2` for an existing audio track or `--length 4` to override the clip length in beats. |
 | `audio offset c4 0.35` | Start the clip 0.35 seconds into its source file. The offset must be before the end of the file. Use `clip move` or `clip length` to adjust the clip on the timeline. |
