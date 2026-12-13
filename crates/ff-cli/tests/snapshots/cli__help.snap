@@ -13,56 +13,58 @@ Fast Forward: the AI+Human DAW
 Usage: fast-forward [OPTIONS] <COMMAND>
 
 Commands:
-  blocks      List voice and track blocks and their parameters
-  state       Show the project
-  mixer       Show master, track and return mixer settings
-  meters      Show current track, return and master peaks
-  commands    List commands and their parameters
-  batch       Apply edits from JSON lines on stdin as one step
-  undo        Undo the last edit
-  redo        Redo the last undone edit
-  save        Save the running project
-  open        Open a project or start the window
-  quit        Quit the running app
-  status      Show the running project's status
-  play        Play from the current beat
-  record      Start or end a MIDI take
-  stop        Stop playback; stop again to rewind
-  seek        Move the playhead
-  serve       Start a headless live session
-  measure     Measure levels and brightness
-  spectrum    Read 1/3-octave band levels
-  clash       Find frequency ranges two tracks share
-  overview    Show sections, playing tracks, levels and automation
-  render      Render a stereo WAV
-  audio       audio commands
-  automation  automation commands
-  block       block commands
-  cable       cable commands
-  click       click commands
-  clip        clip commands
-  controller  controller commands
-  count-in    count-in commands
-  generate    Generate a local audio part as a WAV or clip
-  hum         hum commands
-  input       input commands
-  kit         kit commands
-  launcher    launcher commands
-  loop        loop commands
-  master      master commands
-  midi        midi commands
-  note        note commands
-  patch       patch commands
-  plugin      plugin commands
-  project     project commands
-  return      return commands
-  sample      sample commands
-  scale       scale commands
-  send        send commands
-  skill       Print the bundled Fast Forward skill
-  tempo       tempo commands
-  track       track commands
-  tune        tune commands
+  blocks         List voice and track blocks and their parameters
+  state          Show the project
+  mixer          Show master, track and return mixer settings
+  meters         Show current track, return and master peaks
+  commands       List commands and their parameters
+  batch          Apply edits from JSON lines on stdin as one step
+  undo           Undo the last edit
+  redo           Redo the last undone edit
+  save           Save the running project
+  open           Open a project or start the window
+  quit           Quit the running app
+  status         Show the running project's status
+  play           Start playback from the insert marker
+  resume         Continue playback from the stopped playhead
+  record         Start or end a MIDI take
+  stop           Stop playback; stop again to rewind
+  seek           Move the playhead without changing the insert marker
+  insert-marker  Set where play starts without moving the playhead
+  serve          Start a headless live session
+  measure        Measure levels and brightness
+  spectrum       Read 1/3-octave band levels
+  clash          Find frequency ranges two tracks share
+  overview       Show sections, playing tracks, levels and automation
+  render         Render a stereo WAV
+  audio          audio commands
+  automation     automation commands
+  block          block commands
+  cable          cable commands
+  click          click commands
+  clip           clip commands
+  controller     controller commands
+  count-in       count-in commands
+  generate       Generate a local audio part as a WAV or clip
+  hum            hum commands
+  input          input commands
+  kit            kit commands
+  launcher       launcher commands
+  loop           loop commands
+  master         master commands
+  midi           midi commands
+  note           note commands
+  patch          patch commands
+  plugin         plugin commands
+  project        project commands
+  return         return commands
+  sample         sample commands
+  scale          scale commands
+  send           send commands
+  skill          Print the bundled Fast Forward skill
+  tempo          tempo commands
+  track          track commands
+  tune           tune commands
 
 Options:
   -p, --project <FILE>  Edit a project file
