@@ -3,14 +3,16 @@
 pub(crate) mod audio;
 mod automation;
 mod clip_paint;
+mod clipboard;
 mod input;
 mod paint;
 pub mod view;
 
+pub(crate) use clipboard::Clipboard;
 pub(crate) use input::{AfterCommand, PointAction, TimelineAction};
 pub(crate) use paint::PaintState;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use egui::Rect;
 use ff_core::{Clip, Project, Ticks, Track, TrackKey, split_param_target};
@@ -28,6 +30,8 @@ pub(crate) fn preferred_row_height(text_row: f32) -> f32 {
 pub(crate) struct Timeline {
     bar: u64,
     clip_anchor: Option<ClipAnchor>,
+    clip_selection: Option<BTreeSet<String>>,
+    clipboard: Clipboard,
     view: View,
     width: f32,
     row_scale: f32,
@@ -56,6 +60,8 @@ impl Default for Timeline {
         Self {
             bar: 1,
             clip_anchor: None,
+            clip_selection: None,
+            clipboard: Clipboard::default(),
             view: View::new(1.0),
             width: 0.0,
             row_scale: 1.0,
@@ -146,8 +152,20 @@ impl Timeline {
     }
 
     pub(crate) fn chosen_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
-        self.anchored_clip(track)
-            .or_else(|| clip_at(track, self.cursor_beat()))
+        let clip = self
+            .anchored_clip(track)
+            .or_else(|| clip_at(track, self.cursor_beat()));
+        if let Some(selection) = &self.clip_selection {
+            clip.filter(|clip| selection.contains(clip.id()))
+                .or_else(|| {
+                    track
+                        .clips()
+                        .iter()
+                        .find(|clip| selection.contains(clip.id()))
+                })
+        } else {
+            clip
+        }
     }
 
     fn anchored_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {

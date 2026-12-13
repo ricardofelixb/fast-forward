@@ -11,6 +11,11 @@ use super::{
 const TIMELINE_POINTER: &[HelpRow] = &[
     ("Lane click", "Select; seek only when stopped"),
     ("Ruler click", "Seek to bar under pointer"),
+    ("Shift+click clip", "Add or remove clip from selection"),
+    ("Ctrl+C / X", "Copy / cut selected clips"),
+    ("Ctrl+V", "Paste clips at the playhead"),
+    ("Alt+drag clip", "Duplicate at drop position"),
+    ("Ctrl+drag", "Snap clip edits to beats"),
     (
         "Wheel (vertical/horizontal)",
         "Tracks / bars; Shift pans time",
@@ -21,7 +26,7 @@ const TIMELINE_POINTER: &[HelpRow] = &[
 
 const AUTOMATION_POINTER: &[HelpRow] = &[
     ("Envelope click", "Add point"),
-    ("Point drag", "Move point"),
+    ("Point drag", "Move point; Ctrl snaps to beats"),
     ("Point right-click", "Remove point"),
 ];
 

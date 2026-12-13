@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de::DeserializeOwn
 use serde_json::{Map, Value};
 
 use crate::{
-    AutomationParam, CatalogKind, CatalogOrigin, CommandError, DetectorSource, EQ_BAND_COUNT,
+    AutomationParam, CatalogKind, CatalogOrigin, Clip, CommandError, DetectorSource, EQ_BAND_COUNT,
     EqShape, FadeCurve, InsertKind, Mode, Pitch, Root, Round, Scale, SwingGrid, Ticks,
     model::inserts::{
         ATTACK_MS, EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q, MAKEUP_DB, RATIO, RELEASE_MS, THRESHOLD_DB,
@@ -743,6 +743,7 @@ commands! {
         clip: String => CLIP,
         start: Ticks => param("start", Beats, true, None, Positional, "New start in beats"),
         track: Option<String> => CLIP_TRACK,
+        ; snapshot: Box<Clip>
     } => "clip copy", Edit, "Copy a clip and its notes with new IDs", "fast-forward clip copy c1 16";
     ClipLength {
         clip: String => CLIP,

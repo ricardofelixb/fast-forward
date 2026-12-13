@@ -1,0 +1,17 @@
+# Paste a melody with its repeat onto a second note track at the playhead.
+ff track add Lead
+ff track add Double
+ff clip add t1 0 8
+ff note add t1 C4 0 1.5
+ff note add t1 E4 2 1.5
+ff note add t1 G4 4 2
+ff note add t1 D4 6 2
+ff clip loop c1 2
+ff track arm t1
+key Tab
+key ctrl+c
+key Down
+ff seek 8
+key ctrl+v
+expect has blue 300
+expect has green 300

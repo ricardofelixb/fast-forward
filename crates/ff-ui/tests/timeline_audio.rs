@@ -724,7 +724,7 @@ fn audio_clip_paste_refuses_note_tracks_and_preserves_audio_settings() {
     ui.event(Event::Copy);
     ui.step();
 
-    let x = clip.right() + clip.width() / 4.0;
+    let x = clip.right() + clip.width() * 1.5;
     for lane in ["t1 ", "t3 "] {
         let y = ui.get_by_label_contains(lane).rect().center().y;
         click(&mut ui, pos2(x, y));

@@ -5,7 +5,7 @@ use ff_core::{CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKey, TrackK
 use ff_engine::Request;
 
 use super::{
-    ClipAnchor, Timeline,
+    ClipAnchor, Clipboard, Timeline,
     audio::{self, FadeEdit, Trim},
     view::{ClipPart, Hit, Rows, View, clip_at},
 };
@@ -14,6 +14,7 @@ use crate::keys::TimelineShortcut as Shortcut;
 pub(crate) enum TimelineAction {
     Run(Request, AfterCommand),
     SeekIfStopped(Command),
+    Copy(Clipboard),
     Prompt(String, Option<String>),
     SearchParams(String),
     Refused(String),
@@ -39,6 +40,8 @@ pub(crate) enum PointAction {
 
 pub(crate) enum AfterCommand {
     Stay,
+    Cut(Clipboard),
+    Paste(String),
     FocusRoll,
     FollowBar {
         bar: u64,
@@ -179,6 +182,7 @@ impl Drag {
                 clip: self.clip,
                 start: preview.start,
                 track: (track != self.track).then(|| track.to_owned()),
+                snapshot: None,
             }));
         }
         if track == self.track && preview.start == clip.start() {
@@ -357,6 +361,7 @@ impl Timeline {
                     clip: clip.id().to_owned(),
                     start: clip.end(),
                     track: None,
+                    snapshot: None,
                 }
                 .into(),
                 AfterCommand::FollowBar {
@@ -428,12 +433,14 @@ impl Timeline {
 
     pub(crate) fn follow_bar(&mut self, bar: u64, anchor: Option<ClipAnchor>) {
         self.bar = bar;
+        self.clip_selection = None;
         self.clip_anchor = anchor;
         self.view.show_bar(bar, self.width);
     }
 
     pub(crate) fn follow_clip(&mut self, anchor: ClipAnchor) {
         self.bar = View::bar_of(anchor.start.beats());
+        self.clip_selection = None;
         self.clip_anchor = Some(anchor);
     }
 
@@ -604,8 +611,22 @@ impl Timeline {
                 if response.clicked_by(PointerButton::Primary) =>
             {
                 self.bar = View::bar_of(beat);
-                let double = response.double_clicked_by(PointerButton::Primary);
+                let extend = response.ctx.input(|input| input.modifiers.shift);
+                let double = !extend && response.double_clicked_by(PointerButton::Primary);
                 let clip = clip.map(|(clip, _)| clip);
+                if let Some(clip) = clip.filter(|_| extend) {
+                    let selection = self.clip_selection.get_or_insert_with(|| {
+                        self.clip_anchor
+                            .iter()
+                            .map(|anchor| anchor.id.clone())
+                            .collect()
+                    });
+                    if !selection.remove(clip.id()) {
+                        selection.insert(clip.id().to_owned());
+                    }
+                } else {
+                    self.clip_selection = None;
+                }
                 self.clip_anchor = clip.map(|clip| ClipAnchor {
                     id: clip.id().to_owned(),
                     start: clip.start(),

@@ -858,9 +858,12 @@ impl Project {
                 self.move_clip(&clip, start, track.as_deref())?;
                 changed
             }
-            Command::ClipCopy { clip, start, track } => {
-                self.copy_clip(&clip, start, track.as_deref())?
-            }
+            Command::ClipCopy {
+                clip,
+                start,
+                track,
+                snapshot,
+            } => self.copy_clip(&clip, start, track.as_deref(), snapshot)?,
             Command::ClipLength { clip, length } => {
                 self.resize_clip(&clip, length)?;
                 changed
@@ -1533,20 +1536,37 @@ impl Project {
         id: &str,
         start: Ticks,
         track: Option<&str>,
+        snapshot: Option<Box<Clip>>,
     ) -> Result<Outcome, CommandError> {
-        let (source, index) = self.clip_index(id)?;
-        let target = self.clip_target(source, track)?;
-        let source = &self.tracks[source].clips[index];
-        let delta = source.move_delta(start)?;
+        let (target, mut copy) = if let Some(snapshot) = snapshot {
+            // A clipboard snapshot can outlive the source clip and track.
+            let track = track.ok_or_else(|| {
+                CommandError::new(
+                    "missing_parameter",
+                    "a clipboard copy needs a destination track.",
+                    "Select a track to paste onto.",
+                )
+            })?;
+            let kind = if snapshot.audio().is_some() {
+                TrackKind::Audio
+            } else {
+                TrackKind::Notes
+            };
+            (self.track_index_of_kind(track, kind)?, *snapshot)
+        } else {
+            let (source, index) = self.clip_index(id)?;
+            let target = self.clip_target(source, track)?;
+            (target, self.tracks[source].clips[index].clone())
+        };
+        let delta = copy.move_delta(start)?;
         let slot = self.tracks[target].clip_slot(
             format_args!("copy of {id}"),
             start,
-            start.plus(source.span()),
+            start.plus(copy.span()),
             None,
         )?;
         let mut ids = self.next_id.clone();
         let id = next_id(&mut ids.clip, 'c')?;
-        let mut copy = source.clone();
         copy.id.clone_from(&id);
         copy.shift_by(delta);
         for note in &mut copy.notes {

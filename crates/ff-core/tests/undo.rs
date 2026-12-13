@@ -256,6 +256,7 @@ fn prepare_audio_clip_edit(doc: &mut Document, name: &str) -> Option<String> {
                 clip,
                 start: Ticks::BAR,
                 track: None,
+                snapshot: None,
             })
             .expect("copy the fixture to the end of its first clip")
         else {

@@ -64,11 +64,10 @@ pub(crate) enum KeyAction {
 
 pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
     keys::take_shortcut(ctx, |event| {
-        match event {
-            Event::Copy => return Some(KeyAction::Copy),
-            Event::Paste(_) => return Some(KeyAction::Paste),
-            _ if keys::paste_key(event) => return Some(KeyAction::Paste),
-            _ => {}
+        match keys::clipboard_key(event) {
+            Some(keys::ClipboardKey::Copy) => return Some(KeyAction::Copy),
+            Some(keys::ClipboardKey::Paste) => return Some(KeyAction::Paste),
+            Some(keys::ClipboardKey::Cut) | None => {}
         }
         let Event::Key {
             key,
@@ -80,12 +79,6 @@ pub(crate) fn pressed(ctx: &Context) -> Option<KeyAction> {
         else {
             return None;
         };
-        let clipboard = modifiers.command_only() || modifiers.matches_exact(Modifiers::CTRL);
-        match key {
-            Key::Copy => return Some(KeyAction::Copy),
-            Key::C if clipboard => return Some(KeyAction::Copy),
-            _ => {}
-        }
         let direction = match key {
             Key::ArrowLeft => Some((-1, 0)),
             Key::ArrowRight => Some((1, 0)),

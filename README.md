@@ -175,9 +175,13 @@ then **Show all** for the full list. In the timeline:
 | Click a lane | Select the track or clip; move the playhead to the clicked bar only when stopped |
 | Double-click an empty bar on a note track | Add a one-bar clip and arm its track |
 | Double-click a note clip | Open the piano roll drawer on that clip |
-| Drag a clip's body | Move it to another bar or track; hold Alt to snap to beats |
-| Drag a clip's right edge | Trim or extend it with repeats; snaps to bars, or beats with Alt |
-| Drag an audio clip's left edge | Trim its start in bars; hold Alt to snap to beats |
+| Shift+click a clip | Add it to the selection or deselect it |
+| Ctrl+C / X | Copy or cut the selected clips |
+| Ctrl+V | Paste at the playhead on the selected track, keeping time and track offsets |
+| Drag a clip's body | Move it to another bar or track; hold Alt to duplicate |
+| Drag a clip's right edge | Trim or extend it with repeats |
+| Drag an audio clip's left edge | Trim its start |
+| Ctrl during a clip drag | Snap to beats instead of bars (or ticks for fades) |
 | Right-click a clip | Remove the clip |
 | Esc during a drag | Cancel without editing |
 | Click the ruler | Seek to the start of the clicked bar, even during playback |
@@ -233,7 +237,7 @@ outlines the breakpoint there, if any. Clip edits are disabled until you leave a
 | Point drag | Move point; hold Shift for finer value changes |
 | Point right-click | Remove point |
 
-Mouse edits snap to bars, or beats with Alt. Press Esc to cancel a drag. Hover over a point to see its
+Mouse edits snap to bars, or beats with Ctrl. Press Esc to cancel a drag. Hover over a point to see its
 value. A breakpoint cannot move before beat zero or closer than one tick to its neighbour. A red
 volume value in the track header marks an enabled volume envelope; the number is still the base value.
 

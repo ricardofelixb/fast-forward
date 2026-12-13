@@ -96,25 +96,25 @@ impl Timeline {
                     draw_edit_outline(&painter, view, block, clip, motion, palette.cyan);
                 }
             }
-            if !automation
-                && let Some(selection) = selection.filter(|selection| selection.lane == index)
-            {
+            if !automation && selection.is_some_and(|selection| selection.lane == index) {
                 let start = View::beat_of_bar(self.bar);
                 let bar = span_rect(view, lane, start, start + Ticks::BAR.beats());
                 if bar.is_positive() {
                     painter.rect_stroke(bar, 0, (1.0, palette.foreground), StrokeKind::Inside);
                 }
-                if let Some(clip) = selection.clip {
-                    let span = span_rect(view, block, clip.start().beats(), clip.end().beats());
-                    if span.is_positive() {
-                        painter.rect_stroke(
-                            span,
-                            0,
-                            (2.0, palette.foreground),
-                            StrokeKind::Outside,
-                        );
-                    }
-                }
+            }
+            if !automation {
+                self.draw_clip_selection(
+                    &painter,
+                    block,
+                    clips[first..]
+                        .iter()
+                        .take_while(|clip| clip.start().beats() < last_beat),
+                    selection
+                        .filter(|selection| selection.lane == index)
+                        .and_then(|selection| selection.clip),
+                    palette.foreground,
+                );
             }
             if let Some((lane_index, clip, point)) = hover
                 && lane_index == index
@@ -146,6 +146,27 @@ impl Timeline {
             }
         }
         self.draw_foreground(&painter, pane, rows, ruler, state);
+    }
+
+    fn draw_clip_selection<'a>(
+        &self,
+        painter: &Painter,
+        block: Rect,
+        clips: impl Iterator<Item = &'a Clip>,
+        primary: Option<&Clip>,
+        ink: Color32,
+    ) {
+        for clip in clips.filter(|clip| {
+            self.clip_selection.as_ref().map_or_else(
+                || primary.is_some_and(|primary| primary.id() == clip.id()),
+                |selection| selection.contains(clip.id()),
+            )
+        }) {
+            let span = span_rect(self.view, block, clip.start().beats(), clip.end().beats());
+            if span.is_positive() {
+                painter.rect_stroke(span, 0, (2.0, ink), StrokeKind::Outside);
+            }
+        }
     }
 
     fn hovered_clip<'a>(

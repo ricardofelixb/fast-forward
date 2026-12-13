@@ -227,7 +227,7 @@ fn window_close_over_shortcut_help_accepts_discard() {
     assert!(ui.query_by_label("Show all").is_none());
 }
 
-const FIT_ALL_HELP_ROWS: f32 = 1240.0;
+const FIT_ALL_HELP_ROWS: f32 = 1340.0;
 const PLAY_HELP: &str = "Play from playhead / stop";
 
 #[test]
@@ -291,8 +291,8 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Resize roll/mixer or drag edge",
         "Ctrl+C",
         "Copy selected notes",
-        "Ctrl+V",
         "Paste at the cursor",
+        "Paste clips at the playhead",
         "Duplicate clip after its span",
         "Set loop to clip span",
         "Tracks / bars; Shift pans time",

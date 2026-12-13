@@ -572,7 +572,7 @@ fn prompt_blocks_double_click_in_a_lane() {
 }
 
 #[test]
-fn clip_copy_pastes_a_snapshot_at_the_marker_not_the_cursor_or_head() {
+fn clip_copy_pastes_a_snapshot_at_the_playhead_not_the_bar_cursor() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "note add", &["t1", "C4", "1", "1"]);
@@ -596,16 +596,16 @@ fn clip_copy_pastes_a_snapshot_at_the_marker_not_the_cursor_or_head() {
     );
     ui.key_press(Key::ArrowRight);
     ui.step();
-    execute(&handle, "seek", &["28"]);
+    execute(&handle, "seek", &["28.5"]);
     ui.key_press_modifiers(Modifiers::CTRL, Key::V);
     ui.step();
     let project = handle.snapshot();
     let (track, clip) = project.clip("c2").unwrap();
     assert_eq!(track.id(), "t1");
-    assert_eq!(clip.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(clip.start(), Ticks::try_from(28.5).unwrap());
     assert_eq!(clip.loops(), 2);
     assert_eq!(clip.notes()[0].id(), "n2");
-    assert_eq!(clip.notes()[0].start(), Ticks::try_from(9.0).unwrap());
+    assert_eq!(clip.notes()[0].start(), Ticks::try_from(29.5).unwrap());
     assert_eq!(handle.status().undo_depth, base + 2);
 
     ui.key_press(Key::C);
@@ -630,7 +630,7 @@ fn shift_selected_clips_keep_timing_and_track_gaps_when_cut_and_pasted() {
     click(&mut ui, upper, PointerButton::Primary, 1);
     ui.event(Event::ModifiersChanged(Modifiers::NONE));
     let base = handle.status().undo_depth;
-    ui.event(Event::Cut);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::X);
     ui.step();
     assert!(handle.snapshot().clip("c1").is_err());
     assert!(handle.snapshot().clip("c2").is_err());
