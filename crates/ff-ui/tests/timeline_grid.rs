@@ -205,6 +205,7 @@ fn assert_ticks_and_grid(ui: &Window) {
 fn filled_playhead_triangle_meets_the_transport_line() {
     let handle = session();
     execute(&handle, "seek", &["8"]);
+    execute(&handle, "insert-marker", &["8"]);
     let mut ui = frame(&handle);
     let ruler = ruler(&ui);
     let style = Palette::default().visuals();
