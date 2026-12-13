@@ -154,7 +154,7 @@ fast-forward -p song.ffp measure --from 0 --to 16 --tail 0 --json
 The kick peaks near -9 dBFS and the clap near -13. The bass RMS is within 1 dB of the kick RMS. The final loop measures about -12.4 LUFS with roughly 3.6 dB of limiting. Don't drive it harder just to match the reference table.
 
 ## Worked example: carve a full mix around a bass
-In a fresh scratch folder, save the notes below as `carve-groove.jsonl`. Loop one bar of drums and bass four times and render it. Import the WAV as `t3` in a new song, then add `t4` with `factory:sub-bass` on the same beats. New projects already have empty tracks `t1` and `t2`.
+To remove or replace the original bass instead of EQing the mix, see [Split audio into stems](stems.md). To try carving with EQ, save the notes below as `carve-groove.jsonl` in a fresh scratch folder. Loop and render four passes, import the WAV as `t3` in a new song, then add `t4` with `factory:sub-bass` on the same beats. New projects already have empty tracks `t1` and `t2`.
 <!-- file: carve-groove.jsonl -->
 ```jsonl
 {"cmd":"note add","args":{"track":"t1","pitch":36,"start":0,"length":0.25}}

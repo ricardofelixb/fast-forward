@@ -37,6 +37,7 @@ const REFERENCES: &[(&str, &str)] = &[
         "sound-and-mix",
         include_str!("../skill/references/sound-and-mix.md"),
     ),
+    ("stems", include_str!("../skill/references/stems.md")),
     (
         "targeted-edits",
         include_str!("../skill/references/targeted-edits.md"),
