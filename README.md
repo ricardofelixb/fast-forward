@@ -181,7 +181,7 @@ then **Show all** for the full list. In the timeline:
 | Drag a clip's body | Move it to another bar or track; hold Alt to duplicate |
 | Drag a clip's right edge | Trim or extend it with repeats |
 | Drag an audio clip's left edge | Trim its start |
-| Ctrl during a clip drag | Snap to beats instead of bars (or ticks for fades) |
+| Ctrl during a clip drag | Snap to beats instead of bars, including when dragging fades |
 | Right-click a clip | Remove the clip |
 | Esc during a drag | Cancel without editing |
 | Click the ruler | Seek to the start of the clicked bar, even during playback |
