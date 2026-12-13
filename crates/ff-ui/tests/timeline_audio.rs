@@ -509,8 +509,8 @@ fn corner_handles_preview_and_commit_one_fade_each() {
     };
     let depth = handle.status().undo_depth;
     for (index, (side, movement, modifiers, expected)) in [
-        // 1¾ beats should land on the nearest beat with Alt, not the nearest tick.
-        ("in", 0.21875, Modifiers::ALT, 2.0_f64),
+        // With Ctrl, snap 1¾ beats to the nearest beat.
+        ("in", 0.21875, Modifiers::CTRL, 2.0_f64),
         ("out", -0.9, Modifiers::NONE, 6.0),
     ]
     .into_iter()
@@ -537,6 +537,9 @@ fn corner_handles_preview_and_commit_one_fade_each() {
         ui.event(button(from, true));
         ui.step();
         ui.event(Event::PointerMoved(to));
+        if modifiers.ctrl {
+            ui.key_press_modifiers(Modifiers::CTRL, Key::ArrowUp);
+        }
         ui.step();
         assert_eq!(fade(side), 0.0_f64.to_bits());
         assert_eq!(handle.status().undo_depth, depth + index);

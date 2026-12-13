@@ -263,6 +263,41 @@ fn body_drag_moves_clip_and_notes_without_seeking() {
 }
 
 #[test]
+fn alt_drag_previews_and_duplicates_the_body_in_one_undo_step() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let to = from + vec2(2.0 * bar.width(), 0.0);
+    ui.event(Event::ModifiersChanged(Modifiers::ALT));
+    begin_drag(&mut ui, from, to);
+    assert_eq!(ui.output().platform_output.cursor_icon, egui::CursorIcon::Copy);
+    assert!(has_outline(
+        &ui,
+        Palette::default().accent(),
+        bar.left() + 2.0 * bar.width(),
+        bar.left() + 3.0 * bar.width(),
+        from.y,
+    ));
+    assert_eq!(handle.status().undo_depth, base);
+    release(&mut ui, to);
+
+    let project = handle.snapshot();
+    let original = project.clip("c1").unwrap().1;
+    let duplicate = project.clip("c2").unwrap().1;
+    assert_eq!(original.start(), Ticks::ZERO);
+    assert_eq!(duplicate.start(), Ticks::try_from(8.0).unwrap());
+    assert_eq!(duplicate.notes()[0].start(), Ticks::try_from(9.0).unwrap());
+    assert_ne!(duplicate.notes()[0].id(), original.notes()[0].id());
+    assert_eq!(handle.status().undo_depth, base + 1);
+    execute(&handle, "undo", &[]);
+    assert!(handle.snapshot().clip("c2").is_err());
+}
+
+#[test]
 fn dragging_empty_timeline_space_does_not_seek() {
     let handle = session();
     let mut ui = frame(&handle);
@@ -364,8 +399,17 @@ fn keyboard_moves_keep_the_clip_selected_after_a_beat_snapped_drag() {
     let bar = bar_cursor(&ui);
     let from = pos2(bar.center().x, y);
     let to = from + vec2(1.2 * bar.width() / 4.0, 0.0);
-    ui.event(Event::ModifiersChanged(Modifiers::ALT));
+    ui.event(Event::ModifiersChanged(Modifiers::CTRL));
     begin_drag(&mut ui, from, to);
+    ui.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, 12.0),
+        modifiers: Modifiers::CTRL,
+        source: egui::MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+    });
+    ui.step();
+    assert_eq!(bar_cursor(&ui).width(), bar.width());
     release(&mut ui, to);
     assert_eq!(
         handle.snapshot().clip("c1").unwrap().1.start(),
@@ -476,7 +520,7 @@ fn shrinking_a_clip_keeps_it_selected_after_double_clicking_near_its_end() {
 
     let edge = pos2(edge.x, lane_y(&ui, "t1"));
     let to = edge - vec2(bar.width() / 2.0, 0.0);
-    ui.event(Event::ModifiersChanged(Modifiers::ALT));
+    ui.event(Event::ModifiersChanged(Modifiers::CTRL));
     begin_drag(&mut ui, edge, to);
     release(&mut ui, to);
     assert_eq!(
@@ -487,7 +531,7 @@ fn shrinking_a_clip_keeps_it_selected_after_double_clicking_near_its_end() {
 }
 
 #[test]
-fn alt_resizing_the_last_repeat_adds_a_partial_pass() {
+fn ctrl_resizing_the_last_repeat_adds_a_partial_pass() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "clip loop", &["c1", "2"]);
@@ -497,7 +541,7 @@ fn alt_resizing_the_last_repeat_adds_a_partial_pass() {
     let y = lane_y(&ui, "t1");
     let from = pos2(bar.right() + bar.width() - 1.0, y);
     let to = from + vec2(2.4 * bar.width() / 4.0, 0.0);
-    ui.event(Event::ModifiersChanged(Modifiers::ALT));
+    ui.event(Event::ModifiersChanged(Modifiers::CTRL));
     begin_drag(&mut ui, from, to);
     release(&mut ui, to);
     let project = handle.snapshot();
