@@ -246,6 +246,8 @@ impl Transport {
                         self.anchor(beat);
                         return true;
                     }
+                    // The clock origin advanced while stopped, even though the beat did not.
+                    self.update_loop_end();
                 }
             }
             TransportCommand::InsertMarker(beat) => self.insert_marker = beat,
