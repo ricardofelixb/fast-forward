@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use serde::{Deserialize, Serialize};
 
@@ -69,10 +69,6 @@ impl Insert {
     /// Effect type and settings.
     pub const fn effect(&self) -> &InsertEffect {
         &self.effect
-    }
-
-    fn uses_detector(&self, track: &str) -> bool {
-        matches!(&self.effect, InsertEffect::Compressor { detector: DetectorSource::Track(source), .. } if source == track)
     }
 }
 
@@ -217,24 +213,6 @@ impl Project {
         owner != source && self.tracks.iter().any(|track| track.id() == source)
     }
 
-    pub(super) fn clear_insert_detectors(&mut self, removed: &str) {
-        for track in &mut self.tracks {
-            if track
-                .inserts
-                .iter()
-                .any(|insert| insert.uses_detector(removed))
-            {
-                for insert in &mut Arc::make_mut(track).inserts {
-                    if let InsertEffect::Compressor { detector, .. } = &mut insert.effect
-                        && matches!(detector, DetectorSource::Track(source) if source == removed)
-                    {
-                        *detector = DetectorSource::Internal;
-                    }
-                }
-            }
-        }
-    }
-
     pub(super) fn validate_inserts(&self, track: &Track) -> Result<(), FileError> {
         for insert in &track.inserts {
             let invalid = match &insert.effect {
@@ -253,6 +231,27 @@ impl Project {
             }
         }
         Ok(())
+    }
+}
+
+pub(super) fn remap_detectors(track: &mut Arc<Track>, ids: &BTreeMap<String, String>) {
+    for index in 0..track.inserts.len() {
+        let InsertEffect::Compressor {
+            detector: DetectorSource::Track(source),
+            ..
+        } = track.inserts[index].effect()
+        else {
+            continue;
+        };
+        let target = ids.get(source);
+        if target != Some(source)
+            && let InsertEffect::Compressor { detector, .. } =
+                &mut Arc::make_mut(track).inserts[index].effect
+        {
+            *detector = target
+                .cloned()
+                .map_or(DetectorSource::Internal, DetectorSource::Track);
+        }
     }
 }
 

@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use egui::{
-    Align, ComboBox, Context, Frame, Id, Label, Layout, Modal, Popup, PopupCloseBehavior, RichText,
-    ScrollArea, Stroke, TextWrapMode, Ui, vec2,
+    Align, ComboBox, Context, Frame, Id, IdSalt, Label, Layout, Modal, Popup, PopupCloseBehavior,
+    RichText, ScrollArea, Stroke, TextWrapMode, Ui, UiBuilder, vec2,
 };
-use ff_core::Command;
+use ff_core::{Command, Project};
 use ff_engine::{
     RequestError, Status,
     audio::AudioStatus,
@@ -41,7 +41,7 @@ impl Settings {
         &mut self,
         ctx: &Context,
         status: &Status,
-        generation: u64,
+        (project, generation): (&Project, u64),
         palette: &Palette,
         char_width: f32,
         mut execute: impl FnMut(Command) -> Result<Value, RequestError>,
@@ -52,7 +52,7 @@ impl Settings {
             ctx.memory_mut(egui::Memory::stop_text_input);
             return true;
         }
-        self.track.update(generation, &status.input.tracks);
+        self.track.update(generation, project);
         if status.input.state == InputState::Active {
             // Input samples don't publish a session event. Terminal failures do.
             ctx.request_repaint_after(Duration::from_millis(50));
@@ -65,7 +65,9 @@ impl Settings {
             let action = self.show_input(ui, &status.input, palette, &mut execute);
             ui.separator();
             ui.label(RichText::new("Track input").color(palette.accent()));
-            let channel_edit = self.track.show(ui, &status.input, &mut self.dropdown);
+            let channel_edit = self
+                .track
+                .show(ui, project, &status.input, &mut self.dropdown);
             ui.separator();
             hum::show(ui, status, palette);
             ui.separator();
@@ -248,7 +250,7 @@ impl Dropdown {
 
     pub(crate) fn trigger_id(ui: &Ui, label: &'static str) -> Id {
         // ComboBox hashes its salt before passing it to make_persistent_id.
-        ui.make_persistent_id(egui::IdSalt::new(label))
+        ui.make_persistent_id(IdSalt::new(label))
     }
 
     pub(crate) fn show<T>(
@@ -297,9 +299,22 @@ pub(crate) fn choice(
     focus: bool,
 ) -> bool {
     let label = label.into();
-    let salt = egui::IdSalt::new(label.text());
+    let salt = IdSalt::new(label.text());
+    choice_with_id(ui, salt, selected, label, focus)
+}
+
+fn choice_with_id(
+    ui: &mut Ui,
+    salt: IdSalt,
+    selected: bool,
+    label: impl Into<egui::WidgetText>,
+    focus: bool,
+) -> bool {
+    let id = ui.make_persistent_id(salt);
     let item = ui
-        .push_id(salt, |ui| ui.selectable_label(selected, label))
+        .scope_builder(UiBuilder::new().scope_id(id), |ui| {
+            ui.selectable_label(selected, label)
+        })
         .inner;
     if focus {
         item.request_focus();
@@ -442,12 +457,13 @@ mod tests {
     #[test]
     fn device_details_use_the_reported_values_and_do_not_guess_buffer_size() {
         let palette = Palette::default();
+        let project = Project::new("Test");
         let mut ui = Harness::builder().build_ui_state(
             move |ui, (settings, status, commands)| {
                 settings.show(
                     ui.ctx(),
                     status,
-                    0,
+                    (&project, 0),
                     &palette,
                     8.0,
                     capture_command(commands),
@@ -509,13 +525,14 @@ mod tests {
             peak_dbfs: None,
         });
         let palette = Palette::default();
+        let project = Project::new("Test");
         let mut ui = Harness::builder().build_ui_state(
             move |ui, (settings, status, commands, closed)| {
                 if !*closed {
                     *closed = settings.show(
                         ui.ctx(),
                         status,
-                        0,
+                        (&project, 0),
                         &palette,
                         8.0,
                         capture_command(commands),
@@ -601,6 +618,7 @@ mod tests {
         let size = vec2(390.0, 280.0);
         let viewport = Rect::from_min_size(Pos2::ZERO, size);
         let palette = Palette::default();
+        let project = Project::new("Test");
         let mut ui = Harness::builder().with_size(size).build_ui_state(
             move |ui, (settings, status, commands)| {
                 let font = FontId::monospace(32.0);
@@ -614,7 +632,7 @@ mod tests {
                 settings.show(
                     ui.ctx(),
                     status,
-                    0,
+                    (&project, 0),
                     &palette,
                     char_width,
                     capture_command(commands),

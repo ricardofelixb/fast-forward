@@ -418,16 +418,20 @@ fn batch_loads_only_the_final_revision() {
     }
     let dir = tempfile::tempdir().unwrap();
     let session = open(dir.path());
-    let batch = [(1, "Gain", "64"), (2, "Level", "0.25")]
-        .into_iter()
-        .map(|(line, param, value)| {
-            (
-                line,
-                Command::parse_text("plugin param set", &["t1", param, value])
-                    .expect("valid parameter edit"),
-            )
-        })
-        .collect();
+    let batch = vec![
+        (
+            1,
+            Command::parse_text("plugin param set", &["t1", "Gain", "64"]).unwrap(),
+        ),
+        (
+            2,
+            Command::parse_text("track add", &["Spare", "--position", "1"]).unwrap(),
+        ),
+        (
+            3,
+            Command::parse_text("plugin param set", &["t2", "Level", "0.25"]).unwrap(),
+        ),
+    ];
     assert_eq!(fixture_instances(), (1, 0));
     session.execute(Request::Batch(batch)).result.unwrap();
     assert_eq!(session.status().undo_depth, 1);
@@ -437,8 +441,8 @@ fn batch_loads_only_the_final_revision() {
         (3, 2),
         "only the two inactive edit instances retired"
     );
-    assert_eq!(value(&session, "Gain"), 64.0);
-    assert_eq!(value(&session, "Level"), 0.25);
+    assert_eq!(parameter(&session, "t2", "Gain"), 64.0);
+    assert_eq!(parameter(&session, "t2", "Level"), 0.25);
 
     execute(&session, &["undo"]).unwrap();
     assert_eq!(FIXTURE_LIVE_LOADS.load(Acquire), 2);

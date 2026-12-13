@@ -185,7 +185,7 @@ fn shares_channel_peaks_and_resolves_current_tracks_while_capturing() {
         assert_eq!(routes(&session), assigned, "after {name}");
     }
     run(&session, "track remove", &["t2"]);
-    assert_eq!(routes(&session), json!([first, shared]));
+    assert_eq!(routes(&session), json!([first, second]));
     run(&session, "undo", &[]);
     assert_eq!(routes(&session), assigned);
 }

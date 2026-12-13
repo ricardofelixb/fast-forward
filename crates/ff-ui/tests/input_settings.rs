@@ -254,6 +254,13 @@ fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
     ui.run();
     assert_eq!(value(&ui, "Input channel"), "Channel 2: unavailable");
 
+    execute(&handle, "track move", &["t2", "3"]);
+    ui.run();
+    assert_eq!(value(&ui, "Track"), "Track: t3");
+    assert_eq!(value(&ui, "Input channel"), "Channel 2: unavailable");
+    execute(&handle, "undo", &[]);
+    ui.run();
+
     click(&mut ui, "Track");
     press(&mut ui, Key::Tab);
     ui.run();
@@ -261,15 +268,14 @@ fn assignment_edits_match_cli_undo_and_do_not_move_to_another_track() {
     execute(&handle, "track remove", &["t2"]);
     press(&mut ui, Key::Enter);
     ui.run();
-    assert!(ui.query_by_label("t2").is_none());
     assert_eq!(value(&ui, "Track"), "Choose track");
     assert!(ui.query_by_label("Input channel").is_none());
-    click(&mut ui, "t3");
+    click(&mut ui, "t2");
     other_channel(&mut ui);
     edit_channel(&mut ui, "1");
     let status = input_status(&handle);
     assert!(status["tracks"][0]["channel"].is_null());
-    assert_eq!(status["tracks"][1]["track"], "t3");
+    assert_eq!(status["tracks"][1]["track"], "t2");
     assert_eq!(status["tracks"][1]["channel"], 1);
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
 }

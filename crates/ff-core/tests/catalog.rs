@@ -99,6 +99,7 @@ fn factory_voices_list_assign_and_reload_by_identity() {
             name: None,
             patch: Some(factory_id(name).reference().into_owned()),
             audio: false,
+            position: None,
         })
         .unwrap();
     }

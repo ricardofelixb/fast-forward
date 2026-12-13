@@ -38,6 +38,7 @@ fn invalid_edits_leave_the_document_unchanged() {
         name: Some("lead".into()),
         patch: None,
         audio: false,
+        position: None,
     })
     .unwrap();
     let before = serde_json::to_value(doc.project()).unwrap();

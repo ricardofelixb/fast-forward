@@ -17,6 +17,7 @@ Commands:
   add     Add a track
   patch   Assign a patch or kit to a note track
   plugin  Assign an installed CLAP instrument to a note track
+  move    Move a track and renumber track IDs
   remove  Remove a track and its notes
   rename  Rename a track
   volume  Set track volume
@@ -44,6 +45,7 @@ Examples:
   fast-forward track insert bypass t1 i1 on
   fast-forward track insert eq t1 i1 1 --shape high_pass --frequency-hz 80 --slope 24
   fast-forward track insert compressor t1 i1 --threshold-db -24 --detector t2
+  fast-forward track move t1 2
   fast-forward track remove t1
   fast-forward track rename t1 bass
   fast-forward track volume t1 -6

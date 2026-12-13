@@ -203,7 +203,7 @@ impl fmt::Display for TrackInputState {
 /// A project track's current route and input level, before any mixer or transport controls.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct TrackInputStatus {
-    /// Stable project track ID.
+    /// Track ID in the current arrangement order.
     pub track: String,
     /// The project's 1-based channel, even when the input cannot provide it.
     pub channel: Option<NonZeroU16>,

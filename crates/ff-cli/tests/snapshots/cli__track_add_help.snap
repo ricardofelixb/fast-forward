@@ -18,11 +18,12 @@ Arguments:
   [name]  Track name; defaults to its ID
 
 Options:
-  -p, --project <FILE>  Edit a project file
-      --patch <PATCH>   Patch or kit reference; defaults to init
-      --audio           Add an audio track instead of a note track
-      --json            Print JSON instead of text
-  -h, --help            Print help
+  -p, --project <FILE>       Edit a project file
+      --patch <PATCH>        Patch or kit reference; defaults to init
+      --audio                Add an audio track instead of a note track
+      --json                 Print JSON instead of text
+      --position <POSITION>  Position counting from 1; omit to append
+  -h, --help                 Print help
 
 Example: fast-forward track add drums --audio
 

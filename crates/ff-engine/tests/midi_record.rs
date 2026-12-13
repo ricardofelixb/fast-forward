@@ -30,6 +30,7 @@ impl Take {
                     name: Some(name.into()),
                     patch: None,
                     audio: false,
+                    position: None,
                 })
                 .expect("track added");
         }

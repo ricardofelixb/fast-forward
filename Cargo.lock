@@ -1584,6 +1584,8 @@ version = "0.1.0"
 dependencies = [
  "landlock",
  "shlex 2.0.1",
+ "wayland-client",
+ "wayland-protocols-wlr",
 ]
 
 [[package]]

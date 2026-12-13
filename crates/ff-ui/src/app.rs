@@ -113,7 +113,10 @@ enum LeaveChoice {
 enum PickFor {
     Open(LeaveChoice),
     Save(Option<Departure>),
-    ImportAudio { track: Option<String>, start: Ticks },
+    ImportAudio {
+        track: Option<TrackKey>,
+        start: Ticks,
+    },
 }
 
 #[derive(Debug)]
@@ -372,7 +375,7 @@ impl App {
         if let Some(motion) = &mut self.motion {
             motion.frame(ctx.input(|input| input.time));
         }
-        let (project, generation) = self.frame_snapshot();
+        let (project, generation) = self.frame_snapshot(&ctx);
         let status = self.handle.status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
@@ -387,12 +390,11 @@ impl App {
         // edit cannot apply to a replacement project with the same IDs.
         let (before_status, generation) = self.handle.snapshot_with_generation();
         let status = self.handle.status();
-        let (project, project_generation) = self.frame_snapshot();
+        let (project, project_generation) = self.frame_snapshot(&ctx);
         self.timeline.params.sync(&project, project_generation);
         // If a publication raced the status read, let its wakeup deliver a matched pair.
-        if let Some(motion) = &mut self.motion
-            && Arc::ptr_eq(&before_status, &project)
-        {
+        let status_matches = Arc::ptr_eq(&before_status, &project);
+        if let Some(motion) = self.motion.as_mut().filter(|_| status_matches) {
             motion.observe(Arc::clone(&project), &status);
         }
         let title = format!(
@@ -459,7 +461,8 @@ impl App {
                 ctx.request_repaint();
             }
         } else if self.info_panel == Some(InfoPanel::Settings) {
-            self.show_settings(&ctx, &status, generation, char_width);
+            let project = status_matches.then_some(&*project);
+            self.show_settings(&ctx, &status, project, generation, char_width);
         } else if let Some(text) = &self.overlay {
             egui::Window::new("Command output")
                 .collapsible(false)
@@ -491,12 +494,21 @@ impl App {
         }
     }
 
-    fn show_settings(&mut self, ctx: &Context, status: &Status, generation: u64, char_width: f32) {
+    fn show_settings(
+        &mut self,
+        ctx: &Context,
+        status: &Status,
+        project: Option<&Project>,
+        generation: u64,
+        char_width: f32,
+    ) {
+        // Wait for a frame whose status matches the project the picker lists.
+        let Some(project) = project else { return };
         // Keep the panes blocked for the whole frame that handles Escape.
         if self.settings.show(
             ctx,
             status,
-            generation,
+            (project, generation),
             &self.palette,
             char_width,
             |command| {
@@ -715,7 +727,7 @@ impl App {
                 self.focus = Focus::Tracks;
             }
             Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
-                self.execute(command.into());
+                self.execute_with_message(command.into(), None, Some(generation));
             }
             Some(track_list::Click::ToggleHum(track)) if self.pane_input_enabled() => {
                 self.toggle_hum(track, status, generation);
@@ -779,12 +791,13 @@ impl App {
                         lane: index - visible.start,
                         clip,
                     });
-                let tracks = &tracks[visible];
+                let tracks = &tracks[visible.clone()];
                 let header = self.timeline.header(clip);
                 let paint = track_list::Paint {
                     rows,
                     palette: &self.palette,
                     char_width,
+                    reorder: self.pane_input_enabled(),
                     recording: status.armed.as_deref().filter(|_| status.recording),
                     hum: &status.hum,
                     meter_frame: &self.meter_frame,
@@ -794,7 +807,7 @@ impl App {
                 let header_click = track_list::draw(
                     ui,
                     track_rows,
-                    tracks,
+                    visible,
                     project,
                     selected_id,
                     &header,
@@ -1004,7 +1017,7 @@ impl App {
         }
         self.cursor_keys(ctx, status.armed.as_deref());
         if !self.prompt.active && self.pending_pick.is_none() {
-            self.shortcut_input(ctx, project, status, body_height);
+            self.shortcut_input(ctx, project, status, generation, body_height);
         }
     }
 
@@ -1013,6 +1026,7 @@ impl App {
         ctx: &Context,
         project: &Project,
         status: &Status,
+        generation: u64,
         body_height: f32,
     ) {
         let selected = self.selected_index(project, status.armed.as_deref());
@@ -1030,6 +1044,7 @@ impl App {
                     self.select_track(track.id());
                 }
             }
+            Some(Action::Reorder(delta)) => self.nudge_track(project, selected, delta, generation),
             Some(Action::Track(name)) => {
                 if let Some(track) = track {
                     self.command(name, &[track.id()]);
@@ -1072,7 +1087,12 @@ impl App {
             }
             Some(Action::Rename) => {
                 if let Some(track) = track {
-                    self.open_prompt(&format!("track rename {}", track.id()));
+                    self.error = false;
+                    self.prompt.open(
+                        &format!("track rename {}", track.id()),
+                        None,
+                        Some(generation),
+                    );
                 }
             }
             Some(Action::Prompt(prefix)) => self.open_prompt(prefix),
@@ -1152,6 +1172,25 @@ impl App {
             Focus::Patch => HelpContext::Patch,
         };
         self.info_panel = Some(InfoPanel::Help(keys::Help::new(context)));
+    }
+
+    fn nudge_track(
+        &mut self,
+        project: &Project,
+        selected: Option<usize>,
+        delta: i8,
+        generation: u64,
+    ) {
+        if let Some(from) = selected
+            && let Some(to) = from.checked_add_signed(isize::from(delta))
+            && to < project.tracks().len()
+        {
+            let command = Command::TrackMove {
+                track: project.tracks()[from].id().to_owned(),
+                position: to + 1,
+            };
+            self.execute_with_message(command.into(), None, Some(generation));
+        }
     }
 
     fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, generation: u64) -> bool {
@@ -1765,6 +1804,18 @@ impl App {
             }
             PickFor::Save(after) => self.save_to(ctx, Some(file), after, generation),
             PickFor::ImportAudio { track, start } => {
+                let (project, current) = self.handle.snapshot_with_generation();
+                if current != generation {
+                    return self.fail("The project changed before audio could be imported.".into());
+                }
+                let track = if let Some(key) = track {
+                    let Some(track) = project.track_by_key(key) else {
+                        return self.fail("The track for this audio import is gone.".into());
+                    };
+                    Some(track.id().to_owned())
+                } else {
+                    None
+                };
                 let command = Command::AudioImport {
                     file,
                     track,
@@ -1783,7 +1834,7 @@ impl App {
         self.error = true;
     }
 
-    fn frame_snapshot(&mut self) -> (Arc<Project>, u64) {
+    fn frame_snapshot(&mut self, ctx: &Context) -> (Arc<Project>, u64) {
         let (project, generation) = self.handle.snapshot_with_generation();
         if let Some((previous, old_generation)) = &self.selection_snapshot
             && *old_generation != generation
@@ -1800,9 +1851,37 @@ impl App {
                 self.strip_override = rebind(key).map(StripSelection::Track);
             }
             self.last_selected = self.last_selected.and_then(rebind);
+        } else if let Some((previous, _)) = &self.selection_snapshot
+            && !Arc::ptr_eq(previous, &project)
+            && previous
+                .tracks()
+                .iter()
+                .zip(project.tracks())
+                .any(|(old, new)| old.key() != new.key() || old.id() != new.id())
+        {
+            self.cancel_positional_edits(ctx);
         }
         self.selection_snapshot = Some((Arc::clone(&project), generation));
         (project, generation)
+    }
+
+    fn cancel_positional_edits(&mut self, ctx: &Context) {
+        // These unfinished edits hold public IDs. Do not hand them to the tracks
+        // that inherited those IDs. The selection and header drag use stable keys.
+        self.timeline.cancel_drag();
+        self.mixer.cancel_drag();
+        self.patch_panel.cancel_drag();
+        self.patch_panel.pending = None;
+        self.timeline.params = param_catalog::ParamCatalog::default();
+        let search = self.param_search.take().is_some();
+        let sound_form = self.sound_form.take().is_some();
+        let prompt = self.prompt.active && (self.prompt.generation.is_some() || sound_form);
+        if prompt {
+            self.prompt.active = false;
+        }
+        if search || prompt {
+            ctx.memory_mut(egui::Memory::stop_text_input);
+        }
     }
 
     fn selected_strip<'a>(&self, project: &'a Project, armed: Option<&'a str>) -> &'a str {
@@ -1969,7 +2048,8 @@ impl App {
             }
             Ok(Some(TimelineAction::Prompt(prefix, value))) => {
                 self.error = false;
-                self.prompt.open(&prefix, value.as_deref(), None);
+                self.prompt
+                    .open(&prefix, value.as_deref(), Some(generation));
             }
             Ok(Some(TimelineAction::SearchParams(track))) => {
                 let (project, generation) = self.handle.snapshot_with_generation();

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use egui::{CursorIcon, Event, MouseWheelUnit, PointerButton, Rect, Response, Ui};
-use ff_core::{CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKind, ValueError};
+use ff_core::{CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKey, TrackKind, ValueError};
 use ff_engine::Request;
 
 use super::{
@@ -17,8 +17,14 @@ pub(crate) enum TimelineAction {
     SearchParams(String),
     Refused(String),
     FocusRoll,
-    Point { track: String, next: PointAction },
-    ImportAudio { track: Option<String>, start: Ticks },
+    Point {
+        track: String,
+        next: PointAction,
+    },
+    ImportAudio {
+        track: Option<TrackKey>,
+        start: Ticks,
+    },
 }
 
 pub(crate) enum PointAction {
@@ -269,7 +275,7 @@ impl Timeline {
                 let track = selected
                     .and_then(|id| project.track(id).ok())
                     .filter(|track| track.kind() == TrackKind::Audio)
-                    .map(|track| track.id().to_owned());
+                    .map(Track::key);
                 Ok(Some(TimelineAction::ImportAudio {
                     track,
                     start: Ticks::try_from(self.cursor_beat())?,

@@ -5,7 +5,9 @@
 #[expect(dead_code, reason = "these tests do not open the piano roll")]
 mod roll;
 
-use egui::{Color32, Key, Rect, Shape, epaint::TextShape, vec2};
+use egui::{
+    Color32, Event, Key, Modifiers, PointerButton, Rect, Shape, epaint::TextShape, pos2, vec2,
+};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::App;
 use roll::{execute, frame, session};
@@ -167,6 +169,42 @@ fn columns_stay_aligned_when_mute_and_solo_light_up() {
             1
         );
     }
+}
+
+#[test]
+fn dragging_a_header_commits_one_move_at_the_insertion_line() {
+    let handle = session();
+    execute(&handle, "track add", &["Bass"]);
+    let mut ui = frame(&handle);
+    let first = ui.get_by_label_contains("t1 ").rect();
+    let second = ui.get_by_label_contains("t2 Bass").rect();
+    let source = second.center();
+    let target = pos2(source.x, first.top() + 4.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let depth = handle.status().undo_depth;
+    ui.event(Event::PointerMoved(source));
+    ui.step();
+    ui.event(button(source, true));
+    ui.step();
+    ui.event(Event::PointerMoved(target));
+    ui.step();
+    assert_eq!(handle.status().undo_depth, depth);
+    assert!(ui.output().shapes.iter().any(|clipped| {
+        matches!(&clipped.shape, Shape::LineSegment { points, stroke }
+            if (points[0].y - first.top()).abs() < 0.5
+                && (points[1].y - first.top()).abs() < 0.5
+                && (stroke.width - 2.0).abs() < 0.1)
+    }));
+    ui.event(button(target, false));
+    ui.step();
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    assert_eq!(handle.snapshot().track("t1").unwrap().name(), "Bass");
+    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
 }
 
 #[test]

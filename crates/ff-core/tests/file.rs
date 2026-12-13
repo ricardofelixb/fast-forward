@@ -15,6 +15,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
         name: Some("lead".into()),
         patch: None,
         audio: false,
+        position: None,
     })
     .unwrap();
     for (pitch, start) in [
@@ -54,6 +55,7 @@ fn saved_projects_round_trip_and_keep_allocating_ids() {
         name: None,
         patch: None,
         audio: false,
+        position: None,
     })
     .unwrap();
     assert_eq!(doc.project().tracks()[1].id(), "t2");
@@ -328,6 +330,7 @@ fn bare_legacy_factory_references_and_explicit_assignments_round_trip() {
             name: None,
             patch: (index != 0).then(|| name.into()),
             audio: false,
+            position: None,
         })
         .unwrap();
     }
