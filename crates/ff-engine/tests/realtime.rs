@@ -1324,3 +1324,37 @@ fn callback_neither_allocates_nor_frees_with_audition_traffic() {
     input.reclaim();
     assert!(out.iter().all(|sample| sample.abs() < f32::EPSILON));
 }
+
+#[test]
+fn callback_neither_allocates_nor_frees_with_stage_meters_and_watched_eq_tap() {
+    let mut document = Document::new(Project::new("realtime telemetry"));
+    edit(&mut document, "track add", &["lead"]);
+    edit(&mut document, "note add", &["t1", "C4", "0", "4"]);
+    edit(&mut document, "track insert add", &["t1", "eq"]);
+    edit(&mut document, "track insert add", &["t1", "compressor"]);
+    edit(&mut document, "return add", &["bus"]);
+    edit(&mut document, "return effect add", &["r1", "compressor"]);
+    edit(&mut document, "send set", &["t1", "r1", "-3"]);
+    edit(&mut document, "master effect add", &["eq"]);
+    edit(&mut document, "master effect add", &["compressor"]);
+
+    let meters = Arc::new(ff_dsp::MeterBank::default());
+    let tap = Arc::new(ff_dsp::EqSpectrumTap::default());
+    let (engine, mut input) = LiveEngine::new(document.project(), 48_000, Arc::clone(&meters));
+    let mut engine = engine.with_eq_tap(Arc::clone(&tap));
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 512];
+
+    // Idle tap: zero allocations on the audio callback.
+    process(&mut engine, &mut out);
+
+    // Active watched EQ tap: zero allocations on target switch, ring wrap, and clear.
+    assert!(tap.watch("t1", "i1"));
+    for _ in 0..24 {
+        process(&mut engine, &mut out);
+    }
+    assert!(tap.read_spectrum().is_some_and(|reading| !reading.silent));
+    tap.clear();
+    process(&mut engine, &mut out);
+    assert!(tap.read_spectrum().is_none());
+}

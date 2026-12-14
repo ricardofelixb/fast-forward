@@ -114,14 +114,30 @@ impl Spectrum {
             self.input.len(),
             "powers use a full Hann window"
         );
+        self.powers_for(mono)
+    }
+
+    // One-sided mean-square powers for 1..=window samples, compensating for Hann energy.
+    pub(crate) fn powers_for(&mut self, mono: &[f32]) -> &[f64] {
+        assert!(
+            !mono.is_empty() && mono.len() <= self.input.len(),
+            "powers require 1..=window samples"
+        );
+        let scale = if mono.len() == self.input.len() {
+            self.power_scale
+        } else {
+            let hann_energy: f64 = (0..mono.len()).map(|i| hann(i, mono.len()).powi(2)).sum();
+            1.0 / (self.input.len() as f64 * hann_energy)
+        };
         self.magnitudes(mono);
+        let window = self.input.len();
         for (bin, magnitude) in self.magnitudes.iter_mut().enumerate() {
-            let sided = if bin == 0 || bin * 2 == mono.len() {
+            let sided = if bin == 0 || bin * 2 == window {
                 1.0
             } else {
                 2.0
             };
-            *magnitude = magnitude.powi(2) * sided * self.power_scale;
+            *magnitude = magnitude.powi(2) * sided * scale;
         }
         &self.magnitudes
     }
@@ -131,12 +147,14 @@ pub(crate) fn hann(index: usize, len: usize) -> f64 {
     0.5 - 0.5 * (TAU * (index as f64 + 0.5) / len as f64).cos()
 }
 
+#[derive(Debug)]
 struct Band {
     low: f64,
     high: f64,
     bins: Vec<(usize, f64)>,
 }
 
+#[derive(Debug)]
 pub(crate) struct ThirdOctaves([Band; CENTRES.len()]);
 
 impl ThirdOctaves {
@@ -285,6 +303,63 @@ pub(super) fn render(render: &mut Render, rate: u32) -> Result<SpectrumReading, 
         bands: levels.collect(),
         silent: rms_dbfs.is_none(),
     })
+}
+
+pub(crate) fn analyze_window(
+    spectrum: &mut Spectrum,
+    bands: &ThirdOctaves,
+    mono: &[f32],
+    rate: u32,
+) -> SpectrumReading {
+    let rate = rate.max(1);
+    if mono.is_empty() {
+        return SpectrumReading {
+            duration_s: 0.0,
+            rms_dbfs: None,
+            bands: bands
+                .0
+                .iter()
+                .zip(CENTRES)
+                .map(|(band, hz)| BandLevel {
+                    hz,
+                    low_hz: band.low,
+                    high_hz: band.high,
+                    level_db: None,
+                    relative_db: None,
+                })
+                .collect(),
+            silent: true,
+        };
+    }
+    let squares: f64 = mono.iter().map(|&sample| f64::from(sample).powi(2)).sum();
+    let full_power = squares / mono.len() as f64;
+    let rms_dbfs = level(full_power);
+    let band_powers = if rms_dbfs.is_some() {
+        bands.band_powers(spectrum.powers_for(mono))
+    } else {
+        [0.0; CENTRES.len()]
+    };
+    let levels = bands
+        .0
+        .iter()
+        .zip(CENTRES)
+        .zip(band_powers)
+        .map(|((band, hz), power)| {
+            let level_db = rms_dbfs.and_then(|_| level(power));
+            BandLevel {
+                hz,
+                low_hz: band.low,
+                high_hz: band.high,
+                level_db,
+                relative_db: level_db.zip(rms_dbfs).map(|(band, full)| band - full),
+            }
+        });
+    SpectrumReading {
+        duration_s: mono.len() as f64 / f64::from(rate),
+        rms_dbfs,
+        bands: levels.collect(),
+        silent: rms_dbfs.is_none(),
+    }
 }
 
 pub(crate) fn level(power: f64) -> Option<f64> {

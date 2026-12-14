@@ -9,7 +9,7 @@ use crate::{
     effects::{Effect, Stereo},
     eq::{EqSettings, Equalizer, FLAT_BANDS, frequency_ceiling},
     master::volume_gain,
-    meter::Peak,
+    meter::{Peak, StageId},
     ramp::Ramp,
     strip::pan_gains,
 };
@@ -17,6 +17,7 @@ use crate::{
 #[derive(Debug)]
 pub(crate) struct ReturnMixer {
     input: Stereo,
+    pub(crate) chain_input: Peak,
     pub(crate) effects: EffectChain,
     gain: Ramp<2>,
     pub(crate) peak: Peak,
@@ -39,6 +40,7 @@ impl ReturnMixer {
     pub(crate) fn for_layout(ret: &Return, old: Option<&Return>, rate: u32) -> Self {
         Self {
             input: [0.0; 2],
+            chain_input: Peak::default(),
             effects: EffectChain::compile(ret.id(), ret.effects(), old.map(Return::effects), rate),
             gain: Ramp::new(return_gains(ret).map(f64::from)),
             peak: Peak::new(ret.id(), 'r'),
@@ -58,8 +60,16 @@ impl ReturnMixer {
         clippy::cast_possible_truncation,
         reason = "return gain is applied to f32 samples"
     )]
-    pub(crate) fn process(&mut self, time: BlockTime) -> Result<Stereo, CommandError> {
-        let frame = self.effects.process(mem::take(&mut self.input), time)?;
+    pub(crate) fn process(
+        &mut self,
+        time: BlockTime,
+        metered: bool,
+    ) -> Result<Stereo, CommandError> {
+        let input = mem::take(&mut self.input);
+        if metered {
+            self.chain_input.add(input);
+        }
+        let frame = self.effects.process(input, time, metered)?;
         self.gain.step();
         let [left, right] = self.gain.value.map(|gain| gain as f32);
         Ok([frame[0] * left, frame[1] * right])
@@ -71,18 +81,24 @@ impl ReturnMixer {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct EffectChain(Vec<Stage>);
+pub(crate) struct EffectChain(Vec<EffectStage>);
+
+#[derive(Debug)]
+struct EffectStage {
+    id: StageId,
+    peak: Peak,
+    is_compressor: bool,
+    previous: Option<usize>,
+    kind: Stage,
+}
 
 #[derive(Debug)]
 enum Stage {
+    Bypassed,
     Native(Effect),
     Eq(Box<Equalizer>),
     Compressor(Compressor),
-    Clap {
-        slot: ClapSlot,
-        bypassed: bool,
-        previous: Option<usize>,
-    },
+    Clap { slot: ClapSlot, bypassed: bool },
 }
 
 #[derive(Debug)]
@@ -138,13 +154,6 @@ pub(crate) fn active_blocks(effects: &[ReturnEffect]) -> impl Iterator<Item = &B
         .filter_map(ReturnEffect::block)
 }
 
-// Bypassed native blocks have no stage; bypassed CLAP effects keep running.
-fn compiled_effects(effects: &[ReturnEffect]) -> impl Iterator<Item = &ReturnEffect> {
-    effects
-        .iter()
-        .filter(|effect| !effect.bypassed() || effect.clap().is_some())
-}
-
 impl EffectChain {
     pub(crate) fn compile(
         owner: &str,
@@ -153,31 +162,61 @@ impl EffectChain {
         rate: u32,
     ) -> Self {
         Self(
-            compiled_effects(effects)
-                .map(|effect| match effect {
-                    ReturnEffect::Native { block, .. } => match BusSettings::new(block, rate) {
-                        BusSettings::Eq(gains) => {
-                            Stage::Eq(Box::new(Equalizer::new(&eq_settings(gains, rate))))
+            effects
+                .iter()
+                .map(|effect| {
+                    let previous = old.and_then(|old| {
+                        old.iter().position(|candidate| {
+                            candidate.id() == effect.id()
+                                && match (effect.clap(), candidate.clap()) {
+                                    (Some(a), Some(b)) => a.same_assignment(b),
+                                    (None, None) => {
+                                        effect.block().map(Block::kind)
+                                            == candidate.block().map(Block::kind)
+                                    }
+                                    _ => false,
+                                }
+                        })
+                    });
+                    let (is_compressor, kind) = match effect {
+                        ReturnEffect::Native { block, bypassed } => {
+                            let is_compressor = block.kind() == BlockKind::Compressor;
+                            let kind = if *bypassed {
+                                Stage::Bypassed
+                            } else {
+                                match BusSettings::new(block, rate) {
+                                    BusSettings::Eq(gains) => Stage::Eq(Box::new(Equalizer::new(
+                                        &eq_settings(gains, rate),
+                                    ))),
+                                    BusSettings::Compressor(settings) => {
+                                        Stage::Compressor(Compressor::new(settings, rate))
+                                    }
+                                    BusSettings::Native(_) => {
+                                        Stage::Native(Effect::new(block, rate))
+                                    }
+                                }
+                            };
+                            (is_compressor, kind)
                         }
-                        BusSettings::Compressor(settings) => {
-                            Stage::Compressor(Compressor::new(settings, rate))
-                        }
-                        BusSettings::Native(_) => Stage::Native(Effect::new(block, rate)),
-                    },
-                    ReturnEffect::Clap {
-                        id,
-                        sound,
-                        bypassed,
-                    } => Stage::Clap {
-                        slot: ClapSlot::new(format!("{owner} effect {id}"), sound),
-                        bypassed: *bypassed,
-                        previous: old.and_then(|old| {
-                            compiled_effects(old).position(|effect| {
-                                effect.id() == id
-                                    && effect.clap().is_some_and(|old| sound.same_assignment(old))
-                            })
-                        }),
-                    },
+                        ReturnEffect::Clap {
+                            id,
+                            sound,
+                            bypassed,
+                        } => (
+                            false,
+                            Stage::Clap {
+                                slot: ClapSlot::new(format!("{owner} effect {id}"), sound),
+                                bypassed: *bypassed,
+                            },
+                        ),
+                    };
+                    EffectStage {
+                        id: StageId::from_id(effect.id()),
+                        peak: Peak::default(),
+                        is_compressor,
+                        previous,
+                        kind,
+                    }
                 })
                 .collect(),
         )
@@ -193,9 +232,9 @@ impl EffectChain {
         let stage = self
             .0
             .iter_mut()
-            .filter(|stage| !matches!(stage, Stage::Clap { .. }))
+            .filter(|stage| !matches!(stage.kind, Stage::Clap { .. } | Stage::Bypassed))
             .nth(block);
-        match (stage, settings) {
+        match (stage.map(|stage| &mut stage.kind), settings) {
             (Some(Stage::Native(effect)), BusSettings::Native(settings)) => {
                 effect.configure(settings, frames);
             }
@@ -215,32 +254,36 @@ impl EffectChain {
         rate: u32,
         prepare: &mut PrepareEffect<'_>,
     ) {
-        for (stage, effect) in self.0.iter_mut().zip(compiled_effects(effects)) {
+        for (stage, effect) in self.0.iter_mut().zip(effects) {
             if let (Stage::Clap { slot, .. }, ReturnEffect::Clap { id, sound, .. }) =
-                (stage, effect)
+                (&mut stage.kind, effect)
             {
                 prepare(id, sound, &mut || slot.prepare_live(rate));
             }
         }
     }
 
-    pub(crate) fn carry_clap(&mut self, old: &mut Self) {
+    pub(crate) fn carry_state(&mut self, old: &mut Self) {
         for stage in &mut self.0 {
-            if let Stage::Clap {
-                slot,
-                previous: Some(index),
-                ..
-            } = stage
-                && let Stage::Clap { slot: previous, .. } = &mut old.0[*index]
-            {
-                slot.carry_state(previous);
+            let Some(previous) = stage.previous.and_then(|index| old.0.get_mut(index)) else {
+                continue;
+            };
+            mem::swap(&mut stage.peak, &mut previous.peak);
+            match (&mut stage.kind, &mut previous.kind) {
+                (Stage::Clap { slot, .. }, Stage::Clap { slot: prev, .. }) => {
+                    slot.carry_state(prev);
+                }
+                (Stage::Compressor(comp), Stage::Compressor(prev)) => {
+                    comp.carry_reduction(prev);
+                }
+                _ => {}
             }
         }
     }
 
     pub(crate) fn prepare_offline(&mut self, rate: u32) -> Result<(), CommandError> {
         for stage in &mut self.0 {
-            if let Stage::Clap { slot, .. } = stage {
+            if let Stage::Clap { slot, .. } = &mut stage.kind {
                 slot.prepare_offline(rate)?;
             }
         }
@@ -251,31 +294,52 @@ impl EffectChain {
         &mut self,
         mut frame: Stereo,
         time: BlockTime,
+        metered: bool,
     ) -> Result<Stereo, CommandError> {
         for stage in &mut self.0 {
-            frame = match stage {
+            frame = match &mut stage.kind {
+                Stage::Bypassed => frame,
                 Stage::Native(effect) => effect.process(frame),
                 Stage::Eq(eq) => eq.process(frame),
                 Stage::Compressor(comp) => comp.process(frame, None),
                 Stage::Clap {
                     slot,
                     bypassed: false,
-                    ..
                 } => slot.process(frame, time, None)?,
                 Stage::Clap { slot, .. } => {
                     slot.advance_bypassed(time);
                     frame
                 }
             };
+            if metered {
+                stage.peak.add(frame);
+            }
         }
         Ok(frame)
     }
 
+    pub(crate) fn stage_meters(
+        &mut self,
+    ) -> impl Iterator<Item = (StageId, &mut Peak, Option<f32>)> {
+        self.0.iter_mut().map(|stage| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "compressor meter reduction uses f32"
+            )]
+            let reduction = match &stage.kind {
+                Stage::Compressor(comp) => Some(comp.reduction_db() as f32),
+                Stage::Bypassed if stage.is_compressor => Some(0.0),
+                _ => None,
+            };
+            (stage.id, &mut stage.peak, reduction)
+        })
+    }
+
     pub(crate) fn pending(&self) -> bool {
-        self.0.iter().any(|stage| match stage {
+        self.0.iter().any(|stage| match &stage.kind {
             Stage::Native(effect) => effect.pending(),
-            Stage::Clap { slot, bypassed, .. } => !bypassed && slot.pending(),
-            Stage::Eq(_) | Stage::Compressor(_) => false,
+            Stage::Clap { slot, bypassed } => !bypassed && slot.pending(),
+            Stage::Bypassed | Stage::Eq(_) | Stage::Compressor(_) => false,
         })
     }
 }

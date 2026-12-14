@@ -10,6 +10,7 @@ mod compare;
 mod compressor;
 mod effects;
 pub mod eq;
+mod eq_tap;
 mod fundamental;
 mod graph;
 mod hum;
@@ -38,6 +39,8 @@ pub use clash::{BandClash, ClashRange, ClashReading, Louder};
 pub use compare::{ChangedWindow, Comparison, compare_windows};
 pub use compressor::{Compressor, CompressorSettings};
 use effects::Stereo;
+use eq_tap::EqTapRecorder;
+pub use eq_tap::{EqSpectrumTap, LIVE_SPECTRUM_WINDOW, LiveSpectrum, live_spectrum};
 use ff_clap::BlockTime;
 use ff_core::{CommandError, Cursor, Lane, Pitch, Project, Return, Track, TrackKind};
 pub use fundamental::{Fundamental, estimate_fundamental};
@@ -52,7 +55,8 @@ pub use master::Master;
 pub use measure::{Measurement, measure};
 use meter::Peak;
 pub use meter::{
-    METER_FLOOR_DBFS, METER_SLOTS, MeterBank, MeterFrame, MeterKey, MeterReading, StripLevel,
+    METER_FLOOR_DBFS, METER_SLOTS, METER_STAGE_SLOTS, MeterBank, MeterFrame, MeterKey,
+    MeterReading, StageLevel, StageReading, StripLevel,
 };
 use mixer::AuditionSlot;
 use mixer::LiveSchedule;
@@ -70,6 +74,23 @@ use voice::NoteOn;
 /// The sample rate of the mixer and its offline output.
 pub const SAMPLE_RATE: u32 = 48_000;
 
+#[derive(Debug)]
+struct LiveTelemetry {
+    master_peak: Peak,
+    master_chain_input: Peak,
+    eq_tap: Box<EqTapRecorder>,
+}
+
+impl LiveTelemetry {
+    fn new() -> Self {
+        Self {
+            master_peak: Peak::default(),
+            master_chain_input: Peak::default(),
+            eq_tap: Box::new(EqTapRecorder::new()),
+        }
+    }
+}
+
 /// A deterministic synth mixer starting at frame zero.
 #[derive(Debug)]
 pub struct Mixer {
@@ -79,7 +100,7 @@ pub struct Mixer {
     audition: AuditionSlot,
     master: Option<Master>,
     master_effects: EffectChain,
-    master_peak: Option<Peak>,
+    telemetry: Option<LiveTelemetry>,
     rate: u32,
     tempo: f64,
     frames_per_beat: f64,
@@ -215,7 +236,7 @@ impl Mixer {
             audition: AuditionSlot::default(),
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
             master_effects: EffectChain::compile("master", master_effects, None, rate),
-            master_peak: None,
+            telemetry: None,
             rate,
             tempo: project.tempo(),
             frames_per_beat,
@@ -269,7 +290,7 @@ impl Mixer {
         project_frame: usize,
         transport: BlockTime,
     ) -> Result<Stereo, CommandError> {
-        let metered = self.master_peak.is_some();
+        let metered = self.telemetry.is_some();
         let time = AutomationFrame {
             project_frame,
             frames_per_beat: self.frames_per_beat,
@@ -285,9 +306,18 @@ impl Mixer {
             let Some(track) = track.as_mut().filter(|track| track.routed) else {
                 continue;
             };
-            let out = track
-                .inserts
-                .process(source, &self.sources, transport, time)?;
+            if metered {
+                track.chain_input.add(source);
+            }
+            let eq_tap = self
+                .telemetry
+                .as_mut()
+                .map(|telemetry| telemetry.eq_tap.as_mut())
+                .filter(|tap| tap.matches_track(track.peak.key()));
+            let out =
+                track
+                    .inserts
+                    .process(source, &self.sources, transport, time, metered, eq_tap)?;
             let out = track.apply_strip(out, self.frame, time);
             if metered {
                 track.peak.add(out);
@@ -304,7 +334,7 @@ impl Mixer {
         }
         let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
-            let out = ret.process(transport)?;
+            let out = ret.process(transport, metered)?;
             if metered {
                 ret.peak.add(out);
             }
@@ -313,32 +343,63 @@ impl Mixer {
         }
         self.audition.mix(self.frame, &mut frame);
         self.frame += 1;
-        let frame = self.master_effects.process(frame, transport)?;
+        if let Some(telemetry) = &mut self.telemetry {
+            telemetry.master_chain_input.add(frame);
+        }
+        let frame = self.master_effects.process(frame, transport, metered)?;
         let out = self
             .master
             .as_mut()
             .map_or(frame, |master| master.process(frame));
-        if let Some(peak) = &mut self.master_peak {
-            peak.add(out);
+        if let Some(telemetry) = &mut self.telemetry {
+            telemetry.master_peak.add(out);
         }
         Ok(out)
     }
 
-    /// Publishes the live buffer peaks and current limiter reduction to the bank.
+    /// Publishes the live buffer peaks, per-stage peaks, and compressor/limiter reductions.
     /// Each bank must have only one publishing mixer at a time.
     pub fn publish_meters(&mut self, bank: &MeterBank, frames: usize) {
-        let Some(master_peak) = &mut self.master_peak else {
+        let Some(telemetry) = &mut self.telemetry else {
             return;
         };
         let decay = 10.0_f32.powf(-(frames as f32) / self.rate as f32);
         let reduction = self.master.as_ref().map_or(0.0, Master::reduction_db);
-        let peaks = self
-            .tracks
-            .iter_mut()
-            .flatten()
-            .map(|track| &mut track.peak)
-            .chain(self.returns.iter_mut().flatten().map(|ret| &mut ret.peak));
-        bank.publish(peaks, master_peak.finish(decay), reduction, decay);
+        let master = telemetry.master_peak.finish(decay);
+        let master_chain = telemetry.master_chain_input.finish(decay);
+        let mut writer = bank.begin_publish(master, master_chain, reduction, decay);
+        for track in self.tracks.iter_mut().flatten() {
+            let owner = track.peak.key();
+            writer.strip(&mut track.peak, &mut track.chain_input);
+            for (id, peak, gr) in track.inserts.stage_meters() {
+                writer.stage(owner, id, peak, gr);
+            }
+        }
+        for ret in self.returns.iter_mut().flatten() {
+            let owner = ret.peak.key();
+            writer.strip(&mut ret.peak, &mut ret.chain_input);
+            for (id, peak, gr) in ret.effects.stage_meters() {
+                writer.stage(owner, id, peak, gr);
+            }
+        }
+        for (id, peak, gr) in self.master_effects.stage_meters() {
+            writer.stage(meter::MASTER_KEY, id, peak, gr);
+        }
+        writer.finish();
+    }
+
+    /// Syncs the watched-EQ target from `tap` before rendering a live buffer.
+    pub fn sync_eq_tap(&mut self, tap: &EqSpectrumTap) {
+        if let Some(telemetry) = &mut self.telemetry {
+            telemetry.eq_tap.sync(tap);
+        }
+    }
+
+    /// Publishes any newly captured watched-EQ post-EQ samples to `tap` without allocating.
+    pub fn publish_eq_tap(&mut self, tap: &EqSpectrumTap, frames: usize) {
+        if let Some(telemetry) = &mut self.telemetry {
+            telemetry.eq_tap.publish(tap, frames, self.rate);
+        }
     }
 }
 
@@ -353,6 +414,7 @@ struct TrackMixer {
     volume_lane: Option<Lane>,
     sends: Sends,
     peak: Peak,
+    chain_input: Peak,
     last_end: Option<f64>,
     auto_end: usize,
     live: Option<LiveSchedule>,
@@ -472,6 +534,7 @@ impl TrackMixer {
             volume_lane: None,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
+            chain_input: Peak::default(),
             audio: None,
             inserts: InsertChain::default(),
             routed: true,
@@ -503,6 +566,7 @@ impl TrackMixer {
             volume_lane: None,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
+            chain_input: Peak::default(),
             last_end,
             auto_end: last_end.map_or(0, |end| frames(end, rate)),
             live: None,

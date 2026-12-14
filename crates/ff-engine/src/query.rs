@@ -235,13 +235,33 @@ fn clap_effect_row(id: &str, bypassed: bool, sound: &ClapSound) -> Value {
 }
 
 pub(crate) fn meters(reading: &MeterReading) -> Value {
-    let round = |db: f64| (db * 10.0).round() / 10.0;
+    let round = |db: f64| {
+        let rounded = (db * 10.0).round() / 10.0;
+        if rounded.is_sign_negative() && rounded > -0.05 {
+            0.0
+        } else {
+            rounded
+        }
+    };
     let dbfs = |peak: f32| (peak > 0.0).then(|| round(20.0 * f64::from(peak).log10()));
     let levels = |strip: &StripLevel| {
+        let inserts: Vec<_> = strip
+            .stages
+            .iter()
+            .map(|stage| {
+                json!({
+                    "insert": stage.id,
+                    "peak": dbfs(stage.left.max(stage.right)),
+                    "reduction_db": stage.reduction_db.map(|db| round(f64::from(db))),
+                })
+            })
+            .collect();
         json!({
             "peak_dbfs": dbfs(strip.left.max(strip.right)),
             "left_dbfs": dbfs(strip.left),
             "right_dbfs": dbfs(strip.right),
+            "chain_input": dbfs(strip.chain_input[0].max(strip.chain_input[1])),
+            "inserts": inserts,
         })
     };
     let strips: Vec<_> = reading
