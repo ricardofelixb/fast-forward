@@ -47,9 +47,13 @@ impl EffectsPanel {
         self.cancel_gesture();
     }
 
-    pub(crate) fn hide(&mut self, ctx: &Context) {
-        self.spectrum.hide();
+    pub(crate) fn hide(&mut self, ctx: &Context, handle: &ff_engine::SessionHandle) {
+        self.clear_watch(handle);
         self.controls.hide(ctx);
+    }
+
+    pub(crate) fn clear_watch(&mut self, handle: &ff_engine::SessionHandle) {
+        self.spectrum.hide(handle);
         self.cancel_gesture();
     }
 

@@ -191,7 +191,6 @@ fn detail_watches_the_first_open_eq_and_falls_back_when_live_audio_stops() {
     wait_for_spectrum(&mut ui, "Live EQ spectrum");
     execute(&handle, "stop", &[]);
     wait_for_spectrum(&mut ui, "Track spectrum");
-    assert!(ui.query_by_label("Live EQ spectrum").is_none());
 
     ui.query_all_by_label("Collapse EQ").next().unwrap().click();
     ui.run();
@@ -223,10 +222,12 @@ fn wait_for_spectrum(ui: &mut Harness<'_>, label: &str) {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         ui.step();
-        if ui.query_all_by_label(label).any(|node| {
-            node.value()
-                .is_some_and(|v| v.starts_with("31 bands; strongest:"))
-        }) {
+        if (label != "Track spectrum" || ui.query_by_label("Live EQ spectrum").is_none())
+            && ui.query_all_by_label(label).any(|node| {
+                node.value()
+                    .is_some_and(|v| v.starts_with("31 bands; strongest:"))
+            })
+        {
             return;
         }
         assert!(Instant::now() < deadline, "expected audible {label}");

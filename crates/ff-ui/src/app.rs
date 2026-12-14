@@ -188,6 +188,12 @@ pub struct App {
     motion: Option<Motion>,
 }
 
+impl Drop for App {
+    fn drop(&mut self) {
+        self.effects_panel.clear_watch(&self.handle);
+    }
+}
+
 impl App {
     /// Start a shell with the fallback appearance, observing this live session.
     pub fn new(ctx: &Context, handle: SessionHandle, options: UiOptions) -> Self {
@@ -597,7 +603,7 @@ impl App {
             );
         } else {
             self.patch_panel.cancel_drag();
-            self.effects_panel.hide(ui.ctx());
+            self.effects_panel.hide(ui.ctx(), &self.handle);
             self.return_effects.hide(ui.ctx());
             self.audio_clip_view.cancel_drag();
         }
@@ -699,7 +705,7 @@ impl App {
             match mode {
                 DetailMode::Clip => {
                     patch_panel.cancel_drag();
-                    effects_panel.hide(ui.ctx());
+                    effects_panel.hide(ui.ctx(), frame.handle);
                     return_effects.hide(ui.ctx());
                     draw_clip_detail(
                         ui,
@@ -2782,7 +2788,7 @@ fn draw_device_detail(
     ui.separator();
     if let Some(bus) = bus {
         patch_panel.cancel_drag();
-        effects_panel.hide(ui.ctx());
+        effects_panel.hide(ui.ctx(), frame.handle);
         outcome.effect_edit = return_effects.draw(ui, bus, palette, frame);
     } else if let Some(track) = track {
         use patch_panel::device_chain::{Card, Chain};
@@ -2834,7 +2840,7 @@ fn draw_device_detail(
         );
     } else {
         patch_panel.cancel_drag();
-        effects_panel.hide(ui.ctx());
+        effects_panel.hide(ui.ctx(), frame.handle);
         return_effects.hide(ui.ctx());
         ui.label("No track selected");
     }
