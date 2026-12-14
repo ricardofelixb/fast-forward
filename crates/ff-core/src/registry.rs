@@ -1056,7 +1056,10 @@ commands! {
         out: Option<String> => param("out", ParamType::FilePath, false, None, Flag("WAV"), "New output WAV; standalone only"),
     } => "generate", Session, "Generate a local audio part as a WAV or clip", "fast-forward generate --model stable-audio-3-medium --prompt \"$PROMPT\" --seconds 8 --out take.wav";
     GenerateModels => "generate models", Query, "List local audio generation models and licenses", "fast-forward generate models";
-    GenerateModelsDir => "generate models-dir", Session, "Show the local audio generation models directory", "fast-forward generate models-dir";
+    GenerateModelsDir {
+        path: Option<String> => param("path", ParamType::FilePath, false, None, Positional, "Store models in this existing directory"),
+        reset: bool => param("reset", OnOff, false, Some("off"), Argument::Switch, "Use the default cache directory again"),
+    } => "generate models-dir", Session, "Show, set or reset the local audio generation models directory", "fast-forward generate models-dir";
     LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
     LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "fast-forward launcher remove";
     ControllerSetup { print: bool => param("print", OnOff, false, Some("off"), Argument::Switch, "Print the udev rule without installing it") }
@@ -1478,6 +1481,10 @@ impl Command {
             Self::InsertEq { band, .. } if !(1..=EQ_BAND_COUNT).contains(band) => Err(self
                 .spec()
                 .arg_error(&format!("band must be from 1 to {EQ_BAND_COUNT}"))),
+            Self::GenerateModelsDir {
+                path: Some(_),
+                reset: true,
+            } => Err(self.spec().arg_error("pass a path or --reset, not both")),
             Self::AudioFade {
                 fade_in: None,
                 fade_out: None,
@@ -1636,7 +1643,7 @@ impl Command {
             | Self::Serve { .. }
             | Self::Generate { .. }
             | Self::GenerateModels
-            | Self::GenerateModelsDir
+            | Self::GenerateModelsDir { .. }
             | Self::LauncherInstall
             | Self::LauncherRemove
             | Self::ControllerSetup { .. }

@@ -44,8 +44,8 @@ fn model_preparation_uses_the_saved_directory_without_moving_the_cache() {
 
     let models = dir.join("models ");
     fs::create_dir(&models).unwrap();
+    set_models_dir(&models.join("../models ")).unwrap();
     let models = models.canonicalize().unwrap();
-    set_models_dir(&models).unwrap();
     assert!(models_dir().unwrap().configured);
     assert_eq!(models_dir().unwrap().path, models);
     // No files need downloading, but prepare still chooses and locks the model directory.
@@ -60,6 +60,15 @@ fn model_preparation_uses_the_saved_directory_without_moving_the_cache() {
 
     assert!(set_models_dir(&dir.join("missing")).is_err());
     assert!(set_models_dir(&setting).is_err());
+    #[cfg(unix)]
+    {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        let non_utf8 = dir.join(OsStr::from_bytes(b"models-\xff"));
+        fs::create_dir(&non_utf8).unwrap();
+        let error = set_models_dir(&non_utf8).unwrap_err();
+        assert!(error.to_string().contains("UTF-8"));
+    }
     assert_eq!(models_dir().unwrap().path, models);
     set_models_dir(&dir).unwrap();
     assert_eq!(models_dir().unwrap().path, dir.canonicalize().unwrap());
@@ -71,6 +80,7 @@ fn model_preparation_uses_the_saved_directory_without_moving_the_cache() {
     assert_eq!(models_dir().unwrap().path, default);
     assert!(!models_dir().unwrap().configured);
     assert!(!setting.exists());
+    assert!(prepared.is_dir());
 }
 
 #[test]

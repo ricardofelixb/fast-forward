@@ -75,7 +75,7 @@ fast-forward controller status   Show the udev rule and access to supported Komp
 fast-forward count-in on   Count four beats before recording from stop
 fast-forward count-in off   Record immediately from stop
 fast-forward generate models   List local audio generation models and licenses
-fast-forward generate models-dir   Show the local audio generation models directory
+fast-forward generate models-dir [path] [--reset]   Show, set or reset the local audio generation models directory
 fast-forward hum enable   Monitor hummed notes from the armed track's assigned input
 fast-forward hum disable   Stop listening for hummed notes without closing the input
 fast-forward hum status   Show the live hum route and dropped evidence

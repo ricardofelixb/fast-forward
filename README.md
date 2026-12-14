@@ -33,8 +33,12 @@ To run from the checkout without installing, use `cargo run --locked -p ff-cli -
 
 `fast-forward generate` makes stereo parts at 44.1 kHz with Stable Audio 3 Medium.
 The first generation downloads about 4.76 GB of official model files. Fast Forward checks their
-SHA-256 hashes and caches a converted SAME-L decoder, about 1.19 GB extra. It uses
-`$XDG_CACHE_HOME/fast-forward` or `~/.cache/fast-forward` for both models and runtimes.
+SHA-256 hashes and stores a converted SAME-L decoder alongside them, about 1.19 GB extra.
+By default, models go in `$XDG_CACHE_HOME/fast-forward/models` or `~/.cache/fast-forward/models`.
+Run `fast-forward generate models-dir /models/audio` with an existing directory to store models
+there instead. Run `fast-forward generate models-dir` to check the active path, or add `--reset`
+to restore the default. Changing this setting does not move or delete existing files. ONNX Runtime
+still uses the `runtimes` subdirectory of the Fast Forward cache.
 
 The model uses the [Stability AI Community License](crates/ff-generate-assets/vendor/license.md).
 It is free for research and noncommercial use. Commercial use under US$1 million in annual revenue

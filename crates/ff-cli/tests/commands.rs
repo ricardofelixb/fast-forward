@@ -22,6 +22,7 @@ fn fast_forward(dir: &Path, args: &[&str]) -> Command {
     let mut command = home::command_in_home(BIN, dir);
     command
         .env("HOME", dir.join("home"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
         .env("XDG_DATA_HOME", dir.join("data"))
         .env("XDG_RUNTIME_DIR", dir.join("run"))
         .env("CLAP_PATH", "")
@@ -98,11 +99,7 @@ fn generate_models_dir_reports_the_default_without_creating_it() {
     let cache = dir.join("cache");
     let default = cache.join("fast-forward/models");
     let args = ["generate", "models-dir", "--json"];
-    let output = fast_forward(dir, &args)
-        .env("XDG_CACHE_HOME", &cache)
-        .output()
-        .unwrap();
-    let reply: Value = serde_json::from_slice(&ok(&args, output)).unwrap();
+    let reply: Value = serde_json::from_slice(&run(dir, &args)).unwrap();
     assert_eq!(
         reply,
         serde_json::json!({"path": default, "configured": false, "exists": false})
@@ -124,7 +121,6 @@ fn generate_models_dir_persists_relative_paths_and_resets() {
         let args = [&["generate", "models-dir"][..], extra].concat();
         fast_forward(dir, &args)
             .env("XDG_CONFIG_HOME", &config)
-            .env("XDG_CACHE_HOME", &cache)
             .output()
             .unwrap()
     };

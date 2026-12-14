@@ -2292,8 +2292,34 @@ exit_code: 0
       "kind": "session",
       "name": "generate models-dir",
       "needs_app": false,
-      "params": [],
-      "summary": "Show the local audio generation models directory",
+      "params": [
+        {
+          "default": null,
+          "help": "Store models in this existing directory",
+          "max": null,
+          "min": null,
+          "name": "path",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "off",
+          "help": "Use the default cache directory again",
+          "max": null,
+          "min": null,
+          "name": "reset",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Show, set or reset the local audio generation models directory",
       "undoable": false
     },
     {
