@@ -1,0 +1,19 @@
+# Unified bottom Detail View in Device mode showing Instrument and Track Effects side-by-side.
+ff track add Keys
+ff patch new scene-synth --from init
+ff track patch t1 scene-synth
+ff block set scene-synth osc1.wave saw
+ff block set scene-synth filter1.cutoff 1800
+ff block set scene-synth filter1.resonance 0.65
+ff clip add t1 0 8
+ff note add t1 C4 0 2
+ff note add t1 E4 2 2
+ff note add t1 G4 4 4
+ff track add Bounce --audio
+ff track insert add t1 eq
+ff track insert eq t1 i1 2 --gain-db 5 --q 2.0
+ff track insert eq t1 i1 5 --shape high_pass --frequency-hz 120 --slope 24
+ff track insert add t1 compressor
+key alt+e
+wait 0.5
+expect has accent

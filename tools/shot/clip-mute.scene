@@ -18,6 +18,6 @@ ff clip mute c4 on
 key Down
 key ctrl+equal
 key ctrl+equal
-key i
+key Return
 expect has selection
 expect has accent

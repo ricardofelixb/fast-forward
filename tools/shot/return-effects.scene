@@ -1,4 +1,4 @@
-# The mixer return shows its built-in and CLAP effects in the right inspector.
+# The mixer return shows its built-in and CLAP effects in the bottom detail drawer.
 ff track add Lead
 ff track add Bass
 ff return add Room --effect reverb
