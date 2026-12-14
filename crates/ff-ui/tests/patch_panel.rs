@@ -499,6 +499,12 @@ fn envelope_reports_playing_notes_only_for_the_audible_selected_track() {
     ui.get_by_label("IDLE");
     press(&mut ui, Key::ArrowUp);
     ui.get_by_label("NOTE");
+    execute(&handle, "clip mute", &["c1", "on"]);
+    ui.step();
+    ui.get_by_label("IDLE");
+    execute(&handle, "clip mute", &["c1", "off"]);
+    ui.step();
+    ui.get_by_label("NOTE");
     execute(&handle, "track mute", &["t1"]);
     ui.step();
     ui.get_by_label("IDLE");
