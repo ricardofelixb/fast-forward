@@ -87,6 +87,84 @@ fn each_pass_restarts_at_offset_and_cuts_at_the_clip_end() {
     assert!(silent(&out[84_000..]));
 }
 
+#[test]
+fn split_audio_keeps_the_source_phase_and_outer_fades() {
+    for (loops, cut, offset) in [(1, "2.5001", 0.4), (3, "4.5001", 0.4), (3, "4", 0.15)] {
+        let mut raw = json!(song(2.0, loops, 0.15, -6.0, 0.0, false));
+        raw["tempo"] = json!(137.0);
+        let audio = &mut raw["tracks"][0]["clips"][0]["audio"];
+        audio["source_tempo"] = json!(120.0);
+        audio["pitch_cents"] = json!(300);
+        audio["swing"] = json!({"grid":"eighth", "amount":50.0});
+        audio["fade_in"] = json!(0.125);
+        audio["fade_out"] = json!(0.2);
+        audio["crossfade"] = json!(0.125);
+        let original: Project = serde_json::from_value(raw).unwrap();
+        let audio = original.clip("c1").unwrap().1.audio().unwrap();
+        let mut pool = ramp();
+        let transform = ClipTransform::for_clip(audio, original.tempo()).unwrap();
+        let prepared = transform.prepare(pool.get(audio.file()).unwrap());
+        pool.insert_prepared(audio.file().into(), transform, Arc::new(prepared));
+        let before = playback(&original, &pool);
+        let mut doc = Document::new(original);
+        doc.execute(Command::parse_text("clip split", &["c1", cut]).unwrap())
+            .unwrap();
+        let left = doc.project().clip("c1").unwrap().1.audio().unwrap();
+        let right = doc.project().clip("c2").unwrap().1.audio().unwrap();
+        assert_eq!(
+            (left.fade_in(), left.fade_out(), left.crossfade()),
+            (0.125, 0.0, 0.125)
+        );
+        assert_eq!(
+            (right.fade_in(), right.fade_out(), right.crossfade()),
+            (0.0, 0.2, 0.0)
+        );
+        assert!((right.offset() - offset).abs() < 1e-9);
+        assert_eq!(right.file(), left.file());
+        assert_eq!(right.source_tempo(), left.source_tempo());
+        assert_eq!(right.pitch_cents(), left.pitch_cents());
+        assert_eq!(right.swing(), left.swing());
+        assert_eq!(right.gain_db().to_bits(), left.gain_db().to_bits());
+        let path = tempfile::tempdir().unwrap();
+        let saved = path.path().join("split.ffp");
+        doc.project().save(&saved).unwrap();
+        let reopened = Project::load(&saved).unwrap();
+        let after = playback(&reopened, &pool);
+        assert_eq!(before.len(), after.len());
+        assert_eq!(before.iter().zip(&after).position(|(a, b)| a != b), None);
+    }
+}
+
+#[test]
+fn splitting_a_muted_audio_clip_clamps_outer_fades_even_past_eof() {
+    let mut raw = json!(song(4.0, 1, 0.4, 0.0, 0.0, false));
+    let clip = &mut raw["tracks"][0]["clips"][0];
+    clip["muted"] = json!(true);
+    clip["audio"]["fade_in"] = json!(3.0);
+    clip["audio"]["crossfade"] = json!(3.0);
+    clip["audio"]["fade_out"] = json!(2.0);
+    let mut doc = Document::new(serde_json::from_value(raw).unwrap());
+    doc.execute(Command::parse_text("clip split", &["c1", "5"]).unwrap())
+        .unwrap();
+    let clips = doc.project().tracks()[0].clips();
+    assert!(clips.iter().all(ff_core::Clip::muted));
+    let left = clips[0].audio().unwrap();
+    let right = clips[1].audio().unwrap();
+    assert_eq!(
+        (left.fade_in(), left.fade_out(), left.crossfade()),
+        (3.0, 0.0, 3.0)
+    );
+    assert_eq!(
+        (right.fade_in(), right.fade_out(), right.crossfade()),
+        (0.0, 1.0, 0.0)
+    );
+    assert!((right.offset() - 1.9).abs() < 1e-9);
+    let path = tempfile::tempdir().unwrap();
+    let saved = path.path().join("split.ffp");
+    doc.project().save(&saved).unwrap();
+    assert_eq!(&Project::load(&saved).unwrap(), doc.project());
+}
+
 fn constant_pair() -> AudioPool {
     let mut pool = AudioPool::default();
     for (file, sample) in [
