@@ -277,7 +277,6 @@ fn each_roll_key_in_one_frame_uses_the_previous_keys_result() {
         output.drop_without_applying_deltas();
     };
     run(&[]);
-    run(&[Key::Tab]);
     run(&[Key::Enter]);
     let depth = handle.status().undo_depth;
     run(&[Key::Enter, Key::Enter, Key::ArrowRight, Key::Enter]);

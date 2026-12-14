@@ -20,7 +20,7 @@ pub(crate) enum TimelineAction {
     SearchParams(String),
     Refused(String),
     FocusRoll,
-    FocusTimeline,
+    FocusArrangement,
     Point {
         track: String,
         next: PointAction,
@@ -43,6 +43,7 @@ pub(crate) enum PointAction {
 pub(crate) enum AfterCommand {
     Stay,
     KeepRange,
+    ClearClipSelection,
     TimeRange(Option<TimeRange>),
     SelectClips {
         ids: BTreeSet<String>,
@@ -358,17 +359,18 @@ impl Timeline {
         if matches!(shortcut, Shortcut::MuteClips) {
             return Ok(self.mute_clips(tracks, index));
         }
+        if matches!(shortcut, Shortcut::Remove) {
+            return Ok(self.remove_selected(tracks, index));
+        }
         let Some(index) = index else { return Ok(None) };
         let track = &tracks[index];
-        let clip = self.chosen_clip(track);
         if matches!(shortcut, Shortcut::Enter) {
-            return self.enter(track, clip);
+            return self.enter(track, self.roll_clip(track));
         }
-        let Some(clip) = clip else { return Ok(None) };
+        let Some(clip) = self.chosen_clip(track) else {
+            return Ok(None);
+        };
         let action = match shortcut {
-            Shortcut::Remove => TimelineAction::run(Command::ClipRemove {
-                clip: vec![clip.id().to_owned()],
-            }),
             Shortcut::MoveClip(step) if step > 0 || clip.start() != Ticks::ZERO => {
                 let start = offset_by_bars(clip.start(), step)?;
                 TimelineAction::Run(
@@ -463,6 +465,28 @@ impl Timeline {
                     on: None,
                 }),
         )
+    }
+
+    fn remove_selected(
+        &self,
+        tracks: &[Arc<Track>],
+        selected: Option<usize>,
+    ) -> Option<TimelineAction> {
+        let clips: Vec<String> = self
+            .selected_clips(tracks, selected)
+            .into_iter()
+            .map(|(_, clip)| clip.id().to_owned())
+            .collect();
+        if !clips.is_empty() {
+            return Some(TimelineAction::Run(
+                Command::ClipRemove { clip: clips }.into(),
+                AfterCommand::ClearClipSelection,
+            ));
+        }
+        let track = tracks.get(selected?)?;
+        Some(TimelineAction::run(Command::TrackRemove {
+            track: track.id().to_owned(),
+        }))
     }
 
     fn clip_edits(edits: impl Iterator<Item = Command>) -> Option<TimelineAction> {
@@ -596,7 +620,7 @@ impl Timeline {
             return self
                 .time_range
                 .is_some()
-                .then_some(TimelineAction::FocusTimeline);
+                .then_some(TimelineAction::FocusArrangement);
         }
         if !down {
             self.cancel_drag();

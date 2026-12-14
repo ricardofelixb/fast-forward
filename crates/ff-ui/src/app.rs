@@ -83,8 +83,7 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Focus {
     #[default]
-    Tracks,
-    Timeline,
+    Arrangement,
     Roll,
     Mixer,
     Patch,
@@ -718,13 +717,15 @@ impl App {
                     && self.patch_picker.is_none()
                     && self.param_search.is_none() =>
             {
-                self.focus = Focus::Tracks;
+                self.focus = Focus::Arrangement;
+                self.timeline.clear_selection();
                 self.select_track(id);
             }
             Some(track_list::Click::SelectBus(bus)) if self.pane_input_enabled() => {
                 self.select_strip(project, bus.id());
                 self.patch_panel.visible = true;
-                self.focus = Focus::Tracks;
+                self.timeline.clear_selection();
+                self.focus = Focus::Arrangement;
             }
             Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
                 self.execute_with_message(command.into(), None, Some(generation));
@@ -751,11 +752,12 @@ impl App {
             .frame(Frame::NONE.fill(self.palette.background))
             .show(ui, |ui| {
                 let preferred = timeline::preferred_row_height(ui.spacing().interact_size.y);
-                let pane = ui.max_rect();
-                let (list, timeline_pane) =
-                    pane.split_left_right_at_x(pane.left() + width.min(ui.available_width()));
+                let arrangement_pane = ui.max_rect();
+                let (list, timeline_pane) = arrangement_pane.split_left_right_at_x(
+                    arrangement_pane.left() + width.min(ui.available_width()),
+                );
                 let buses = track_list::BusRows::new(list, preferred, project.returns().len());
-                let pane = pane.with_max_y(buses.top());
+                let pane = arrangement_pane.with_max_y(buses.top());
                 let track_rows = list.with_max_y(buses.top());
                 let lanes = timeline_pane.with_max_y(buses.top());
                 let height = lanes.height();
@@ -842,10 +844,8 @@ impl App {
                         hover,
                     },
                 );
-                match self.focus {
-                    Focus::Tracks => piano_roll::outline(ui, list, &self.palette),
-                    Focus::Timeline => piano_roll::outline(ui, timeline_pane, &self.palette),
-                    Focus::Roll | Focus::Mixer | Focus::Patch => {}
+                if self.focus == Focus::Arrangement {
+                    piano_roll::outline(ui, arrangement_pane, &self.palette);
                 }
             });
     }
@@ -1031,7 +1031,7 @@ impl App {
     ) {
         let selected = self.selected_index(project, status.armed.as_deref());
         let track = selected.map(|index| &project.tracks()[index]);
-        match keys::pressed(ctx, self.focus != Focus::Mixer) {
+        match keys::pressed(ctx) {
             Some(Action::Run(name, args)) => self.command(name, args),
             Some(Action::Toggle(on, off, enabled)) => {
                 self.command(if enabled(status) { off } else { on }, &[]);
@@ -1050,11 +1050,7 @@ impl App {
                     self.command(name, &[track.id()]);
                 }
             }
-            Some(Action::Hum) => {
-                if matches!(self.focus, Focus::Tracks | Focus::Timeline) {
-                    self.toggle_selected_hum();
-                }
-            }
+            Some(Action::Hum) => self.toggle_selected_hum(),
             Some(Action::Solo) => {
                 if let Some(track) = track {
                     self.execute(
@@ -1101,7 +1097,7 @@ impl App {
             Some(Action::PatchPanel) => {
                 self.patch_panel.visible = !self.patch_panel.visible;
                 if !self.patch_panel.visible && self.focus == Focus::Patch {
-                    self.focus = Focus::Tracks;
+                    self.focus = Focus::Arrangement;
                 }
             }
             Some(Action::TrackEffects) => self.focus_effects(project),
@@ -1117,7 +1113,7 @@ impl App {
             }
             Some(Action::Escape) if self.focus == Focus::Roll => {
                 self.drawer.close();
-                self.focus = Focus::Timeline;
+                self.focus = Focus::Arrangement;
             }
             Some(Action::Escape) if self.focus == Focus::Mixer => {
                 self.toggle_mixer();
@@ -1164,9 +1160,8 @@ impl App {
     fn open_help(&mut self) {
         use keys::HelpContext;
         let context = match self.focus {
-            Focus::Tracks => HelpContext::Tracks,
-            Focus::Timeline if self.timeline.in_automation_mode() => HelpContext::Automation,
-            Focus::Timeline => HelpContext::Timeline,
+            Focus::Arrangement if self.timeline.in_automation_mode() => HelpContext::Automation,
+            Focus::Arrangement => HelpContext::Arrangement,
             Focus::Roll => HelpContext::Roll,
             Focus::Mixer => HelpContext::Mixer,
             Focus::Patch => HelpContext::Patch,
@@ -1252,7 +1247,7 @@ impl App {
             self.mixer_panel.close();
             self.mixer.cancel_drag();
             if self.focus == Focus::Mixer {
-                self.focus = Focus::Tracks;
+                self.focus = Focus::Arrangement;
             }
         } else {
             self.mixer_panel.open = true;
@@ -1272,13 +1267,12 @@ impl App {
             return;
         }
         self.focus = match self.focus {
-            Focus::Tracks => Focus::Timeline,
-            Focus::Timeline if self.drawer.open => Focus::Roll,
-            Focus::Timeline | Focus::Roll if self.mixer_panel.open => Focus::Mixer,
-            Focus::Timeline | Focus::Roll | Focus::Mixer if self.patch_panel.visible => {
+            Focus::Arrangement if self.drawer.open => Focus::Roll,
+            Focus::Arrangement | Focus::Roll if self.mixer_panel.open => Focus::Mixer,
+            Focus::Arrangement | Focus::Roll | Focus::Mixer if self.patch_panel.visible => {
                 Focus::Patch
             }
-            Focus::Timeline | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Tracks,
+            Focus::Arrangement | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Arrangement,
         };
         if self.focus == Focus::Patch && self.inspected_bus(project).is_none() {
             self.patch_panel.enter();
@@ -1287,7 +1281,7 @@ impl App {
 
     fn cursor_keys(&mut self, ctx: &Context, armed: Option<&str>) {
         match self.focus {
-            Focus::Timeline => {
+            Focus::Arrangement => {
                 while let Some(key) =
                     keys::timeline_pressed(ctx, self.timeline.in_automation_mode())
                 {
@@ -1359,7 +1353,7 @@ impl App {
                     }
                 }
             }
-            Focus::Tracks | Focus::Patch => {}
+            Focus::Patch => {}
         }
     }
 
@@ -1938,7 +1932,7 @@ impl App {
         self.strip_override = Some(StripSelection::Track(track));
         self.drawer.close();
         if self.focus == Focus::Roll {
-            self.focus = Focus::Timeline;
+            self.focus = Focus::Arrangement;
         }
     }
 
@@ -2090,9 +2084,9 @@ impl App {
             ),
             Ok(Some(TimelineAction::Refused(message))) => self.fail(message),
             Ok(Some(TimelineAction::FocusRoll)) => self.open_roll(),
-            Ok(Some(TimelineAction::FocusTimeline)) => self.focus = Focus::Timeline,
+            Ok(Some(TimelineAction::FocusArrangement)) => self.focus = Focus::Arrangement,
             Ok(Some(TimelineAction::Point { track, next })) => {
-                self.focus = Focus::Timeline;
+                self.focus = Focus::Arrangement;
                 if !self.select_track(&track) {
                     return;
                 }
@@ -2126,6 +2120,7 @@ impl App {
         use timeline::AfterCommand;
         match after {
             AfterCommand::Stay | AfterCommand::KeepRange => {}
+            AfterCommand::ClearClipSelection => self.timeline.clear_clip_selection(),
             AfterCommand::TimeRange(Some(range)) => self.timeline.select_time_range(range),
             AfterCommand::TimeRange(None) => {
                 self.timeline.clear_time_range();
@@ -2133,7 +2128,7 @@ impl App {
             AfterCommand::SelectClips { ids, anchor, track } => {
                 self.timeline.select_clips(ids, anchor);
                 self.select_track(&track);
-                self.focus = Focus::Timeline;
+                self.focus = Focus::Arrangement;
             }
             AfterCommand::Cut(clips) => {
                 self.message = self.timeline.finish_cut(clips);
@@ -2155,7 +2150,7 @@ impl App {
             AfterCommand::FollowClip { anchor, track } => {
                 self.timeline.follow_clip(anchor);
                 self.select_track(&track);
-                self.focus = Focus::Timeline;
+                self.focus = Focus::Arrangement;
             }
         }
     }
@@ -2179,7 +2174,7 @@ impl App {
     ) -> piano_roll::Target<'a> {
         piano_roll::Target {
             track,
-            clip: self.timeline.chosen_clip(track),
+            clip: self.timeline.roll_clip(track),
             kit: track
                 .patch()
                 .and_then(|reference| project.resolve_kit(reference).ok())

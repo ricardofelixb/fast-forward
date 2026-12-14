@@ -86,26 +86,22 @@ fn tab_skips_the_closed_roll_and_global_keys_still_work() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
-    let tracks = outlined_pane(&ui);
+    let arrangement = outlined_pane(&ui);
+    let header = ui.get_by_label_contains("t1 ").rect();
+    assert!(arrangement.left() <= header.left() && arrangement.right() > header.right() + 100.0);
     press(&mut ui, Key::Tab);
-    let timeline = outlined_pane(&ui);
-    assert!((timeline.left() - tracks.right()).abs() < 1.0);
-    assert!((timeline.top() - tracks.top()).abs() < 1.0);
-    assert!((timeline.bottom() - tracks.bottom()).abs() < 1.0);
+    assert_eq!(outlined_pane(&ui), arrangement);
 
     press(&mut ui, Key::ArrowDown);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     press(&mut ui, Key::M);
     assert!(handle.snapshot().tracks()[1].muted());
 
-    press(&mut ui, Key::Tab);
-    assert_eq!(outlined_pane(&ui), tracks);
     press(&mut ui, Key::I);
     press(&mut ui, Key::Tab);
+    assert!(outlined_pane(&ui).left() > header.right() + 100.0);
     press(&mut ui, Key::Tab);
-    assert!(outlined_pane(&ui).left() > timeline.left());
-    press(&mut ui, Key::Tab);
-    assert_eq!(outlined_pane(&ui).left(), tracks.left());
+    assert_eq!(outlined_pane(&ui).left(), arrangement.left());
 }
 
 #[test]
@@ -113,7 +109,6 @@ fn drawer_resize_keys_leave_room_for_both_panes() {
     let handle = session();
     let mut ui = frame(&handle);
     let body = outlined_pane(&ui);
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::Enter);
     let default = outlined_pane(&ui);
 
@@ -140,7 +135,6 @@ fn dragging_the_drawer_edge_resizes_it_without_editing_the_clip() {
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::Enter);
     let start = outlined_pane(&ui);
     drag_edge(&mut ui, pos2(start.center().x, start.top() - 5.0));
@@ -161,7 +155,6 @@ fn drawer_height_survives_restart_but_visibility_does_not() {
     };
     let mut ui = make_window();
     let closed = outlined_pane(&ui);
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::Enter);
     let default = outlined_pane(&ui);
     ui.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
@@ -173,14 +166,12 @@ fn drawer_height_survives_restart_but_visibility_does_not() {
 
     let mut reopened = make_window();
     assert_eq!(outlined_pane(&reopened), closed);
-    press(&mut reopened, Key::Tab);
     press(&mut reopened, Key::Enter);
     assert_eq!(outlined_pane(&reopened), resized);
 
     for invalid in ["garbage", "NaN", "-42"] {
         fs::write(&path, invalid).unwrap();
         let mut ui = make_window();
-        press(&mut ui, Key::Tab);
         press(&mut ui, Key::Enter);
         assert_eq!(outlined_pane(&ui), default);
     }
@@ -224,16 +215,16 @@ fn mixer_resize_does_not_overwrite_the_saved_roll_height() {
 }
 
 #[test]
-fn clicking_a_track_arms_it_and_focuses_the_track_list() {
+fn clicking_a_track_arms_it_and_keeps_the_arrangement_focused() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
     let tracks = outlined_pane(&ui);
-    press(&mut ui, Key::Tab);
+    press(&mut ui, Key::Enter);
     ui.get_by_label_contains("t2 ").click();
     ui.run_steps(2);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
-    assert_eq!(outlined_pane(&ui), tracks);
+    assert_eq!(outlined_pane(&ui).min, tracks.min);
 }
 
 #[test]

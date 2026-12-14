@@ -96,7 +96,7 @@ fn double_click_adds_a_bar_then_focuses_the_roll_on_the_clip() {
 }
 
 #[test]
-fn delete_uses_the_cursor_bar_after_arming_another_track() {
+fn delete_on_an_empty_bar_after_arming_another_track_removes_that_track() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "clip add", &["t1", "0", "8"]);
@@ -106,14 +106,16 @@ fn delete_uses_the_cursor_bar_after_arming_another_track() {
     let pos = pos2(bar.center().x + bar.width(), lane_y(&ui, "t1"));
     click(&mut ui, pos, PointerButton::Primary, 2);
     ui.get_by_label("bar 2  c1");
-    for key in [Key::Tab, Key::Tab, Key::ArrowDown, Key::Delete] {
+    for key in [Key::Tab, Key::ArrowDown, Key::Delete] {
         ui.key_press(key);
         ui.step();
     }
 
-    assert_eq!(handle.status().armed.as_deref(), Some("t2"));
-    assert!(handle.snapshot().clip("c2").is_ok(), "bar 2 is empty on t2");
-    ui.get_by_label("bar 2");
+    // Bar 2 is empty on t2, so Delete falls back to the track, not to c1.
+    let project = handle.snapshot();
+    assert!(project.clip("c1").is_ok());
+    assert!(project.track("t2").is_err());
+    assert_eq!(project.tracks().len(), 1);
 }
 
 #[test]
@@ -142,8 +144,6 @@ fn automation_mode_keeps_clip_pointer_gestures_read_only() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let mut ui = frame(&handle);
-    ui.key_press(Key::Tab);
-    ui.step();
     let bar = bar_cursor(&ui);
     let inside = pos2(bar.center().x, lane_y(&ui, "t1"));
     let empty = inside + vec2(bar.width(), 0.0);

@@ -49,7 +49,6 @@ fn roll_paints_only_the_clip_at_the_timeline_cursor() {
 
 fn focus_timeline(ui: &mut Window) {
     press(ui, Key::Tab);
-    press(ui, Key::Tab);
 }
 
 fn move_bars(ui: &mut Window, offset: usize) {
@@ -60,7 +59,6 @@ fn move_bars(ui: &mut Window, offset: usize) {
 }
 
 fn open_bar(ui: &mut Window, offset: usize) {
-    press(ui, Key::Tab);
     move_bars(ui, offset);
     press(ui, Key::Enter);
 }

@@ -2,7 +2,10 @@
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
-#[expect(dead_code, reason = "these tests drive the arrangement, roll, mixer, and patch")]
+#[expect(
+    dead_code,
+    reason = "these tests drive the arrangement, roll, mixer, and patch"
+)]
 mod roll;
 
 use egui::{Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, pos2};
@@ -91,7 +94,7 @@ fn arrangement_focus_handles_track_and_clip_shortcuts_without_tab() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "clip add", &["t1", "0", "8"]);
-    execute(&handle, "note add", &["t1", "C4", "1", "1"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1", "--vel", "127"]);
     execute(&handle, "seek", &["4"]);
     let mut ui = frame(&handle);
 
@@ -119,14 +122,26 @@ fn arrangement_focus_handles_track_and_clip_shortcuts_without_tab() {
     assert!(!handle.snapshot().tracks()[0].soloed());
 
     press(&mut ui, Key::Equals);
-    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 1.0_f64.to_bits());
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        1.0_f64.to_bits()
+    );
     press(&mut ui, Key::Minus);
-    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        0.0_f64.to_bits()
+    );
 
     press(&mut ui, Key::CloseBracket);
-    assert_eq!(handle.snapshot().tracks()[0].pan().to_bits(), 0.1_f64.to_bits());
+    assert_eq!(
+        handle.snapshot().tracks()[0].pan().to_bits(),
+        0.1_f64.to_bits()
+    );
     press(&mut ui, Key::OpenBracket);
-    assert_eq!(handle.snapshot().tracks()[0].pan().to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        handle.snapshot().tracks()[0].pan().to_bits(),
+        0.0_f64.to_bits()
+    );
 
     press(&mut ui, Key::J);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
@@ -134,7 +149,7 @@ fn arrangement_focus_handles_track_and_clip_shortcuts_without_tab() {
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
 
     press(&mut ui, Key::B);
-    ui.get_by_label("Choose instrument");
+    ui.get_by_label_contains("Instrument  t1");
     press(&mut ui, Key::Escape);
 
     // Clip controls work immediately in the same Arrangement focus (no Tab).
@@ -142,16 +157,6 @@ fn arrangement_focus_handles_track_and_clip_shortcuts_without_tab() {
     assert!(handle.snapshot().clip("c1").unwrap().1.muted());
     press(&mut ui, Key::D);
     assert!(!handle.snapshot().clip("c1").unwrap().1.muted());
-
-    press_mod(&mut ui, Modifiers::CTRL, Key::E);
-    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 2);
-    press_mod(&mut ui, Modifiers::CTRL, Key::Z);
-    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
-
-    press_mod(&mut ui, Modifiers::CTRL, Key::D);
-    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 2);
-    press_mod(&mut ui, Modifiers::CTRL, Key::Z);
-    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
 
     press_mod(&mut ui, Modifiers::CTRL, Key::C);
     execute(&handle, "seek", &["12"]);
@@ -163,9 +168,24 @@ fn arrangement_focus_handles_track_and_clip_shortcuts_without_tab() {
 
     // Enter opens Piano Roll directly without pressing Tab first; Escape returns to Arrangement.
     press(&mut ui, Key::Enter);
+    press_mod(&mut ui, Modifiers::CTRL, Key::A);
     assert_eq!(roll::notes_painted(&ui).count(), 1);
     press(&mut ui, Key::Escape);
-    assert_eq!(roll::notes_painted(&ui).count(), 0);
+    press(&mut ui, Key::D);
+    assert!(handle.snapshot().clip("c1").unwrap().1.muted());
+    press(&mut ui, Key::D);
+
+    execute(&handle, "seek", &["4"]);
+    ui.step();
+    press_mod(&mut ui, Modifiers::CTRL, Key::E);
+    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 2);
+    press_mod(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
+
+    press_mod(&mut ui, Modifiers::CTRL, Key::D);
+    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 2);
+    press_mod(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
 }
 
 #[test]
@@ -199,10 +219,12 @@ fn arrangement_delete_precedence_slice_clips_track_and_header_click() {
     let c2_pos = pos2(bar.center().x, y2);
     let c3_pos = pos2(bar.center().x + 2.0 * bar.width(), y2);
     click_with(&mut ui, c2_pos, Modifiers::NONE);
+    ui.event(Event::ModifiersChanged(Modifiers::SHIFT));
     click_with(&mut ui, c3_pos, Modifiers::SHIFT);
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
     press(&mut ui, Key::Delete);
     assert_eq!(handle.snapshot().tracks().len(), 2);
-    assert!(handle.snapshot().track("t2").unwrap().clips().is_empty());
+    assert_eq!(handle.snapshot().track("t2").unwrap().clips(), []);
 
     // 3. No clip selected at cursor bar falls back to deleting the selected track.
     press(&mut ui, Key::Delete);
@@ -213,10 +235,12 @@ fn arrangement_delete_precedence_slice_clips_track_and_header_click() {
     execute(&handle, "automation set", &["t1", "volume", "0", "-6"]);
     ui.step();
     press(&mut ui, Key::E);
+    press(&mut ui, Key::Comma);
     press(&mut ui, Key::Delete);
     assert_eq!(handle.snapshot().tracks().len(), 1);
     assert_eq!(handle.snapshot().track("t1").unwrap().clips().len(), 1);
-    assert!(handle.snapshot().track("t1").unwrap().automation().is_empty());
+    let project = handle.snapshot();
+    assert_eq!(project.track("t1").unwrap().automation(), []);
     press(&mut ui, Key::Escape);
 
     // 5. Clicking a track header clears clip selection so Delete removes the track even with a clip at bar 1.
@@ -246,10 +270,16 @@ fn cross_pane_shortcuts_and_pane_precedence_stay_intact() {
     assert!(handle.snapshot().tracks()[0].muted());
     press(&mut ui, Key::M);
     press(&mut ui, Key::Equals);
-    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 1.0_f64.to_bits());
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        1.0_f64.to_bits()
+    );
     press(&mut ui, Key::Minus);
     press(&mut ui, Key::CloseBracket);
-    assert_eq!(handle.snapshot().tracks()[0].pan().to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        handle.snapshot().tracks()[0].pan().to_bits(),
+        0.0_f64.to_bits()
+    );
     press(&mut ui, Key::Delete);
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.notes().len(), 0);
     assert_eq!(handle.snapshot().tracks().len(), 2);
@@ -258,7 +288,10 @@ fn cross_pane_shortcuts_and_pane_precedence_stay_intact() {
     // Mixer precedence: strip keys target selected strip, while cross-pane keys (J/K, [/], B, C) work.
     press(&mut ui, Key::X);
     press(&mut ui, Key::CloseBracket);
-    assert_eq!(handle.snapshot().tracks()[0].pan().to_bits(), 0.1_f64.to_bits());
+    assert_eq!(
+        handle.snapshot().tracks()[0].pan().to_bits(),
+        0.1_f64.to_bits()
+    );
     press(&mut ui, Key::OpenBracket);
     press(&mut ui, Key::J);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
@@ -274,13 +307,15 @@ fn cross_pane_shortcuts_and_pane_precedence_stay_intact() {
     assert!(handle.snapshot().returns()[0].muted());
     assert!(!handle.snapshot().tracks()[0].muted());
     press(&mut ui, Key::M);
+    // Back to t2 so the inspector shows a track, not the return.
+    press(&mut ui, Key::ArrowLeft);
     press(&mut ui, Key::X);
 
     // Patch precedence: Tab from Arrangement reaches Patch in one step; track controls work while arrows edit patch.
     press(&mut ui, Key::I);
     press(&mut ui, Key::Tab);
     press(&mut ui, Key::S);
-    assert!(handle.snapshot().tracks()[0].soloed());
+    assert!(handle.snapshot().track("t2").unwrap().soloed());
     press(&mut ui, Key::S);
     press(&mut ui, Key::I);
 

@@ -104,8 +104,6 @@ fn paints_a_padded_title_and_three_notes_in_each_pass() {
     close(label.pos.y + label.galley.size().y / 2.0, strip.center().y);
     assert_eq!(label.fallback_color, palette.on(ink));
     let strip_height = strip.height();
-    ui.key_press(Key::Tab);
-    ui.step();
     ui.key_press_modifiers(Modifiers::CTRL, Key::Minus);
     ui.step();
 
@@ -216,8 +214,6 @@ fn a_pass_zoomed_below_eight_pixels_draws_no_notes() {
     let mut ui = frame(&handle);
     let ink = Palette::default().track_colour("t1");
     assert_eq!(lines(&ui, ink).len(), 1);
-    ui.key_press(Key::Tab);
-    ui.step();
     ui.key_press_modifiers(Modifiers::CTRL, Key::Minus);
     ui.step();
     assert!(fills(&ui, ink).next().expect("title strip").width() < 8.0);
@@ -263,8 +259,6 @@ fn a_title_uses_an_ellipsis_or_disappears_if_fewer_than_three_characters_fit() {
     let strip = |ui: &Window| fills(ui, ink).next().expect("title strip");
     let mut ui = frame(&handle);
     let first = strip(&ui);
-    ui.key_press(Key::Tab);
-    ui.step();
     ui.key_press_modifiers(Modifiers::CTRL, Key::Minus);
     ui.step();
     close(strip(&ui).width(), first.width() / 2.0);

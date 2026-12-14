@@ -53,8 +53,6 @@ fn timeline_arrows_move_whole_bars_and_p_seeks_without_an_edit() {
     let handle = session();
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    press(&mut ui, Key::ArrowRight);
-    press(&mut ui, Key::Tab);
     ui.get_by_label("bar 1");
     ui.key_press(Key::ArrowRight);
     ui.key_press(Key::ArrowRight);
@@ -76,7 +74,6 @@ fn the_chosen_clip_covers_repeats_and_follows_the_armed_track_and_live_edits() {
     execute(&handle, "clip loop", &["c1", "2"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     let foreground = Palette::default().visuals().text_color();
     let outline_count = |ui: &Window| {
         ui.output()
@@ -121,7 +118,6 @@ fn zoom_anchors_the_cursor_and_long_navigation_keeps_it_visible() {
     let handle = session();
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     for _ in 0..8 {
         ui.key_press(Key::ArrowRight);
     }
@@ -212,14 +208,14 @@ fn empty_lane_click_seeks_and_arms_while_ruler_click_only_seeks() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let start = cursor(&ui);
+    let arrangement = focused_pane(&ui);
     let lane = ui.get_by_label_contains("t2 ").rect();
     let ruler_y = ui.get_by_label("bar 1").rect().center().y;
     click(
         &mut ui,
         pos2(start.center().x + 2.0 * start.width(), lane.center().y),
     );
-    let timeline = focused_pane(&ui);
-    assert!((timeline.left() - start.left()).abs() < 1.0);
+    assert_eq!(focused_pane(&ui), arrangement);
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
     ui.get_by_label("bar 3");
     assert!(lane.y_range().contains(cursor(&ui).center().y));
@@ -494,7 +490,6 @@ fn prompt_and_unsaved_changes_question_block_timeline_input() {
     execute(&handle, "track add", &[]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::ArrowRight);
     let before = cursor(&ui);
     let lane = ui.get_by_label_contains("t2 ").rect();

@@ -131,7 +131,7 @@ home::test_in_temporary_home!(pad_sound_editor_follows_selection_and_edits_the_t
     let before = handle.snapshot();
     let history = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    for key in [Key::I, Key::Tab, Key::Tab] {
+    for key in [Key::I, Key::Tab] {
         press(&mut ui, key);
     }
     ui.get_by_label("osc1 osc");
@@ -166,7 +166,7 @@ home::test_in_temporary_home!(pad_sound_factory_edit_copies_and_retargets_only_t
     let before = handle.snapshot();
     let history = handle.status().undo_depth;
     let mut ui = frame(&handle);
-    for key in [Key::I, Key::Tab, Key::Tab, Key::Tab] {
+    for key in [Key::I, Key::Tab, Key::Tab] {
         press(&mut ui, key);
     }
     press(&mut ui, Key::ArrowRight);
@@ -248,7 +248,6 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
     ] {
         ui.get_by_label_contains(label);
     }
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::Tab);
     ui.key_press_modifiers(Modifiers::ALT, Key::R);
     ui.run();

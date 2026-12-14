@@ -98,6 +98,17 @@ impl Timeline {
         self.time_range.take().is_some()
     }
 
+    pub(crate) fn clear_selection(&mut self) {
+        self.time_range = None;
+        self.clip_anchor = None;
+        self.clip_selection = Some(BTreeSet::new());
+    }
+
+    pub(crate) fn clear_clip_selection(&mut self) {
+        self.clip_selection = None;
+        self.clip_anchor = None;
+    }
+
     pub(crate) fn select_time_range(&mut self, range: TimeRange) {
         self.clip_selection = None;
         self.clip_anchor = None;
@@ -201,6 +212,15 @@ impl Timeline {
         } else {
             clip
         }
+    }
+
+    pub(crate) fn roll_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
+        self.chosen_clip(track).or_else(|| {
+            self.clip_selection
+                .as_ref()
+                .filter(|selection| selection.is_empty())
+                .and_then(|_| clip_at(track, self.cursor_beat()))
+        })
     }
 
     fn selected_clips<'a>(

@@ -40,9 +40,7 @@ fn editor_opens_once_per_action_on_the_selected_live_track() {
     ui.get_by_label_contains("Track effects");
     assert!(ui.query_by_label("Routing").is_none());
     assert!(!ui.get_by_label("Open editor").is_focused());
-    for key in [Key::Tab, Key::Tab] {
-        press(&mut ui, key);
-    }
+    press(&mut ui, Key::Tab);
     assert!(ui.get_by_label("Open editor").is_focused());
     press(&mut ui, Key::Enter);
     ui.run();
@@ -102,9 +100,7 @@ fn missing_instrument_keeps_its_id_and_state_without_patch_controls() {
     assert!(ui.query_by_label("Open editor").is_none());
     assert!(ui.query_by_label("Routing").is_none());
     ui.get_by_label("Assign kit");
-    for _ in 0..2 {
-        press(&mut ui, Key::Tab);
-    }
+    press(&mut ui, Key::Tab);
     ui.key_press_modifiers(Modifiers::SHIFT, Key::K);
     ui.run();
     ui.get_by_label_contains("drums (factory)");

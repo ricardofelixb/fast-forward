@@ -99,14 +99,14 @@ fn solos_and_pans_the_armed_track_with_one_undo_step_per_key() {
 }
 
 #[test]
-fn solo_toggles_in_timeline_roll_and_inspector() {
+fn solo_toggles_in_arrangement_roll_and_inspector() {
     let handle = session();
     execute(&handle, "track add", &[]);
     execute(&handle, "track arm", &["t2"]);
     let mut ui = frame(&handle);
 
     for (pane, keys) in [
-        ("Timeline", &[Key::Tab][..]),
+        ("Arrangement", &[][..]),
         ("Piano roll", &[Key::Enter]),
         ("Inspector", &[Key::I, Key::Tab]),
     ] {
@@ -123,14 +123,11 @@ fn solo_toggles_in_timeline_roll_and_inspector() {
 }
 
 #[test]
-fn brackets_pan_in_timeline_and_inspector() {
+fn brackets_pan_in_arrangement_and_inspector() {
     let handle = session();
     let mut ui = frame(&handle);
 
-    for (pane, keys) in [
-        ("Timeline", &[Key::Tab][..]),
-        ("Inspector", &[Key::I, Key::Tab]),
-    ] {
+    for (pane, keys) in [("Arrangement", &[][..]), ("Inspector", &[Key::I, Key::Tab])] {
         for &key in keys {
             press(&mut ui, key);
         }

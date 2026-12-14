@@ -24,7 +24,6 @@ fn automation_mode_consumes_clip_edits_until_escape() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::E);
     let undo = handle.status().undo_depth;
 
@@ -44,7 +43,6 @@ fn automation_mode_consumes_clip_edits_until_escape() {
 fn help_lists_automation_keys_and_pointer_gestures() {
     let handle = session();
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::E);
     press(&mut ui, Key::Questionmark);
     for label in [
@@ -112,7 +110,6 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
     execute(&handle, "note add", &["t1", "C4", "0", "1"]);
     execute(&handle, "clip loop", &["c1", "4"]);
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     let t1 = ui.get_by_label_contains("> t1 ").rect();
     let t2 = ui.get_by_label_contains("t2 ").rect();
     let palette = Palette::default();
@@ -217,7 +214,6 @@ fn cutoff_uses_its_scale_and_a_missing_block_remains_selectable() {
         &["t1", "filter1.cutoff", "32", "8000"],
     );
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     press(&mut ui, Key::E);
     let row = ui.get_by_label_contains("> t1 ").rect();
     let t2 = ui.get_by_label_contains("t2 ").rect();

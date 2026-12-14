@@ -40,7 +40,6 @@ fn settings_blocks_pane_input_and_escape_returns_to_the_timeline() {
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "clip loop", &["c1", "3"]);
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab);
     click_second_track(&mut ui);
     ui.input_mut()
         .events

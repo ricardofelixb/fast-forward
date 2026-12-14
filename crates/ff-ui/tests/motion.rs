@@ -122,7 +122,6 @@ fn outside_edits_outline_the_whole_clip_below_selection_then_fade() {
     let handle = session();
     let mut ui = frame(&handle);
     enabled(&mut ui, true);
-    ui.key_press(Key::Tab);
     at(&mut ui, 0.5);
 
     execute(&handle, "clip add", &["t1", "0", "4"]);
@@ -169,7 +168,6 @@ fn window_edits_suppress_their_own_cue_but_keep_a_pending_outside_edit() {
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let mut ui = frame(&handle);
     enabled(&mut ui, true);
-    ui.key_press(Key::Tab);
     at(&mut ui, 0.5);
     assert!(cue(&ui, CYAN).is_none(), "initial load");
 

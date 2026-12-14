@@ -93,8 +93,6 @@ fn dense_arrangement_frame_takes_under_four_milliseconds() {
         .execute(Request::Batch(batch))
         .result
         .expect("dense lanes install");
-    ui.key_press(Key::Tab);
-    ui.step();
     ui.key_press(Key::E);
     ui.step();
     let visible_points = ui.output().shapes.iter().filter(|clipped| {
