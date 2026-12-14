@@ -641,6 +641,7 @@ impl Mixer {
                 notes.latest_sounding_note_number(id(serial)?, |start| {
                     frame_at(start.beats()) <= frame as f64
                 })
+                .filter(|note| !note.clip.muted())
             };
             let end = |beat| frame_index(frame_at(beat));
             track

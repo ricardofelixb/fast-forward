@@ -14,6 +14,8 @@ pub struct Cursor {
 pub struct Sounding<'a> {
     /// The stored pitch, velocity and ID.
     pub note: &'a Note,
+    /// The clip that contains the stored note.
+    pub clip: &'a Clip,
     /// Zero-based pass through the clip.
     pub pass: u32,
     /// When the voice starts.
@@ -148,9 +150,10 @@ impl Clip {
         (start < self.end()).then_some(start)
     }
 
-    fn sounding<'a>(&self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
+    fn sounding<'a>(&'a self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
         Some(Sounding {
             note,
+            clip: self,
             pass,
             start: self.sounding_start(note, pass)?,
             end: note
