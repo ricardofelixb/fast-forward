@@ -150,7 +150,7 @@ impl Clip {
         (start < self.end()).then_some(start)
     }
 
-    fn sounding<'a>(&'a self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
+    pub(super) fn sounding<'a>(&'a self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
         Some(Sounding {
             note,
             clip: self,

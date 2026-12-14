@@ -37,9 +37,10 @@ fn split_divides_crossing_notes_and_keeps_each_loops_playback() {
         ),
     ] {
         let mut doc = phrase();
-        edit(&mut doc, "clip span", &["c1", span]).unwrap();
+        edit(&mut doc, "clip loop", &["c1", "2"]).unwrap();
         edit(&mut doc, "note add", &["t1", "C4", "1", "2"]).unwrap();
         edit(&mut doc, "note add", &["t1", "E4", "3.5", "1"]).unwrap();
+        edit(&mut doc, "clip span", &["c1", span]).unwrap();
         if muted {
             edit(&mut doc, "clip mute", &["c1", "on"]).unwrap();
         }
