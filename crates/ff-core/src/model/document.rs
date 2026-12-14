@@ -886,7 +886,7 @@ impl Project {
                 changed
             }
             Command::ClipLoop { clip, count } => {
-                let span = self.clip(&clip)?.1.length.times(count);
+                let span = self.clip(&clip)?.1.span_for_loops(count);
                 self.set_clip_span(&clip, span)?;
                 changed
             }
@@ -1555,20 +1555,17 @@ impl Project {
                 "Choose a beat strictly between the clip start and end.",
             ));
         }
-        if clip.audio().is_some() {
-            return Err(CommandError::new(
-                "invalid_split",
-                "audio clip splitting is not supported.",
-                "Choose a note clip.",
-            ));
-        }
         let mut ids = self.next_id.clone();
         let right_id = next_id(&mut ids.clip, 'c')?;
         let mut left = Clip::empty(id.to_owned(), clip.start(), beat.minus(clip.start()), None);
         let mut right = Clip::empty(right_id.clone(), beat, clip.end().minus(beat), None);
         left.muted = clip.muted;
         right.muted = clip.muted;
-        Self::split_notes(clip, beat, &mut left, &mut right, &mut ids.note)?;
+        if clip.audio().is_some() {
+            clip.split_audio(&mut left, &mut right, self.tempo());
+        } else {
+            Self::split_notes(clip, beat, &mut left, &mut right, &mut ids.note)?;
+        }
         Arc::make_mut(&mut self.tracks[track])
             .clips
             .splice(index..=index, [left, right]);
@@ -1724,7 +1721,7 @@ impl Project {
         let (track, index) = self.clip_index(id)?;
         let track = &mut self.tracks[track];
         let clip = &track.clips[index];
-        if span > Clip::max_span(clip.length) {
+        if span > clip.span_for_loops(*CLIP_LOOPS.end()) {
             return Err(CommandError::new(
                 "invalid_span",
                 format!("clip {id} cannot exceed {} passes.", CLIP_LOOPS.end()),

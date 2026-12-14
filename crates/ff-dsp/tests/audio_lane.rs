@@ -95,7 +95,7 @@ fn split_audio_keeps_the_source_phase_and_outer_fades() {
         let audio = &mut raw["tracks"][0]["clips"][0]["audio"];
         audio["source_tempo"] = json!(120.0);
         audio["pitch_cents"] = json!(300);
-        audio["swing"] = json!({"grid":"eighth", "amount":50.0});
+        audio["swing"] = json!({"grid":"1/8", "amount":50.0});
         audio["fade_in"] = json!(0.125);
         audio["fade_out"] = json!(0.2);
         audio["crossfade"] = json!(0.125);

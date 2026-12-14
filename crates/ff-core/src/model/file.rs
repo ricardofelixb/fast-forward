@@ -294,7 +294,7 @@ fn validate_clip_kind(clip: &Clip, kind: TrackKind) -> Result<(), FileError> {
     if audio.seconds() <= 0.0 {
         return Err(invalid("must have a positive audio duration"));
     }
-    if !(0.0..audio.seconds()).contains(&audio.offset()) {
+    if !audio.valid_offsets() {
         return Err(invalid("has an audio offset outside the file"));
     }
     if !CLIP_GAIN.contains(&audio.gain_db()) {
