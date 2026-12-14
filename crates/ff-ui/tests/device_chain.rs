@@ -5,7 +5,7 @@
 mod patch;
 
 use egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use patch::{execute, frame, press};
 
 #[test]
@@ -69,8 +69,7 @@ fn bus_cards_have_pills_and_master_limiter_is_last_and_non_removable() {
     ui.run();
     ui.get_by_label("Threshold");
 
-    press(&mut ui, Key::Escape);
-    press(&mut ui, Key::ArrowRight);
+    ui.get_by_label_contains("Master  ").click();
     ui.run();
     let eq = ui.get_by_label("Collapse EQ");
     let add = ui.get_by_label("Add effect…");
@@ -79,10 +78,9 @@ fn bus_cards_have_pills_and_master_limiter_is_last_and_non_removable() {
     assert!(add.rect().right() < limiter.rect().left());
     assert_eq!(ui.query_all_by_label_contains("Remove ").count(), 1);
     ui.get_by_label("Gain");
-    assert_eq!(
-        ui.get_by_label("Ceiling").value().as_deref(),
-        Some("-1 dBFS")
-    );
+    let ceiling = ui.get_by_label("Ceiling");
+    assert!(ceiling.accesskit_node().is_disabled());
+    assert_eq!(ceiling.accesskit_node().numeric_value(), Some(-1.0));
     ui.get_by_label("Bypass EQ").click();
     ui.run();
     assert!(handle.snapshot().master().effects()[0].bypassed());

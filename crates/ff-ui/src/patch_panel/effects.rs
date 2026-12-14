@@ -30,7 +30,6 @@ pub(crate) struct EffectsPanel {
     reveal: Option<String>,
     controls: ChainControls,
     stamp: Option<(u64, u64, String)>,
-    selected: Option<String>,
     band: usize,
     graph_drag: Option<Drag>,
     pills: PillState,
@@ -88,7 +87,6 @@ impl EffectsPanel {
             .as_ref()
             .map(|(generation, revision, id)| (*generation, *revision, id.as_str()));
         if previous.is_none_or(|(generation, _, id)| (generation, id) != (stamp.0, stamp.2)) {
-            self.selected = None;
             self.controls.dropdown.dismiss(ui.ctx());
         }
         if previous != Some(stamp) || !ui.is_enabled() {
@@ -443,10 +441,45 @@ impl EffectsPanel {
         generation: u64,
     ) -> PillEdit {
         let (range, unit) = bounds(spec, name);
-        let suffix = if name == "ratio" {
-            ":1".to_owned()
-        } else if unit.is_empty() {
-            String::new()
+        self.controls.pill(
+            ui,
+            &mut self.pills,
+            name,
+            label,
+            current,
+            range,
+            if name == "ratio" { ":1" } else { unit },
+            scale,
+            palette,
+            prefix,
+            reset_command,
+            generation,
+        )
+    }
+}
+
+impl ChainControls {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared effect pill needs its value, limits, and command binding"
+    )]
+    pub(super) fn pill(
+        &mut self,
+        ui: &mut Ui,
+        pills: &mut PillState,
+        name: &str,
+        label: &str,
+        current: f64,
+        range: RangeInclusive<f64>,
+        unit: &str,
+        scale: PillScale,
+        palette: &Palette,
+        prefix: String,
+        reset_command: Option<Command>,
+        generation: u64,
+    ) -> PillEdit {
+        let suffix = if unit.is_empty() || unit == ":1" {
+            unit.to_owned()
         } else {
             format!(" {unit}")
         };
@@ -454,7 +487,7 @@ impl EffectsPanel {
             ui.spacing_mut().item_spacing.x = 4.0;
             let lbl = ui.label(label);
             let id = ui.make_persistent_id(name);
-            let (response, outcome) = self.pills.show(
+            let (response, outcome) = pills.show(
                 ui,
                 id,
                 Some(lbl.id),
@@ -465,7 +498,7 @@ impl EffectsPanel {
                 palette,
                 |value| format!("{value}{suffix}"),
             );
-            self.controls.control(ui, &response);
+            self.control(ui, &response);
             match outcome {
                 PillOutcome::None => PillEdit::None,
                 PillOutcome::Commit(value) => {
@@ -582,25 +615,6 @@ impl ChainControls {
         self.control(ui, &response)
     }
 
-    pub(super) fn row(
-        &mut self,
-        ui: &mut Ui,
-        id: &str,
-        index: usize,
-        selected: bool,
-        kind: &str,
-        bypassed: bool,
-    ) -> Response {
-        let bypass = if bypassed { " · bypassed" } else { "" };
-        let row = ui
-            .push_id(id, |ui| {
-                ui.selectable_label(selected, format!("{}. {kind}{bypass}", index + 1))
-            })
-            .inner;
-        self.control(ui, &row);
-        row
-    }
-
     pub(super) fn reorder(
         &mut self,
         ui: &mut Ui,
@@ -681,7 +695,7 @@ fn detector_label(track: &Track) -> String {
     }
 }
 
-fn changed(current: f64, value: f64) -> Option<f64> {
+pub(super) fn changed(current: f64, value: f64) -> Option<f64> {
     ((value - current).abs() > f64::EPSILON).then_some(value)
 }
 
