@@ -124,7 +124,11 @@ fn hit_test_separates_title_strip_from_body_while_keeping_edges_and_fades() {
         (8.0, 60.0, ClipPart::Body),
         (4.1, 60.0, ClipPart::LeftEdge),
         (11.9, 60.0, ClipPart::RightEdge),
-        (4.2, 36.0, ClipPart::Fade(ff_ui::timeline::view::FadeSide::In)),
+        (
+            4.2,
+            36.0,
+            ClipPart::Fade(ff_ui::timeline::view::FadeSide::In),
+        ),
         (
             11.8,
             36.0,
