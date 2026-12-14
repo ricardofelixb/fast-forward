@@ -1,21 +1,33 @@
 //! Shared horizontal device surfaces for tracks, returns, and master.
 
-use egui::{Button, Frame, Id, Response, RichText, ScrollArea, Stroke, Ui};
+use egui::{
+    Button, Frame, Id, Response, RichText, ScrollArea, Sense, Stroke, Ui, WidgetInfo,
+    accesskit::Role, vec2,
+};
+use ff_dsp::{METER_FLOOR_DBFS, MeterFrame};
 
 use super::effects::ChainControls;
-use crate::{Palette, theme::show_focus};
+use crate::{
+    Palette,
+    live_meters::{REPAINT_INTERVAL, dbfs},
+    mixer_view::StereoMeter,
+    theme::show_focus,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Chain<'a> {
     height: f32,
     palette: &'a Palette,
+    meters: &'a MeterFrame,
+    strip: &'a str,
 }
 
 impl<'a> Chain<'a> {
     pub(crate) fn show<R>(
         ui: &mut Ui,
-        owner: (u64, &str),
+        owner: (u64, &'a str),
         palette: &'a Palette,
+        meters: &'a MeterFrame,
         draw: impl FnOnce(&mut Ui, Self) -> R,
     ) -> R {
         let height = (ui.available_height() - 12.0).max(1.0);
@@ -26,7 +38,15 @@ impl<'a> Chain<'a> {
                 ui.push_id(owner, |ui| {
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
-                        draw(ui, Self { height, palette })
+                        draw(
+                            ui,
+                            Self {
+                                height,
+                                palette,
+                                meters,
+                                strip: owner.1,
+                            },
+                        )
                     })
                     .inner
                 })
@@ -106,6 +126,55 @@ impl<'a> Chain<'a> {
             ui.ctx().request_repaint();
         }
         (toggle, action, content)
+    }
+
+    pub(crate) fn meter(self, ui: &mut Ui, stage: Option<(&str, &str)>) {
+        let (sample, label) = match stage {
+            None => (
+                self.meters.chain_input(self.strip),
+                "Chain input meter".into(),
+            ),
+            Some((id, title)) => (
+                self.meters.stage_level(self.strip, id),
+                format!("{title} output meter"),
+            ),
+        };
+        let meter = StereoMeter::new(sample, None);
+        let response = meter.draw(ui, vec2(10.0, self.height), true, self.palette);
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
+        ui.ctx()
+            .accesskit_node_builder(response.id, |node| node.set_value(meter.peak_label()));
+        if ui.is_rect_visible(response.rect)
+            && sample.into_iter().any(|peak| dbfs(peak) > METER_FLOOR_DBFS)
+        {
+            ui.ctx().request_repaint_after(REPAINT_INTERVAL);
+        }
+    }
+
+    pub(super) fn reduction(self, ui: &mut Ui, effect: Option<&str>, on: bool, title: &str) {
+        let reading = on
+            .then(|| match effect {
+                Some(id) => self.meters.visible_stage_reduction(self.strip, id),
+                None => self.meters.visible_reduction(),
+            })
+            .flatten();
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(6.0, ui.available_height().max(1.0)), Sense::hover());
+        ui.painter().rect_filled(rect, 0, self.palette.selection);
+        if let Some(db) = reading {
+            let height = rect.height() * (-db / 24.0).clamp(0.0, 1.0);
+            ui.painter()
+                .rect_filled(rect.with_max_y(rect.top() + height), 0, self.palette.yellow);
+            if ui.is_rect_visible(rect) {
+                ui.ctx().request_repaint_after(REPAINT_INTERVAL);
+            }
+        }
+        let label = format!("{title} gain reduction");
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
+        ui.ctx().accesskit_node_builder(response.id, |node| {
+            node.set_value(format!("{:.1} dB", reading.unwrap_or(0.0)))
+        });
+        response.on_hover_text(label);
     }
 
     pub(crate) fn surface<R>(self, ui: &mut Ui, width: f32, draw: impl FnOnce(&mut Ui) -> R) -> R {

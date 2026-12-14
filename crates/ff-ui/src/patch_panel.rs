@@ -54,6 +54,7 @@ pub(crate) struct Frame<'a> {
     pub(crate) generation: u64,
     pub(crate) peak: f32,
     pub(crate) motion: bool,
+    pub(crate) meters: &'a ff_dsp::MeterFrame,
 }
 
 pub(crate) enum Edit {

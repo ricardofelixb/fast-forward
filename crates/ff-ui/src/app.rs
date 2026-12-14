@@ -685,6 +685,7 @@ impl App {
             generation,
             peak,
             motion: self.motion.is_some(),
+            meters: &self.meter_frame,
         };
         let palette = &self.palette;
         let patch_panel = &mut self.patch_panel;
@@ -2786,44 +2787,51 @@ fn draw_device_detail(
     } else if let Some(track) = track {
         use patch_panel::device_chain::{Card, Chain};
         return_effects.hide(ui.ctx());
-        Chain::show(ui, (frame.generation, track.id()), palette, |ui, chain| {
-            if track.kind() == TrackKind::Notes {
-                let title = project.track_sound(track).map_or_else(
-                    || {
-                        if track.clap_id().is_some() {
-                            "CLAP Instrument"
-                        } else {
-                            "Instrument"
-                        }
-                    },
-                    |sound| match sound.payload {
-                        ff_core::CatalogPayload::Kit(_) => "Drum Kit",
-                        _ => "Instrument",
-                    },
-                );
-                let (_, _, content) = chain.card(
-                    ui,
-                    Card {
-                        id: "instrument",
-                        title,
-                        width: 344.0,
-                        bypassed: false,
-                    },
-                    patch_panel,
-                    |_, _| (),
-                    |ui, panel| panel.draw(ui, project, Some(track), palette, focused, frame),
-                );
-                if let Some((selected, edit)) = content {
-                    outcome.focus_detail |= selected || edit.is_some();
-                    outcome.patch_edit = edit;
+        Chain::show(
+            ui,
+            (frame.generation, track.id()),
+            palette,
+            frame.meters,
+            |ui, chain| {
+                if track.kind() == TrackKind::Notes {
+                    let title = project.track_sound(track).map_or_else(
+                        || {
+                            if track.clap_id().is_some() {
+                                "CLAP Instrument"
+                            } else {
+                                "Instrument"
+                            }
+                        },
+                        |sound| match sound.payload {
+                            ff_core::CatalogPayload::Kit(_) => "Drum Kit",
+                            _ => "Instrument",
+                        },
+                    );
+                    let (_, _, content) = chain.card(
+                        ui,
+                        Card {
+                            id: "instrument",
+                            title,
+                            width: 344.0,
+                            bypassed: false,
+                        },
+                        patch_panel,
+                        |_, _| (),
+                        |ui, panel| panel.draw(ui, project, Some(track), palette, focused, frame),
+                    );
+                    if let Some((selected, edit)) = content {
+                        outcome.focus_detail |= selected || edit.is_some();
+                        outcome.patch_edit = edit;
+                    } else {
+                        patch_panel.cancel_drag();
+                    }
                 } else {
                     patch_panel.cancel_drag();
                 }
-            } else {
-                patch_panel.cancel_drag();
-            }
-            outcome.effect_edit = effects_panel.draw(ui, chain, project, track, palette, frame);
-        });
+                chain.meter(ui, None);
+                outcome.effect_edit = effects_panel.draw(ui, chain, project, track, palette, frame);
+            },
+        );
     } else {
         patch_panel.cancel_drag();
         effects_panel.hide(ui.ctx());

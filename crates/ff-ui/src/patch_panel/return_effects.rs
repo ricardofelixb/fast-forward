@@ -120,7 +120,7 @@ impl ReturnEffectsPanel {
             }
             Bus::Master(_) => heading(ui, "Master effects"),
         });
-        let result = Chain::show(ui, owner, palette, |ui, chain| {
+        let result = Chain::show(ui, owner, palette, frame.meters, |ui, chain| {
             self.chain(ui, chain, bus, palette, frame)
         });
         self.pills.finish_if_released(ui);
@@ -142,8 +142,10 @@ impl ReturnEffectsPanel {
         self.controls.engaged |= focus;
         let edit = |command| Edit::ReturnEffect(command, frame.generation);
         let mut result = None;
+        chain.meter(ui, None);
         for (index, effect) in effects.iter().enumerate() {
             let title = name(effect, plugins);
+            let compressor = matches!(effect, ReturnEffect::Native { block, .. } if block.kind() == BlockKind::Compressor);
             let (toggle, action, body) = chain.card(
                 ui,
                 Card {
@@ -155,10 +157,19 @@ impl ReturnEffectsPanel {
                 self,
                 |ui, panel| panel.actions(ui, bus, effect, index, title, palette),
                 |ui, panel| {
-                    ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| panel.device(ui, bus, effect, palette, frame))
+                    ui.horizontal_top(|ui| {
+                        if compressor {
+                            chain.reduction(ui, Some(effect.id()), !effect.bypassed(), title);
+                        }
+                        ui.vertical(|ui| {
+                            ScrollArea::vertical()
+                                .auto_shrink(false)
+                                .show(ui, |ui| panel.device(ui, bus, effect, palette, frame))
+                                .inner
+                        })
                         .inner
+                    })
+                    .inner
                 },
             );
             self.controls.control(ui, &toggle);
@@ -173,6 +184,7 @@ impl ReturnEffectsPanel {
             result = result
                 .or_else(|| action.flatten().map(edit))
                 .or(body.flatten());
+            chain.meter(ui, Some((effect.id(), title)));
         }
         let add = chain.surface(ui, 106.0, |ui| {
             if effects.is_empty() {
@@ -349,48 +361,55 @@ impl ReturnEffectsPanel {
                 )
             },
             |ui, panel| {
-                let command = |value| Command::MasterLimiter {
-                    on: None,
-                    gain_db: Some(value),
-                };
-                let gain = panel.controls.pill(
-                    ui,
-                    &mut panel.pills,
-                    "limiter gain",
-                    "Gain",
-                    master.limiter_gain_db,
-                    LIMITER_GAIN,
-                    "dB",
-                    PillScale::linear(0.1, 0.01),
-                    palette,
-                    "master limiter --gain-db".into(),
-                    changed(master.limiter_gain_db, 0.0).map(command),
-                    generation,
-                );
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let label = ui.label("Ceiling");
-                    let id = ui.make_persistent_id("limiter ceiling");
-                    ui.add_enabled_ui(false, |ui| {
-                        panel
-                            .pills
-                            .show(
-                                ui,
-                                id,
-                                Some(label.id),
-                                -1.0,
-                                -1.0..=-1.0,
-                                PillScale::linear(0.1, 0.01),
-                                84.0,
-                                palette,
-                                |_| "-1 dBFS".into(),
-                            )
-                            .0
+                ui.horizontal_top(|ui| {
+                    chain.reduction(ui, None, master.limiter, "Master Limiter");
+                    ui.vertical(|ui| {
+                        let command = |value| Command::MasterLimiter {
+                            on: None,
+                            gain_db: Some(value),
+                        };
+                        let gain = panel.controls.pill(
+                            ui,
+                            &mut panel.pills,
+                            "limiter gain",
+                            "Gain",
+                            master.limiter_gain_db,
+                            LIMITER_GAIN,
+                            "dB",
+                            PillScale::linear(0.1, 0.01),
+                            palette,
+                            "master limiter --gain-db".into(),
+                            changed(master.limiter_gain_db, 0.0).map(command),
+                            generation,
+                        );
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let label = ui.label("Ceiling");
+                            let id = ui.make_persistent_id("limiter ceiling");
+                            ui.add_enabled_ui(false, |ui| {
+                                panel
+                                    .pills
+                                    .show(
+                                        ui,
+                                        id,
+                                        Some(label.id),
+                                        -1.0,
+                                        -1.0..=-1.0,
+                                        PillScale::linear(0.1, 0.01),
+                                        84.0,
+                                        palette,
+                                        |_| "-1 dBFS".into(),
+                                    )
+                                    .0
+                            })
+                            .inner
+                            .on_disabled_hover_text("Fixed limiter ceiling");
+                        });
+                        pill_edit(gain, generation, command)
                     })
                     .inner
-                    .on_disabled_hover_text("Fixed limiter ceiling");
-                });
-                pill_edit(gain, generation, command)
+                })
+                .inner
             },
         );
         self.controls.control(ui, &toggle);

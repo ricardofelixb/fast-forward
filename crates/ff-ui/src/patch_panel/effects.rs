@@ -114,6 +114,7 @@ impl EffectsPanel {
                     Plugin::name_for(plugins, id).unwrap_or(id)
                 }
             };
+            let compressor = matches!(insert.effect(), InsertEffect::Compressor { .. });
             let width = if matches!(insert.effect(), InsertEffect::Eq { .. }) {
                 360.0
             } else {
@@ -130,12 +131,21 @@ impl EffectsPanel {
                 self,
                 |ui, panel| panel.actions(ui, track, insert, index, title, palette),
                 |ui, panel| {
-                    ScrollArea::vertical()
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            panel.device(ui, project, track, insert, palette, frame)
+                    ui.horizontal_top(|ui| {
+                        if compressor {
+                            chain.reduction(ui, Some(insert.id()), !insert.bypassed(), title);
+                        }
+                        ui.vertical(|ui| {
+                            ScrollArea::vertical()
+                                .auto_shrink(false)
+                                .show(ui, |ui| {
+                                    panel.device(ui, project, track, insert, palette, frame)
+                                })
+                                .inner
                         })
                         .inner
+                    })
+                    .inner
                 },
             );
             self.controls.control(ui, &toggle);
@@ -154,6 +164,7 @@ impl EffectsPanel {
                         .map(|command| Edit::Insert(command, frame.generation))
                 })
                 .or(body.flatten());
+            chain.meter(ui, Some((insert.id(), title)));
         }
         let add = chain.surface(ui, 106.0, |ui| {
             if focus && inserts.is_empty() {
