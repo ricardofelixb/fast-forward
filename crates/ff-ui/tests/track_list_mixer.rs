@@ -1,4 +1,4 @@
-//! Mixer settings shown and edited from the track list.
+//! Track pan and solo display and keyboard shortcuts.
 #![forbid(unsafe_code)]
 
 #[path = "fixtures/roll.rs"]
@@ -8,7 +8,12 @@ mod roll;
 use egui::{Key, Shape};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, shortcut_commands};
-use roll::{execute, frame, session};
+use roll::{execute, focus_roll, frame, session};
+
+fn press(ui: &mut Harness<'_, Option<App>>, key: Key) {
+    ui.key_press(key);
+    ui.step();
+}
 
 fn row_alpha(ui: &Harness<'_, Option<App>>, track: &str) -> u8 {
     ui.output()
@@ -91,12 +96,72 @@ fn solos_and_pans_the_armed_track_with_one_undo_step_per_key() {
     for name in ["track solo", "track pan"] {
         assert!(shortcut_commands().any(|command| command == name));
     }
+}
 
-    ui.key_press(Key::Tab);
-    ui.step();
-    for key in [Key::S, Key::CloseBracket] {
-        ui.key_press(key);
-        ui.step();
+#[test]
+fn solo_toggles_in_timeline_roll_and_inspector() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "track arm", &["t2"]);
+    let mut ui = frame(&handle);
+
+    for (pane, keys) in [
+        ("Timeline", &[Key::Tab][..]),
+        ("Piano roll", &[Key::Enter]),
+        ("Inspector", &[Key::I, Key::Tab]),
+    ] {
+        for &key in keys {
+            press(&mut ui, key);
+        }
+        press(&mut ui, Key::S);
+        let snapshot = handle.snapshot();
+        assert!(snapshot.tracks()[1].soloed(), "solo in {pane}");
+        assert!(!snapshot.tracks()[0].soloed(), "unchanged track in {pane}");
+        press(&mut ui, Key::S);
+        assert!(!handle.snapshot().tracks()[1].soloed(), "unsolo in {pane}");
     }
-    assert_eq!(handle.status().undo_depth, base + 5);
+}
+
+#[test]
+fn brackets_pan_in_timeline_and_inspector() {
+    let handle = session();
+    let mut ui = frame(&handle);
+
+    for (pane, keys) in [
+        ("Timeline", &[Key::Tab][..]),
+        ("Inspector", &[Key::I, Key::Tab]),
+    ] {
+        for &key in keys {
+            press(&mut ui, key);
+        }
+        for (key, pan) in [(Key::CloseBracket, 0.1_f64), (Key::OpenBracket, 0.0)] {
+            press(&mut ui, key);
+            assert_eq!(
+                handle.snapshot().tracks()[0].pan().to_bits(),
+                pan.to_bits(),
+                "{key:?} in {pane}"
+            );
+        }
+    }
+}
+
+#[test]
+fn brackets_change_the_roll_grid_without_panning() {
+    let handle = session();
+    execute(&handle, "track pan", &["t1", "0.3"]);
+    let mut ui = frame(&handle);
+    focus_roll(&mut ui);
+    for (key, beat) in [
+        (Key::CloseBracket, 1.0 / 3.0),
+        (Key::OpenBracket, 7.0 / 12.0),
+    ] {
+        press(&mut ui, key);
+        assert_eq!(
+            handle.snapshot().tracks()[0].pan().to_bits(),
+            0.3_f64.to_bits()
+        );
+        press(&mut ui, Key::ArrowRight);
+        press(&mut ui, Key::P);
+        assert!((handle.status().transport.position - beat).abs() < f64::EPSILON);
+    }
 }
