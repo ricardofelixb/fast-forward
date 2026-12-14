@@ -1,5 +1,5 @@
 use egui::{
-    Align2, Context, CursorIcon, Event, FontId, Frame as Surface, Grid, Key, Label, Margin,
+    Align2, Context, CursorIcon, Event, FontId, Frame as Surface, Grid, Id, Key, Label, Margin,
     Modifiers, MouseWheelUnit, PointerButton, Rect, RichText, ScrollArea, Sense, Shape, Stroke,
     StrokeKind, Ui, pos2, vec2,
 };
@@ -7,6 +7,7 @@ use ff_core::{
     AudioClip, CLIP_GAIN, CLIP_LOOPS, CLIP_PITCH_CENTS, Clip, Command, FadeCurve, SwingGrid, TEMPO,
     Ticks, Track, split_shift,
 };
+use ff_dsp::fade_gain;
 
 use super::{
     Edit, Frame, heading,
@@ -267,7 +268,6 @@ impl AudioClipView {
             palette,
         );
         self.paint_waveform_body(
-            ui,
             &painter,
             rect,
             wave_rect,
@@ -290,7 +290,6 @@ impl AudioClipView {
     )]
     fn paint_waveform_body(
         &self,
-        ui: &Ui,
         painter: &egui::Painter,
         rect: Rect,
         wave_rect: Rect,
@@ -311,15 +310,15 @@ impl AudioClipView {
         );
         let gain_db = self
             .pills
-            .preview_for(ui.make_persistent_id((clip.id(), "audio-gain")))
+            .preview_for(audio_pill_id(clip.id(), "audio-gain"))
             .unwrap_or_else(|| audio.gain_db());
         let fade_in = self
             .pills
-            .preview_for(ui.make_persistent_id((clip.id(), "audio-fade-in")))
+            .preview_for(audio_pill_id(clip.id(), "audio-fade-in"))
             .unwrap_or_else(|| audio.fade_in());
         let fade_out = self
             .pills
-            .preview_for(ui.make_persistent_id((clip.id(), "audio-fade-out")))
+            .preview_for(audio_pill_id(clip.id(), "audio-fade-out"))
             .unwrap_or_else(|| audio.fade_out());
         let curve = audio.curve();
         let source_per_beat = audio.source_seconds_per_beat(tempo);
@@ -476,7 +475,7 @@ impl AudioClipView {
         let lbl = ui.label("Gain");
         let (_, outcome) = self.pills.show(
             ui,
-            ui.make_persistent_id((clip_id, "audio-gain")),
+            audio_pill_id(clip_id, "audio-gain"),
             Some(lbl.id),
             audio.gain_db(),
             CLIP_GAIN,
@@ -769,7 +768,7 @@ impl AudioClipView {
         let lbl = ui.label("Fade in");
         let (_, outcome) = self.pills.show(
             ui,
-            ui.make_persistent_id((clip_id, "audio-fade-in")),
+            audio_pill_id(clip_id, "audio-fade-in"),
             Some(lbl.id),
             audio.fade_in(),
             0.0..=max_in,
@@ -803,7 +802,7 @@ impl AudioClipView {
         let lbl = ui.label("Fade out");
         let (_, outcome) = self.pills.show(
             ui,
-            ui.make_persistent_id((clip_id, "audio-fade-out")),
+            audio_pill_id(clip_id, "audio-fade-out"),
             Some(lbl.id),
             audio.fade_out(),
             0.0..=max_out,
@@ -1243,18 +1242,14 @@ fn grid_beat_step(px_per_beat: f64) -> f64 {
     }
 }
 
-fn fade_curve_gain(progress: f64, curve: FadeCurve) -> f32 {
-    let t = progress.clamp(0.0, 1.0);
-    let gain = match curve {
-        FadeCurve::Linear => t,
-        FadeCurve::EqualPower => (t * std::f64::consts::FRAC_PI_2).sin(),
-        FadeCurve::Exponential => t * t,
-    };
-    #[expect(clippy::cast_possible_truncation, reason = "gain is in 0..=1")]
-    let g = gain as f32;
-    g
+fn audio_pill_id(clip_id: &str, name: &str) -> Id {
+    Id::unique(("audio-clip-pill", clip_id, name))
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the DSP evaluates normalized fade progress in f32"
+)]
 fn fade_envelope_gain(
     beat_in_pass: f64,
     pass_beats: f64,
@@ -1264,17 +1259,18 @@ fn fade_envelope_gain(
 ) -> f32 {
     let mut gain = 1.0_f32;
     if fade_in > 0.0 && beat_in_pass < fade_in {
-        gain *= fade_curve_gain(beat_in_pass / fade_in, curve);
+        gain *= fade_gain(curve, (beat_in_pass / fade_in) as f32);
     }
     if fade_out > 0.0 && beat_in_pass > pass_beats - fade_out {
-        gain *= fade_curve_gain((pass_beats - beat_in_pass) / fade_out, curve);
+        gain *= fade_gain(curve, ((pass_beats - beat_in_pass) / fade_out) as f32);
     }
     gain
 }
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "fade overlay paints both fade-in and fade-out curves inside wave_rect"
+    clippy::cast_possible_truncation,
+    reason = "fade overlay paints both fade-in and fade-out curves inside wave_rect using DSP f32 progress"
 )]
 fn paint_fade_overlay(
     painter: &egui::Painter,
@@ -1292,7 +1288,7 @@ fn paint_fade_overlay(
         let points = (0..=steps)
             .map(|i| {
                 let frac = f64::from(i) / f64::from(steps);
-                let g = fade_curve_gain(frac, curve);
+                let g = fade_gain(curve, frac as f32);
                 pos2(
                     beat_to_x(frac * fade_in),
                     wave_rect.bottom() - g * wave_rect.height(),
@@ -1307,7 +1303,7 @@ fn paint_fade_overlay(
         let points = (0..=steps)
             .map(|i| {
                 let frac = f64::from(i) / f64::from(steps);
-                let g = fade_curve_gain(1.0 - frac, curve);
+                let g = fade_gain(curve, (1.0 - frac) as f32);
                 pos2(
                     beat_to_x(start + frac * fade_out),
                     wave_rect.bottom() - g * wave_rect.height(),

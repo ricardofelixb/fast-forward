@@ -470,3 +470,109 @@ fn audio_clip_waveform_shows_live_playhead_across_repeats_and_supports_zoom_pan_
     // Keep clip color invariant check clean (no unused Color32 warning).
     let _ = Color32::TRANSPARENT;
 }
+
+fn drag_and_cancel_after<F>(ui: &mut Window, from: Pos2, dy: f32, check: F)
+where
+    F: FnOnce(&Window),
+{
+    let to = from + vec2(0.0, dy);
+    ui.event(Event::PointerMoved(from));
+    ui.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+    ui.event(Event::PointerMoved(to));
+    ui.step();
+    check(ui);
+    press(ui, Modifiers::NONE, Key::Escape);
+    ui.event(Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+}
+
+#[test]
+fn audio_clip_waveform_previews_gain_and_fade_mid_drag_and_matches_dsp_exponential_curve() {
+    let (_dir, handle) = saved_audio_session();
+    let mut ui = window(&handle);
+    let audio_pos = audio_clip_rect(&ui).center();
+    click_at(&mut ui, audio_pos, 2);
+
+    let wave_rect = ui.get_by_label("Audio waveform").rect();
+    let ink = Palette::default().track_colour("t2");
+    let max_wave_height = |ui: &Window| -> f32 {
+        ui.output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::LineSegment {
+                    points: [a, b],
+                    stroke,
+                } if wave_rect.contains(*a) && (a.x - b.x).abs() < 0.01 && stroke.color == ink => {
+                    Some((b.y - a.y).abs())
+                }
+                _ => None,
+            })
+            .fold(0.0_f32, f32::max)
+    };
+    let fade_paths = |ui: &Window| -> Vec<Vec<Pos2>> {
+        ui.output()
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                Shape::Path(path) if wave_rect.contains_rect(clipped.clip_rect) => {
+                    Some(path.points.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    };
+
+    // 1. Mid-drag on Gain pill previews reduced waveform amplitude before pointer release.
+    let height_before = max_wave_height(&ui);
+    assert!(height_before > 10.0, "expected audible waveform height");
+    let gain_from = ui.get_by_label("+0.00 dB").rect().center();
+    drag_and_cancel_after(&mut ui, gain_from, 96.0, |ui| {
+        let height_preview = max_wave_height(ui);
+        assert!(
+            height_preview < height_before * 0.5,
+            "expected mid-drag gain preview to shrink waveform: before={height_before}, preview={height_preview}"
+        );
+    });
+
+    // 2. Mid-drag on Fade in pill previews fade overlay curve before pointer release.
+    assert_eq!(fade_paths(&ui).len(), 0);
+    let fade_from = ui.get_by_label("Fade in").rect().center();
+    drag_and_cancel_after(&mut ui, fade_from, -32.0, |ui| {
+        assert!(
+            !fade_paths(ui).is_empty(),
+            "expected mid-drag Fade in preview to draw fade overlay inside waveform"
+        );
+    });
+
+    // 3. Exponential fade curve overlay matches ff_dsp::fade_gain at midpoint (t = 0.5).
+    execute(
+        &handle,
+        "audio fade",
+        &["c2", "--in", "4", "--curve", "exponential"],
+    );
+    ui.step();
+    let paths = fade_paths(&ui);
+    assert_eq!(paths.len(), 1, "expected one exponential fade-in overlay");
+    let pts = &paths[0];
+    let bottom = pts[0].y;
+    let top = pts.last().expect("fade end").y;
+    let mid = pts[pts.len() / 2].y;
+    let actual_mid_gain = (bottom - mid) / (bottom - top);
+    let expected_mid_gain = ff_dsp::fade_gain(FadeCurve::Exponential, 0.5);
+    assert!(
+        (actual_mid_gain - expected_mid_gain).abs() < 0.01,
+        "exponential fade midpoint mismatch: actual={actual_mid_gain}, expected={expected_mid_gain}"
+    );
+}
