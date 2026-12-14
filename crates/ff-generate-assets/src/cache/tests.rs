@@ -1,13 +1,77 @@
 use std::{
-    fs,
+    env, fs,
     io::{self, BufRead, BufReader, Write},
     net::TcpListener,
+    path::PathBuf,
+    process::Command,
     thread,
     time::Duration,
 };
 
-use super::{download_agent, verified_file, write_verified};
-use crate::ModelFile;
+use super::{download_agent, prepare, root, verified_file, write_verified};
+use crate::{
+    Model, ModelFile, STABLE_AUDIO_3_MEDIUM, models_dir, reset_models_dir, set_models_dir,
+};
+
+#[test]
+fn model_preparation_uses_the_saved_directory_without_moving_the_cache() {
+    const CHILD: &str = "FF_MODELS_DIR_TEST_ROOT";
+    // Isolate XDG directories without changing the test runner's environment.
+    let Some(dir) = env::var_os(CHILD).map(PathBuf::from) else {
+        let temp = tempfile::tempdir().unwrap();
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "cache::tests::model_preparation_uses_the_saved_directory_without_moving_the_cache",
+            ])
+            .env(CHILD, temp.path())
+            .env("XDG_CONFIG_HOME", temp.path().join("config"))
+            .env("XDG_CACHE_HOME", temp.path().join("cache"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        return;
+    };
+    let cache = dir.join("cache/fast-forward");
+    let default = cache.join("models");
+    let setting = dir.join("config/fast-forward/models-dir");
+    assert_eq!(models_dir().unwrap().path, default);
+    assert!(!cache.exists());
+
+    let models = dir.join("models ");
+    fs::create_dir(&models).unwrap();
+    let models = models.canonicalize().unwrap();
+    set_models_dir(&models).unwrap();
+    assert!(models_dir().unwrap().configured);
+    assert_eq!(models_dir().unwrap().path, models);
+    // No files need downloading, but prepare still chooses and locks the model directory.
+    let model = Model {
+        files: &[],
+        ..STABLE_AUDIO_3_MEDIUM
+    };
+    let (prepared, _lock) = prepare(&model, &mut |_| panic!("unexpected download")).unwrap();
+    assert_eq!(prepared, models.join(model.id).join(model.revision));
+    assert_eq!(root().unwrap(), cache);
+    assert!(!cache.exists());
+
+    assert!(set_models_dir(&dir.join("missing")).is_err());
+    assert!(set_models_dir(&setting).is_err());
+    assert_eq!(models_dir().unwrap().path, models);
+    set_models_dir(&dir).unwrap();
+    assert_eq!(models_dir().unwrap().path, dir.canonicalize().unwrap());
+
+    fs::write(&setting, "not/absolute").unwrap();
+    assert!(models_dir().is_err());
+    reset_models_dir().unwrap();
+    reset_models_dir().unwrap();
+    assert_eq!(models_dir().unwrap().path, default);
+    assert!(!models_dir().unwrap().configured);
+    assert!(!setting.exists());
+}
 
 #[test]
 fn runtime_reuses_only_a_complete_verified_install() {
