@@ -16,7 +16,6 @@ ff audio crossfade c4 1
 ff audio fade c4 --out 2 --curve linear
 ff clip mute c4 on
 key Down
-key Tab
 key ctrl+equal
 key ctrl+equal
 key i

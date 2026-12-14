@@ -3,6 +3,5 @@ ff track add Lead
 ff clip add t1 0 8
 ff note add t1 C4 2 4
 ff seek 4
-key Tab
 key ctrl+e
 key question

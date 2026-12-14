@@ -13,7 +13,6 @@ ff audio gain c2 -3
 ff audio offset c2 0.075
 ff tempo set 124
 key Down
-key Tab
 key alt+shift+Right
 key i
 expect has selection

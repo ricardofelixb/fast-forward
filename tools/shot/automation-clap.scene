@@ -19,7 +19,6 @@ ff automation set t1 param:1 20 0.375
 ff automation set t1 param:1 28 0.125
 ff automation set t1 param:1 32 0
 ff track arm t1
-key Tab
 key ctrl+equal
 key Right
 key Right

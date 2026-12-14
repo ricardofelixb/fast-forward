@@ -13,7 +13,6 @@ ff audio fade c2 --in 1 --out 2
 ff audio crossfade c3 1
 ff audio fade c3 --out 2 --curve linear
 key Down
-key Tab
 key ctrl+equal
 key ctrl+equal
 key i

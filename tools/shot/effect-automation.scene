@@ -2,7 +2,6 @@
 ff open fixture.ffp
 wait track t1
 ff track arm t1
-key Tab
 key ctrl+equal
 key Right
 key Right
