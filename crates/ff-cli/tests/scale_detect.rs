@@ -170,6 +170,27 @@ fn detects_a_melody_and_only_the_selected_pass_of_an_audio_file() {
 }
 
 #[test]
+fn muted_clips_are_excluded_from_track_analysis_but_can_be_inspected() {
+    let temp = live::dirs();
+    let root = temp.path();
+    seed_mixed_song(root);
+    for (track, clip) in [("t1", "c1"), ("t2", "c2")] {
+        let before = reply(root, &format!("scale detect {clip}"));
+        success(root, &format!("clip mute {clip} on"));
+        assert_eq!(reply(root, &format!("scale detect {clip}")), before);
+        assert_eq!(
+            reply(root, &format!("scale detect {track}"))["confidence"],
+            Value::Null
+        );
+    }
+    assert!(reply(root, "measure --track t2")["peak_dbfs"].is_null());
+    fs::remove_file(root.join("client/medley.wav")).unwrap();
+    assert!(reply(root, "measure")["peak_dbfs"].is_null());
+    assert!(reply(root, "scale report")["overall"]["confidence"].is_null());
+    assert_eq!(run(root, "scale detect c2").status.code(), Some(1));
+}
+
+#[test]
 fn detection_and_report_use_the_clips_shifted_pitch() {
     let temp = live::dirs();
     let root = temp.path();
