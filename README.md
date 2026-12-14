@@ -138,9 +138,9 @@ if a desktop or MIME cache tool is missing.
 | J / Down, K / Up | Select and arm the next or previous track |
 | A | Add a MIDI track |
 | Shift+A | Add an audio track |
-| Delete, M, - / = | Remove a track, toggle mute, lower or raise volume by 1 dB |
-| S, `[` / `]` (track list) | Toggle solo, pan left or right by 0.1 |
-| H (track list or timeline) | Toggle Hum to MIDI on the selected note track |
+| M, - / = | Toggle mute, lower or raise volume by 1 dB |
+| S, `[` / `]` | Toggle solo, pan left or right by 0.1 |
+| H | Toggle Hum to MIDI on the selected note track |
 | N, T | Start a rename or tempo command |
 | B | Choose an instrument for the armed track |
 | Ctrl+, | Open audio input and output settings |
@@ -153,10 +153,13 @@ Use **Open** and **Save** beside the song name, or their shortcuts. The system p
 Close the window to quit. If there are unsaved changes, use the buttons or press Esc to cancel.
 S and D also answer the prompt when keyboard MIDI is off.
 
-A and Shift+A work in the track list at startup and in the timeline and mixer.
-Press Tab to cycle through the visible panels: track list, timeline, piano roll, mixer, and patch
-panel. The focused panel has an accent outline. Press `?` for that panel's shortcuts,
-then **Show all** for the full list. In the timeline:
+The track list and timeline form one arrangement pane, focused at startup. Track keys such as
+M, S and B and clip keys such as D and Enter both work there without Tab. Track keys also work in
+the other panels unless that panel uses the key itself: the piano roll keeps `[` / `]` for its grid,
+and the mixer keeps M, S, L, R, the arrows and `-` / `=` for its strips.
+Press Tab to cycle through the open panels: arrangement, piano roll, mixer, and patch panel. The
+focused panel has an accent outline. Press `?` for that panel's shortcuts, then **Show all** for the
+full list. In the arrangement:
 
 | Input | Action |
 | --- | --- |
@@ -174,8 +177,9 @@ then **Show all** for the full list. In the timeline:
 | Alt+Left / Right | Shorten or lengthen the clip by one bar |
 | Alt+Shift+Left / Right | Move an audio clip's left edge by one bar, changing its source offset |
 | `,` / `.` | Decrease or increase the clip's repeat count |
-| Delete / Backspace | Remove the clip, not the track |
+| Delete / Backspace | Remove the selected slice, else the selected clips, else the selected track |
 | Shift+L | Set the song loop range to the clip's full span |
+| Click a track header | Select the track and clear the clip choice, so Delete removes the track |
 | Click a lane | Select the track or clip; move the playhead to the clicked bar only when stopped |
 | Double-click an empty bar on a note track | Add a one-bar clip and arm its track |
 | Double-click a note clip | Open the piano roll drawer on that clip |
@@ -201,8 +205,8 @@ Save a new project before importing audio. Select its audio track or pass `--tra
 The drag outline shows where the clip will land. A muted outline marks an invalid drop. The clip
 changes only when you release the mouse button.
 
-To lay out a short arrangement in a new project, press Tab to focus the timeline on the starter MIDI
-track, then Enter to add a clip at bar 1. Press Esc to return to the timeline, `.` to repeat the clip across
+To lay out a short arrangement in a new project, press Enter on the starter MIDI track to add a clip
+at bar 1. Press Esc to return to the arrangement, `.` to repeat the clip across
 bars 1 and 2, then D to make a copy at bar 3. Press Shift+Right to move the copy to bar 4, `,` to bring
 it back to one pass, and Alt+Right to extend it through bar 5. Press Enter on the copy to open the
 piano roll. Each clip edit takes one undo step. If an edit would overlap another clip, the status line
@@ -210,7 +214,7 @@ explains why it was refused.
 
 ### Automation
 
-With the timeline focused, press E to show envelopes over dimmed clips. The automation cursor
+With the arrangement focused, press E to show envelopes over dimmed clips. The automation cursor
 starts on the first beat of the selected bar. The armed track shows the value at the cursor and
 outlines the breakpoint there, if any. Clip edits are disabled until you leave automation mode.
 
@@ -503,7 +507,7 @@ save the incoming audio. Start a live session with working audio output; no MIDI
 
 In the window, choose a microphone and assign an input channel to the note track in Settings
 (`Ctrl+,`). Close Settings and click **H** in that track's header, or select the track and press
-`H` in the track list or timeline. The header shows whether hum is off, listening, or lost.
+`H`. The header shows whether hum is off, listening, or lost.
 Click or press `H` again to turn listening off. Enabling hum on another note track moves it there.
 
 On the command line, choose an input ID from `fast-forward input list --json`, then assign its channel
