@@ -760,10 +760,11 @@ impl App {
                 let lanes = timeline_pane.with_max_y(buses.top());
                 let height = lanes.height();
                 self.timeline.layout(lanes, char_width);
-                let mut rows = self.timeline.rows(height, preferred);
+                let strip = timeline::strip_height(ui);
+                let mut rows = self.timeline.rows(height, preferred, strip);
                 let scroll = if self.pane_input_enabled() && ui.rect_contains_pointer(pane) {
                     let scroll = self.timeline.wheel(ui, lanes, rows);
-                    rows = self.timeline.rows(height, preferred);
+                    rows = self.timeline.rows(height, preferred, strip);
                     scroll
                 } else {
                     0.0
@@ -1122,7 +1123,11 @@ impl App {
             Some(Action::Escape) if self.focus == Focus::Mixer => {
                 self.toggle_mixer();
             }
-            Some(Action::Escape) => self.timeline.leave_automation_mode(),
+            Some(Action::Escape) => {
+                if !self.timeline.clear_time_range() {
+                    self.timeline.leave_automation_mode();
+                }
+            }
             None => {}
         }
     }
@@ -2104,6 +2109,7 @@ impl App {
             ),
             Ok(Some(TimelineAction::Refused(message))) => self.fail(message),
             Ok(Some(TimelineAction::FocusRoll)) => self.open_roll(),
+            Ok(Some(TimelineAction::FocusTimeline)) => self.focus = Focus::Timeline,
             Ok(Some(TimelineAction::Point { track, next })) => {
                 self.focus = Focus::Timeline;
                 if !self.select_track(&track) {

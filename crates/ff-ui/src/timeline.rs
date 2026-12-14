@@ -8,6 +8,7 @@ mod input;
 mod paint;
 pub mod view;
 
+pub(crate) use clip_paint::strip_height;
 pub(crate) use clipboard::Clipboard;
 pub(crate) use input::{AfterCommand, PointAction, TimelineAction};
 pub(crate) use paint::PaintState;
@@ -31,16 +32,25 @@ pub(crate) struct Timeline {
     bar: u64,
     clip_anchor: Option<ClipAnchor>,
     clip_selection: Option<BTreeSet<String>>,
+    time_range: Option<TimeRange>,
     clipboard: Clipboard,
     view: View,
     width: f32,
     row_scale: f32,
     drag: Option<input::Drag>,
+    range_drag: Option<input::RangeDrag>,
     preview: Option<input::Preview>,
     automation_cursor: Option<Ticks>,
     breakpoint_drag: Option<automation::BreakpointDrag>,
     shown_targets: BTreeMap<TrackKey, String>,
     pub(crate) params: ParamCatalog,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TimeRange {
+    pub(super) start: Ticks,
+    pub(super) end: Ticks,
+    pub(super) tracks: BTreeSet<TrackKey>,
 }
 
 #[derive(Debug)]
@@ -61,11 +71,13 @@ impl Default for Timeline {
             bar: 1,
             clip_anchor: None,
             clip_selection: None,
+            time_range: None,
             clipboard: Clipboard::default(),
             view: View::new(1.0),
             width: 0.0,
             row_scale: 1.0,
             drag: None,
+            range_drag: None,
             preview: None,
             automation_cursor: None,
             breakpoint_drag: None,
@@ -76,6 +88,9 @@ impl Default for Timeline {
 }
 
 impl Timeline {
+    pub(crate) fn clear_time_range(&mut self) -> bool {
+        self.time_range.take().is_some()
+    }
     pub(crate) fn in_automation_mode(&self) -> bool {
         self.automation_cursor.is_some()
     }
@@ -141,9 +156,9 @@ impl Timeline {
         self.width = pane.width();
     }
 
-    pub(crate) fn rows(&self, height: f32, preferred: f32) -> Rows {
+    pub(crate) fn rows(&self, height: f32, preferred: f32, strip: f32) -> Rows {
         let ruler = preferred.min(height / (MIN_LANES + 1) as f32);
-        Rows::new(ruler, (ruler * self.row_scale).min(height - ruler))
+        Rows::new(ruler, (ruler * self.row_scale).min(height - ruler)).with_strip(strip)
     }
 
     pub(crate) fn cursor_beat(&self) -> f64 {

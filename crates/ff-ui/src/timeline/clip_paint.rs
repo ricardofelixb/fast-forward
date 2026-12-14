@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use egui::{
-    Align2, Color32, FontId, Painter, Rect, Shape, emath::GuiRounding as _, lerp, pos2,
-    text::LayoutJob,
+    Align2, Color32, FontId, Painter, Rect, Shape, TextStyle, Ui, emath::GuiRounding as _, lerp,
+    pos2, text::LayoutJob,
 };
 use ff_core::{Clip, FadeCurve, Note, Track, shift_label};
 use ff_dsp::fade_gain;
@@ -45,20 +45,28 @@ pub(super) struct ClipPainter<'a> {
     state: PaintState<'a>,
 }
 
+pub(crate) fn strip_height(ui: &Ui) -> f32 {
+    let font = TextStyle::Monospace.resolve(ui.style());
+    ui.fonts_mut(|fonts| fonts.row_height(&font))
+        .round_to_pixels(ui.pixels_per_point())
+}
+
 impl<'a> ClipPainter<'a> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared per-lane paint context and strip height"
+    )]
     pub(super) fn new(
         painter: &'a Painter,
         font: &'a FontId,
         view: View,
         block: Rect,
+        strip_height: f32,
         colour: Color32,
         state: PaintState<'a>,
         style: ClipStyle,
     ) -> Self {
         let palette = state.palette;
-        let strip_height = painter
-            .fonts_mut(|fonts| fonts.row_height(font))
-            .round_to_pixels(painter.pixels_per_point());
         let fill = |colour| match style {
             ClipStyle::Normal => colour,
             ClipStyle::Automation | ClipStyle::Muted => palette.mix(colour, 0.35),

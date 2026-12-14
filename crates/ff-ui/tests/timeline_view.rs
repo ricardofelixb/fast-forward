@@ -102,7 +102,7 @@ fn hit_test_distinguishes_the_ruler_empty_lane_and_loop_span() {
 #[test]
 fn hit_test_separates_title_strip_from_body_while_keeping_edges_and_fades() {
     let audio_track: Track = serde_json::from_value(json!({
-        "id": "t1", "name": "Audio", "kind": "audio", "patch": null, "volume_db": 0.0,
+        "id": "t1", "name": "Audio", "kind": "audio", "volume_db": 0.0,
         "muted": false, "pan": 0.0, "soloed": false, "sends": [], "automation": [],
         "clips": [{
             "id": "c1", "start": 4.0, "length": 8.0, "span_ticks": 7680,

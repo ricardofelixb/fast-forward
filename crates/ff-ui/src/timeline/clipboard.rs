@@ -12,11 +12,13 @@ impl Timeline {
         self.clipboard = Clipboard::default();
         self.clip_selection = None;
         self.clip_anchor = None;
+        self.time_range = None;
     }
 
     pub(crate) fn finish_cut(&mut self, clips: Clipboard) -> String {
         self.clip_selection = None;
         self.clip_anchor = None;
+        self.time_range = None;
         self.store_clips(clips, "Cut")
     }
 
