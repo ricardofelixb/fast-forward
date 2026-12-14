@@ -1056,6 +1056,7 @@ commands! {
         out: Option<String> => param("out", ParamType::FilePath, false, None, Flag("WAV"), "New output WAV; standalone only"),
     } => "generate", Session, "Generate a local audio part as a WAV or clip", "fast-forward generate --model stable-audio-3-medium --prompt \"$PROMPT\" --seconds 8 --out take.wav";
     GenerateModels => "generate models", Query, "List local audio generation models and licenses", "fast-forward generate models";
+    GenerateModelsDir => "generate models-dir", Session, "Show the local audio generation models directory", "fast-forward generate models-dir";
     LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
     LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "fast-forward launcher remove";
     ControllerSetup { print: bool => param("print", OnOff, false, Some("off"), Argument::Switch, "Print the udev rule without installing it") }
@@ -1635,6 +1636,7 @@ impl Command {
             | Self::Serve { .. }
             | Self::Generate { .. }
             | Self::GenerateModels
+            | Self::GenerateModelsDir
             | Self::LauncherInstall
             | Self::LauncherRemove
             | Self::ControllerSetup { .. }

@@ -1418,6 +1418,7 @@ impl Project {
             | Command::Serve { .. }
             | Command::Generate { .. }
             | Command::GenerateModels
+            | Command::GenerateModelsDir
             | Command::LauncherInstall
             | Command::LauncherRemove
             | Command::ControllerSetup { .. }

@@ -161,6 +161,7 @@ pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
         command,
         Operation::Generate { .. }
             | Operation::GenerateModels
+            | Operation::GenerateModelsDir
             | Operation::ControllerSetup { .. }
             | Operation::ControllerStatus
     ) {

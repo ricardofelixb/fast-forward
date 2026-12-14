@@ -14,13 +14,18 @@ use crate::output;
 mod tests;
 
 pub(super) fn route(command: Command, project: Option<&Path>, json: bool) -> Result<()> {
-    if command == Command::GenerateModels {
-        return output::generation_models(json);
+    match command {
+        Command::GenerateModels => output::generation_models(json),
+        Command::GenerateModelsDir => {
+            output::generation_models_dir(&ff_generate::models_dir()?, json)
+        }
+        command => {
+            let result = run(command, project, |model, request| {
+                ff_generate::generate(model, request, output::generation_progress())
+            })?;
+            output::result("generate", result, json)
+        }
     }
-    let result = run(command, project, |model, request| {
-        ff_generate::generate(model, request, output::generation_progress())
-    })?;
-    output::result("generate", result, json)
 }
 
 fn run(

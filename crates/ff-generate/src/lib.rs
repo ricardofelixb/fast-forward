@@ -6,7 +6,9 @@ mod sa3;
 
 use anyhow::{Result, ensure};
 
-pub use ff_generate_assets::{Download, Model, ModelFile, STABLE_AUDIO_3_MEDIUM};
+pub use ff_generate_assets::{
+    Download, Model, ModelFile, ModelsDir, STABLE_AUDIO_3_MEDIUM, models_dir,
+};
 
 /// Settings for one generated part.
 #[derive(Debug)]

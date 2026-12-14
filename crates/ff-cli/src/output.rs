@@ -55,6 +55,29 @@ pub(crate) fn generation_models(json: bool) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn generation_models_dir(dir: &ff_generate::ModelsDir, json: bool) -> Result<()> {
+    let exists = dir.path.is_dir();
+    let mut out = io::stdout().lock();
+    if json {
+        let path = dir
+            .path
+            .to_str()
+            .context("the models directory must be UTF-8")?;
+        return write_json(
+            out,
+            &json!({"path": path, "configured": dir.configured, "exists": exists}),
+        );
+    }
+    let source = if dir.configured {
+        "configured"
+    } else {
+        "default"
+    };
+    let state = if exists { "exists" } else { "missing" };
+    writeln!(out, "{} ({source}, {state})", dir.path.display())?;
+    Ok(())
+}
+
 pub(crate) fn generation_progress() -> impl FnMut(ff_generate::Progress<'_>) {
     use ff_generate::{Download, Progress};
 

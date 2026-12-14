@@ -1,5 +1,4 @@
 # Fast Forward command reference
-
 ## Session and files
 Create a song, open it in a live session, or save your work. Use `fast-forward batch` and `fast-forward undo` when making a series of edits.
 @ project new
@@ -157,6 +156,7 @@ Use automation when a mix or sound setting should change over the course of the 
 @ audio crossfade
 @ generate
 @ generate models
+@ generate models-dir
 ## Listening, measuring and export
 Mix section by section with `overview --json`; it renders the mix once and each audible track once. Use `seek` to move the playhead, `play` to start at its current position, and `stop` to pause in place. Use `spectrum` instead of `measure` to pinpoint frequencies in 1/3-octave bands. `measure --json` and `audio measure --json` report stereo width as `side_to_mid_db` beside the band levels; see [Sound and mix](sound-and-mix.md) for how to read it. Use a `clash --json` range's `centre_hz` and `q` as `--frequency-hz` and `--q` when setting a cut with `track insert eq`.
 @ play
