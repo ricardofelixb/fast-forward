@@ -2,11 +2,12 @@ use std::{sync::mpsc, thread};
 
 use egui::{Context, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2};
 use ff_core::{Command, Insert, InsertEffect, Project, Ticks};
-use ff_dsp::SpectrumReading;
-use ff_engine::query::SpectrumReport;
+use ff_dsp::{LiveSpectrum, SpectrumReading};
+use ff_engine::{SessionHandle, query::SpectrumReport};
 
 use crate::{
     Palette,
+    live_meters::{REPAINT_INTERVAL, dbfs},
     patch_panel::{Frame, graphs::fraction},
 };
 
@@ -17,6 +18,9 @@ pub(super) struct Spectrum {
     queued: Option<Command>,
     pending: Option<Pending>,
     reading: Option<SpectrumReading>,
+    analyzer: Option<LiveSpectrum>,
+    live: Option<SpectrumReading>,
+    last_poll: Option<f64>,
 }
 
 #[derive(Debug)]
@@ -33,11 +37,14 @@ struct Pending {
 }
 
 impl Spectrum {
-    pub(super) fn hide(&mut self) {
+    pub(super) fn hide(&mut self, handle: &SessionHandle) {
         if self.target.take().is_some() {
+            handle.watch_eq(None);
             self.generation += 1;
             self.queued = None;
             self.reading = None;
+            self.live = None;
+            self.last_poll = None;
         }
     }
 
@@ -52,16 +59,23 @@ impl Spectrum {
         let Some(insert) =
             insert.filter(|insert| matches!(insert.effect(), InsertEffect::Eq { .. }))
         else {
-            self.hide();
+            self.hide(frame.handle);
             return;
         };
         let same_track = self.target.as_ref().is_some_and(|target| {
             (target.project, target.track.as_str()) == (frame.generation, track)
         });
-        if !same_track {
-            self.reading = None;
+        let same_watch = same_track
+            && self
+                .target
+                .as_ref()
+                .is_some_and(|target| target.insert.id() == insert.id());
+        if !same_watch {
+            self.hide(frame.handle);
+            frame.handle.watch_eq(Some((track, insert.id())));
         }
-        if !same_track
+        self.poll_live(ctx, track, insert.id(), frame);
+        if !same_watch
             || self
                 .target
                 .as_ref()
@@ -120,20 +134,71 @@ impl Spectrum {
         }
     }
 
+    fn poll_live(&mut self, ctx: &Context, track: &str, insert: &str, frame: &Frame<'_>) {
+        // The peak reading gates the FFT, including when the last tap window was left
+        // intact by a stopped callback. The graph itself still has an offline source.
+        if frame
+            .meters
+            .stage_level(track, insert)
+            .into_iter()
+            .all(|peak| dbfs(peak) <= -72.0)
+        {
+            self.live = None;
+            self.last_poll = None;
+            return;
+        }
+        let now = ctx.input(|input| input.time);
+        let elapsed = self
+            .last_poll
+            .map_or(REPAINT_INTERVAL.as_secs_f64(), |last| now - last);
+        if elapsed < REPAINT_INTERVAL.as_secs_f64() {
+            return;
+        }
+        self.last_poll = Some(now);
+        let mut reading = frame
+            .handle
+            .live_eq_spectrum_into(self.analyzer.get_or_insert_with(LiveSpectrum::default))
+            .filter(|reading| !reading.silent);
+        if let (Some(next), Some(previous)) = (&mut reading, &self.live) {
+            for (band, old) in next.bands.iter_mut().zip(&previous.bands) {
+                if let Some(old) = old.level_db {
+                    let fall = old - 48.0 * elapsed;
+                    if fall > band.level_db.unwrap_or(-72.0) {
+                        band.level_db = Some(fall);
+                    }
+                }
+            }
+        }
+        self.live = reading;
+    }
+
     pub(super) fn draw(
         &self,
         ui: &Ui,
         graph: &Response,
         plot: Rect,
         palette: &Palette,
+        insert: &str,
         frequency: impl Fn(f64) -> f64,
     ) {
-        let Some(reading) = &self.reading else {
+        let live = self.live.as_ref().filter(|_| {
+            self.target
+                .as_ref()
+                .is_some_and(|target| target.insert.id() == insert)
+        });
+        let Some(reading) = live.or(self.reading.as_ref()) else {
             return;
         };
+        let label = if live.is_some() {
+            "Live EQ spectrum"
+        } else {
+            "Track spectrum"
+        };
+        if live.is_some() && ui.is_rect_visible(plot) {
+            ui.ctx().request_repaint_after(REPAINT_INTERVAL);
+        }
         let response = ui.interact(plot, graph.id.with("spectrum"), Sense::hover());
-        response
-            .widget_info(|| WidgetInfo::labeled(Role::Image, response.enabled(), "Track spectrum"));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, response.enabled(), label));
         ui.ctx().accesskit_node_builder(response.id, |node| {
             let strongest = reading
                 .bands

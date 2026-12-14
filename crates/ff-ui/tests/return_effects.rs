@@ -28,8 +28,9 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
     press(&mut ui, Key::ArrowRight);
     ui.run();
     ui.get_by_label("Return effects");
-    ui.get_by_label("1. Reverb");
-    assert!(ui.query_by_label_contains("Track effects").is_none());
+    ui.get_by_label("Collapse Reverb");
+    assert!(ui.query_by_label("Collapse Instrument").is_none());
+    assert!(ui.query_by_label("Collapse EQ").is_none());
 
     ui.get_by_label("Add effect…").click();
     ui.run();
@@ -51,34 +52,39 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
     assert!(ui.query_by_label_contains("Fixture Synth").is_none());
     ui.get_by_label("Fixture Effect").click();
     ui.run();
-    ui.get_by_label("2. Fixture Effect");
+    ui.get_by_label("Collapse Fixture Effect");
     let project = handle.snapshot();
     let effect = &project.returns()[0].effects()[1];
     assert_eq!(effect.id(), "i2");
     assert_eq!(effect.clap().unwrap().clap_id(), "ff.effect");
-    assert!(!ui.get_by_label("Move up").accesskit_node().is_disabled());
+    assert!(
+        !ui.get_by_label("Move Fixture Effect earlier")
+            .accesskit_node()
+            .is_disabled()
+    );
     ui.get_by_label("Open editor").click();
     ui.run();
     // No audio device is open, so the error reports which target was resolved.
     ui.get_by_label_contains("i2: ");
     ui.get_by_label_contains("session with audio output");
 
-    ui.get_by_label("Bypass").click();
+    ui.get_by_label("Bypass Fixture Effect").click();
     ui.run();
-    ui.get_by_label("2. Fixture Effect · bypassed");
-    ui.get_by_label("Enable").click();
+    assert!(handle.snapshot().returns()[0].effects()[1].bypassed());
+    ui.get_by_label("Enable Fixture Effect").click();
     ui.run();
-    ui.get_by_label("2. Fixture Effect");
-    ui.get_by_label("Bypass").click();
+    assert!(!handle.snapshot().returns()[0].effects()[1].bypassed());
+    ui.get_by_label("Bypass Fixture Effect").click();
     ui.run();
-    ui.get_by_label("Move up").click();
+    ui.get_by_label("Move Fixture Effect earlier").click();
     ui.run();
-    ui.get_by_label("1. Fixture Effect · bypassed");
-    ui.get_by_label("Move down").click();
+    assert_eq!(handle.snapshot().returns()[0].effects()[0].id(), "i2");
+    ui.get_by_label("Move Fixture Effect later").click();
     ui.run();
-    ui.get_by_label("2. Fixture Effect · bypassed");
     let before_remove = handle.snapshot();
-    ui.get_by_label("Remove").click();
+    assert_eq!(before_remove.returns()[0].effects()[1].id(), "i2");
+    assert!(before_remove.returns()[0].effects()[1].bypassed());
+    ui.get_by_label("Remove Fixture Effect").click();
     ui.run();
     assert_eq!(handle.snapshot().returns()[0].effects().len(), 1);
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
@@ -87,14 +93,14 @@ fn return_panel_follows_the_mixer_and_adds_from_the_effect_catalog() {
         handle.snapshot().returns()[0].effects(),
         before_remove.returns()[0].effects()
     );
-    ui.get_by_label("2. Fixture Effect · bypassed");
+    ui.get_by_label("Enable Fixture Effect");
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
     press(&mut ui, Key::Escape);
     press(&mut ui, Key::ArrowLeft);
     ui.run();
     assert!(ui.query_by_label("Return effects").is_none());
-    ui.get_by_label_contains("Track effects");
+    ui.get_by_label("Collapse EQ");
 
     press(&mut ui, Key::ArrowRight);
     press(&mut ui, Key::ArrowRight);
@@ -132,7 +138,7 @@ fn missing_return_plugin_shows_its_descriptor_without_an_editor() {
     press(&mut ui, Key::ArrowRight);
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
-    ui.get_by_label("1. ff.fixture.missing");
+    ui.get_by_label("Collapse ff.fixture.missing");
     ui.get_by_label("Plugin missing");
     ui.get_by_label_contains("Install this CLAP plugin and restart Fast Forward");
     assert!(ui.query_by_label("Open editor").is_none());
@@ -148,8 +154,9 @@ fn alt_e_opens_the_return_panel_and_keyboard_adds_a_delay() {
     assert!(ui.query_by_label("Return effects").is_none());
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
-    assert!(ui.get_by_label("1. Reverb").is_focused());
-    press(&mut ui, Key::Tab);
+    assert!(ui.get_by_label("Collapse Reverb").is_focused());
+    ui.get_by_label("Add effect…").focus();
+    ui.run();
     assert!(ui.get_by_label("Add effect…").is_focused());
     press(&mut ui, Key::Enter);
     assert!(ui.get_by_label("EQ").is_focused());
@@ -158,12 +165,18 @@ fn alt_e_opens_the_return_panel_and_keyboard_adds_a_delay() {
     assert!(ui.query_by_label("EQ").is_none());
 
     press(&mut ui, Key::Enter);
-    press(&mut ui, Key::ArrowDown);
-    assert!(ui.get_by_label("Compressor").is_focused());
+    for _ in 0..3 {
+        press(&mut ui, Key::ArrowDown);
+    }
+    assert!(ui.get_by_label("Delay").is_focused());
     press(&mut ui, Key::Enter);
     ui.run();
-    ui.get_by_label("2. Compressor");
-    assert!(!ui.get_by_label("Move up").accesskit_node().is_disabled());
+    assert!(ui.get_by_label("Collapse Delay").is_focused());
+    assert!(
+        !ui.get_by_label("Move Delay earlier")
+            .accesskit_node()
+            .is_disabled()
+    );
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();
     assert_eq!(handle.snapshot().returns()[0].effects().len(), 1);

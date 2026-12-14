@@ -9,7 +9,7 @@ use crate::{Palette, mixer_view::StereoMeter};
 
 const FLOOR: [f32; 2] = [METER_FLOOR_DBFS; 2];
 const DECAY_DB_PER_SECOND: f64 = 40.0;
-const REPAINT_INTERVAL: Duration = Duration::from_millis(33);
+pub(crate) const REPAINT_INTERVAL: Duration = Duration::from_millis(33);
 
 /// Bounded peak history for views of the same sampled meter frame.
 #[derive(Debug)]

@@ -26,26 +26,21 @@ fn shared_chain_follows_track_selection_and_cli_order() {
     execute(&handle, "track add", &["Audio", "--audio"]);
     execute(&handle, "track insert add", &["t1", "eq"]);
     let mut ui = frame(&handle);
+    ui.set_size(vec2(1280.0, 760.0));
     press(&mut ui, Key::I);
-    ui.get_by_label_contains("Track effects").click();
-    ui.run();
-    ui.get_by_label("1. EQ");
-    ui.get_by_label("Add compressor").click();
-    ui.run();
-    ui.get_by_label("2. Compressor");
+    ui.get_by_label("Collapse EQ");
+    add(&mut ui, "Add compressor");
+    assert_chain_order(&ui, "EQ", "Compressor");
     assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 2);
 
     execute(&handle, "track insert move", &["t1", "i2", "1"]);
     ui.run();
-    ui.get_by_label("2. EQ");
-    ui.get_by_label("1. Compressor").click();
+    assert_chain_order(&ui, "Compressor", "EQ");
+    ui.get_by_label("Move Compressor later").click();
     ui.run();
-    ui.get_by_label("Move insert later").click();
-    ui.run();
-    ui.get_by_label("1. EQ");
-    ui.get_by_label("2. Compressor");
+    assert_chain_order(&ui, "EQ", "Compressor");
     assert_eq!(handle.snapshot().tracks()[0].inserts()[1].id(), "i2");
-    ui.get_by_label("Bypass").click();
+    ui.get_by_label("Bypass Compressor").click();
     ui.run();
     assert!(handle.snapshot().tracks()[0].inserts()[1].bypassed());
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
@@ -55,16 +50,30 @@ fn shared_chain_follows_track_selection_and_cli_order() {
     press(&mut ui, Key::Escape);
     ui.get_by_label_contains("t2 Audio").click();
     ui.run();
-    assert!(ui.query_by_label("2. Compressor").is_none());
-    ui.get_by_label("No inserts");
-    ui.get_by_label("Add EQ").click();
-    ui.run();
-    ui.get_by_label("1. EQ");
+    assert!(ui.query_by_label("Collapse Compressor").is_none());
+    assert_eq!(ui.query_all_by_label_contains("Collapse ").count(), 0);
+    add(&mut ui, "Add EQ");
+    ui.get_by_label("Collapse EQ");
     assert_eq!(handle.snapshot().tracks()[1].inserts().len(), 1);
-    ui.get_by_label("Remove insert").click();
+    ui.get_by_label("Remove EQ").click();
     ui.run();
     assert_eq!(handle.snapshot().tracks()[1].inserts(), []);
     assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 2);
+}
+
+fn add(ui: &mut Harness<'_>, label: &str) {
+    ui.get_by_label("Add effect…").click();
+    ui.run();
+    ui.get_by_label(label).click();
+    ui.run();
+}
+
+fn assert_chain_order(ui: &Harness<'_>, before: &str, after: &str) {
+    let left = ui
+        .get_by_label(format!("Collapse {before}").as_str())
+        .rect();
+    let right = ui.get_by_label(format!("Collapse {after}").as_str()).rect();
+    assert!(left.right() < right.left());
 }
 
 #[test]
@@ -78,13 +87,12 @@ fn keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it() {
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
 
-    for _ in 0..4 {
-        press(&mut ui, Key::Tab);
-    }
-    let add = "Add plugin…";
-    assert!(ui.get_by_label(add).is_focused());
+    assert!(ui.get_by_label("Collapse EQ").is_focused());
+    let add = "Add effect…";
+    ui.get_by_label(add).focus();
+    ui.run();
     press(&mut ui, Key::Enter);
-    assert!(ui.get_by_label("Fixture Effect").is_focused());
+    assert!(ui.get_by_label("Add EQ").is_focused());
     assert!(ui.query_by_label_contains("Fixture Synth").is_none());
     press(&mut ui, Key::Escape);
     assert!(ui.query_by_label("Fixture Effect").is_none());
@@ -92,7 +100,9 @@ fn keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it() {
     assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 1);
 
     press(&mut ui, Key::Enter);
-    press(&mut ui, Key::ArrowDown);
+    for _ in 0..3 {
+        press(&mut ui, Key::ArrowDown);
+    }
     assert!(ui.get_by_label("Fixture Endless Effect").is_focused());
     press(&mut ui, Key::ArrowUp);
     press(&mut ui, Key::Enter);
@@ -105,11 +115,11 @@ fn keyboard_adds_and_selects_a_clap_effect_and_undo_removes_it() {
     };
     assert_eq!(sound.clap_id(), "ff.effect");
     assert!(
-        !ui.get_by_label("Move insert earlier")
+        !ui.get_by_label("Move Fixture Effect earlier")
             .accesskit_node()
-            .is_disabled(),
-        "the second insert is selected"
+            .is_disabled()
     );
+    assert!(ui.get_by_label("Collapse Fixture Effect").is_focused());
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
     ui.run();
     assert_eq!(handle.snapshot().tracks()[0].inserts().len(), 1);
@@ -125,12 +135,9 @@ fn installed_effect_shows_its_name_and_opens_the_insert_target() {
     let mut ui = frame(&handle);
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
-    ui.get_by_label("Add plugin…").click();
-    ui.run();
-    ui.get_by_label("Fixture Effect").click();
-    ui.run();
+    add(&mut ui, "Fixture Effect");
 
-    ui.get_by_label("2. Fixture Effect");
+    assert_chain_order(&ui, "EQ", "Fixture Effect");
     ui.get_by_label("Fixture Effect");
     ui.get_by_label("ff.effect");
     ui.get_by_label("Open editor").click();
@@ -139,13 +146,18 @@ fn installed_effect_shows_its_name_and_opens_the_insert_target() {
     ui.get_by_label_contains("i2: ");
     ui.get_by_label_contains("session with audio output");
 
-    ui.get_by_label("Bypass").click();
+    let power = ui.get_by_label("Bypass Fixture Effect");
+    assert!(
+        power.rect().right() < 940.0,
+        "power clipped: {:?}",
+        power.rect()
+    );
+    power.click();
     ui.run();
-    ui.get_by_label("2. Fixture Effect · bypassed");
-    ui.get_by_label("Move insert earlier").click();
+    ui.get_by_label("Enable Fixture Effect");
+    ui.get_by_label("Move Fixture Effect earlier").click();
     ui.run();
-    ui.get_by_label("1. Fixture Effect · bypassed");
-    ui.get_by_label("2. EQ");
+    assert_chain_order(&ui, "Fixture Effect", "EQ");
     let project = handle.snapshot();
     let insert = &project.tracks()[0].inserts()[0];
     assert_eq!(insert.id(), "i2");
@@ -169,18 +181,18 @@ fn missing_effect_shows_its_descriptor_and_guidance_without_an_editor() {
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
 
-    ui.get_by_label("1. ff.fixture.missing");
+    ui.get_by_label("Collapse ff.fixture.missing");
     ui.get_by_label("ff.fixture.missing");
     ui.get_by_label("Install this CLAP plugin and restart Fast Forward to restore its sound.");
     ui.get_by_label(
         "Run plugin list --kind effect to find installed effects. Remove this insert or bypass it.",
     );
     assert!(ui.query_by_label("Open editor").is_none());
-    ui.get_by_label("Remove insert");
+    ui.get_by_label("Remove ff.fixture.missing");
 }
 
 #[test]
-fn moving_the_initial_insert_keeps_it_selected() {
+fn bypass_still_targets_the_moved_insert() {
     let handle = session();
     execute(&handle, "track insert add", &["t1", "eq"]);
     execute(&handle, "track insert add", &["t1", "compressor"]);
@@ -188,15 +200,15 @@ fn moving_the_initial_insert_keeps_it_selected() {
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
 
-    ui.get_by_label("Move insert later").click();
+    ui.get_by_label("Move EQ later").click();
     ui.run();
-    ui.get_by_label("2. EQ");
-    ui.get_by_label("Bypass").click();
+    assert_chain_order(&ui, "Compressor", "EQ");
+    ui.get_by_label("Bypass EQ").click();
     ui.run();
 
     let project = handle.snapshot();
     let inserts = project.tracks()[0].inserts();
-    assert!(inserts[1].bypassed(), "the moved EQ stays selected");
+    assert!(inserts[1].bypassed(), "the moved EQ is bypassed");
     assert!(!inserts[0].bypassed(), "the compressor is untouched");
 }
 
@@ -206,11 +218,16 @@ fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
     execute(&handle, "track insert add", &["t1", "eq"]);
     let mut ui = frame(&handle);
     ui.set_size(vec2(320.0, 760.0));
+    ui.step();
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
     let label = "Band 2 point";
     let from = ui.get_by_label(label).rect().center();
     let end = from + vec2(25.0, -21.0);
+    assert!(
+        end.x < 320.0 && from.x >= 0.0,
+        "drag clipped: {from:?} to {end:?}"
+    );
     let original = handle.snapshot();
     let depth = handle.status().undo_depth;
     pointer(&mut ui, from, true);
@@ -246,7 +263,7 @@ fn eq_drag_commits_frequency_and_gain_together_and_cancel_leaves_no_edit() {
     assert_eq!(handle.snapshot(), changed);
     assert_eq!(handle.status().undo_depth, depth + 1);
 
-    ui.get_by_label_contains("Track effects").click();
+    ui.get_by_label("Collapse EQ").click();
     ui.run();
     assert!(ui.query_by_label(label).is_none());
     assert!(ui.query_by_label("Q").is_none());
@@ -271,12 +288,17 @@ fn eq_spectrum_reads_the_track_on_open_and_after_an_edit() {
         value.starts_with("31 bands") && value != before
     });
 
-    ui.get_by_label_contains("Track effects").click();
+    ui.get_by_label("Collapse EQ").click();
     ui.run();
     assert!(ui.query_by_label("Track spectrum").is_none());
+    assert_eq!(
+        handle.watched_eq(),
+        None,
+        "no-audio sessions have no live tap"
+    );
     execute(&handle, "loop set", &["12", "16"]);
     execute(&handle, "loop on", &[]);
-    ui.get_by_label_contains("Track effects").click();
+    ui.get_by_label("Expand EQ").click();
     wait_for_spectrum(&mut ui, |value| value == "31 bands; silent");
 }
 
@@ -380,9 +402,7 @@ fn compressor_can_be_edited_by_keyboard_and_detector_choices_match_the_cli() {
         });
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
-    assert!(ui.get_by_label_contains("Track effects").is_focused());
-    press(&mut ui, Key::Tab);
-    assert!(ui.get_by_label("1. Compressor").is_focused());
+    assert!(ui.get_by_label("Collapse Compressor").is_focused());
     let depth = handle.status().undo_depth;
     ui.get_by_label("Threshold").focus();
     ui.run();

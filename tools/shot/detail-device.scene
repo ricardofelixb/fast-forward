@@ -1,4 +1,4 @@
-# Unified bottom Detail View in Device mode showing Instrument and Track Effects side-by-side.
+# Instrument, expanded EQ and compressor cards with the signal path between them.
 ff track add Keys
 ff patch new scene-synth --from init
 ff track patch t1 scene-synth

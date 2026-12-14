@@ -49,7 +49,7 @@ impl EffectsPanel {
                         Layout::top_down(Align::Min),
                         |ui| {
                             ui.set_width(left_w);
-                            self.plot(ui, palette, bands)
+                            self.plot(ui, palette, insert, bands)
                         },
                     )
                     .inner;
@@ -63,7 +63,7 @@ impl EffectsPanel {
             })
             .inner
         } else {
-            let graph = self.plot(ui, palette, bands);
+            let graph = self.plot(ui, palette, insert, bands);
             self.band_tabs(ui, bands);
             self.eq_controls(ui, spec, track, insert, palette, bands, graph, generation)
         }
@@ -241,7 +241,13 @@ impl EffectsPanel {
         }
     }
 
-    fn plot(&mut self, ui: &mut Ui, palette: &Palette, bands: &Bands) -> Option<(EqBand, bool)> {
+    fn plot(
+        &mut self,
+        ui: &mut Ui,
+        palette: &Palette,
+        insert: &str,
+        bands: &Bands,
+    ) -> Option<(EqBand, bool)> {
         let spec = effect_spec("track insert eq");
         let (hz, _) = bounds(spec, "frequency-hz");
         let (db, _) = bounds(spec, "gain-db");
@@ -317,7 +323,7 @@ impl EffectsPanel {
         } else {
             stored
         };
-        self.spectrum.draw(ui, &graph, plot, palette, x);
+        self.spectrum.draw(ui, &graph, plot, palette, insert, x);
         grid(ui, palette, plot, point);
         let curve = (0..128)
             .map(|i| {

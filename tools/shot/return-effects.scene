@@ -11,5 +11,6 @@ key Right
 key alt+e
 key Down
 key Return
+key Escape
 expect has accent
 expect has selection 300

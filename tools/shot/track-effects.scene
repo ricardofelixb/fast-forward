@@ -1,4 +1,4 @@
-# A single-voice instrument with the selected track's insert chain above it.
+# A compact EQ strip beside an expanded, bypassed compressor.
 ff track add Keys
 ff patch new scene-synth --from init
 ff track patch t1 scene-synth
@@ -14,7 +14,9 @@ ff track insert eq t1 i1 4 --gain-db 4
 ff track insert eq t1 i1 5 --shape high_pass --frequency-hz 120 --slope 24
 ff track insert eq t1 i1 8 --shape low_pass --frequency-hz 10000 --slope 12
 ff track insert add t1 compressor
+ff track insert bypass t1 i2 on
 key alt+e
-# Let the offline spectrum reading reach the plot before capture.
+key Return
+# Let the card collapse and the chain settle before capture.
 wait 0.5
 expect has accent

@@ -188,6 +188,12 @@ pub struct App {
     motion: Option<Motion>,
 }
 
+impl Drop for App {
+    fn drop(&mut self) {
+        self.effects_panel.clear_watch(&self.handle);
+    }
+}
+
 impl App {
     /// Start a shell with the fallback appearance, observing this live session.
     pub fn new(ctx: &Context, handle: SessionHandle, options: UiOptions) -> Self {
@@ -597,7 +603,7 @@ impl App {
             );
         } else {
             self.patch_panel.cancel_drag();
-            self.effects_panel.hide(ui.ctx());
+            self.effects_panel.hide(ui.ctx(), &self.handle);
             self.return_effects.hide(ui.ctx());
             self.audio_clip_view.cancel_drag();
         }
@@ -685,6 +691,7 @@ impl App {
             generation,
             peak,
             motion: self.motion.is_some(),
+            meters: &self.meter_frame,
         };
         let palette = &self.palette;
         let patch_panel = &mut self.patch_panel;
@@ -698,7 +705,7 @@ impl App {
             match mode {
                 DetailMode::Clip => {
                     patch_panel.cancel_drag();
-                    effects_panel.hide(ui.ctx());
+                    effects_panel.hide(ui.ctx(), frame.handle);
                     return_effects.hide(ui.ctx());
                     draw_clip_detail(
                         ui,
@@ -726,7 +733,6 @@ impl App {
                     draw_device_detail(
                         ui,
                         project,
-                        char_width,
                         enabled,
                         focused,
                         bus,
@@ -2758,12 +2764,11 @@ fn draw_clip_detail(
 
 #[expect(
     clippy::too_many_arguments,
-    reason = "device detail lays out bus effects or side-by-side instrument and track effects"
+    reason = "device detail dispatches track and bus cards with the current drawer state"
 )]
 fn draw_device_detail(
     ui: &mut Ui,
     project: &Project,
-    char_width: f32,
     enabled: bool,
     focused: bool,
     bus: Option<Bus<'_>>,
@@ -2781,58 +2786,64 @@ fn draw_device_detail(
     let context_label = bus.map(Bus::id).or_else(|| track.map(Track::id));
     outcome.switch_mode = detail_tabs(ui, DetailMode::Device, context_label, palette);
     ui.separator();
-    let content_rect = ui.available_rect_before_wrap();
     if let Some(bus) = bus {
         patch_panel.cancel_drag();
-        effects_panel.hide(ui.ctx());
+        effects_panel.hide(ui.ctx(), frame.handle);
         outcome.effect_edit = return_effects.draw(ui, bus, palette, frame);
-    } else if track.is_some_and(|track| track.kind() == TrackKind::Audio) {
+    } else if let Some(track) = track {
+        use patch_panel::device_chain::{Card, Chain};
         return_effects.hide(ui.ctx());
-        patch_panel.cancel_drag();
-        outcome.effect_edit = effects_panel.draw(ui, project, track, palette, frame);
+        Chain::show(
+            ui,
+            (frame.generation, track.id()),
+            palette,
+            frame.meters,
+            |ui, chain| {
+                if track.kind() == TrackKind::Notes {
+                    let title = project.track_sound(track).map_or_else(
+                        || {
+                            if track.clap_id().is_some() {
+                                "CLAP Instrument"
+                            } else {
+                                "Instrument"
+                            }
+                        },
+                        |sound| match sound.payload {
+                            ff_core::CatalogPayload::Kit(_) => "Drum Kit",
+                            _ => "Instrument",
+                        },
+                    );
+                    let (_, (), content) = chain.card(
+                        ui,
+                        Card {
+                            id: "instrument",
+                            title,
+                            width: 344.0,
+                            bypassed: false,
+                            focus: false,
+                        },
+                        patch_panel,
+                        |_, _, _| (),
+                        |ui, panel| panel.draw(ui, project, track, palette, focused, frame),
+                    );
+                    if let Some((selected, edit)) = content {
+                        outcome.focus_detail |= selected || edit.is_some();
+                        outcome.patch_edit = edit;
+                    } else {
+                        patch_panel.cancel_drag();
+                    }
+                } else {
+                    patch_panel.cancel_drag();
+                }
+                chain.meter(ui, None);
+                outcome.effect_edit = effects_panel.draw(ui, chain, project, track, palette, frame);
+            },
+        );
     } else {
+        patch_panel.cancel_drag();
+        effects_panel.hide(ui.ctx(), frame.handle);
         return_effects.hide(ui.ctx());
-        if content_rect.width() >= 520.0 {
-            let effects_w = if effects_panel.is_open() {
-                (content_rect.width() * 0.48).clamp(320.0, 460.0)
-            } else {
-                (char_width * 28.0).clamp(180.0, 220.0)
-            };
-            let split_x = (content_rect.right() - effects_w).max(content_rect.left() + 180.0);
-            let (left_rect, right_rect) = content_rect.split_left_right_at_x(split_x);
-            let mut left_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(left_rect)
-                    .layout(Layout::top_down(Align::Min)),
-            );
-            let (selected, edit) =
-                patch_panel.draw(&mut left_ui, project, track, palette, focused, frame);
-            outcome.focus_detail |= selected || edit.is_some();
-            outcome.patch_edit = edit;
-            ui.painter().vline(
-                left_rect.right(),
-                content_rect.y_range(),
-                Stroke::new(1.0, palette.selection),
-            );
-            let fx_rect = Rect::from_min_max(
-                egui::pos2(right_rect.left() + 1.0, right_rect.top()),
-                right_rect.max,
-            );
-            let mut right_ui = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(fx_rect)
-                    .layout(Layout::top_down(Align::Min)),
-            );
-            outcome.effect_edit = effects_panel.draw(&mut right_ui, project, track, palette, frame);
-        } else if effects_panel.is_open() {
-            outcome.effect_edit = effects_panel.draw(ui, project, track, palette, frame);
-        } else {
-            outcome.effect_edit = effects_panel.draw(ui, project, track, palette, frame);
-            ui.separator();
-            let (selected, edit) = patch_panel.draw(ui, project, track, palette, focused, frame);
-            outcome.focus_detail |= selected || edit.is_some();
-            outcome.patch_edit = edit;
-        }
+        ui.label("No track selected");
     }
 }
 
