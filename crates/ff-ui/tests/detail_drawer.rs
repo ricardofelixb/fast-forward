@@ -5,7 +5,7 @@
 #[expect(dead_code, reason = "uses session and execute helpers")]
 mod roll;
 
-use std::path::PathBuf;
+use std::{fs, path::PathBuf};
 
 use egui::{
     Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect,
@@ -204,6 +204,115 @@ fn shift_tab_opens_detail_drawer_and_toggles_between_clip_and_device_views() {
     assert!(ui.query_by_label("Oscillator waveform").is_none());
     press(&mut ui, Modifiers::NONE, Key::I);
     ui.get_by_label("Oscillator waveform");
+}
+
+fn drawer_edge(ui: &Window) -> Pos2 {
+    // The grab handle sits just above the tabs in both modes.
+    let top = ui.get_by_label("Clip").rect().top();
+    egui::pos2(470.0, top - 6.0)
+}
+
+fn assert_near(actual: f32, expected: f32) {
+    assert!((actual - expected).abs() <= 1.0, "{actual} vs {expected}");
+}
+
+#[test]
+fn detail_tabs_resize_and_restore_their_own_heights() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("drawer-height");
+    let device_path = dir.path().join("drawer-height.device");
+    let handle = session();
+    let make_window = || {
+        let path = path.clone();
+        roll::frame_with(&handle, move |app| app.with_drawer_state(path.clone()))
+    };
+    let mut ui = make_window();
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+    let clip_default = drawer_edge(&ui);
+    press(&mut ui, Modifiers::ALT, Key::ArrowUp);
+    let clip_resized = drawer_edge(&ui);
+    assert_near(clip_default.y - clip_resized.y, 24.0);
+    let clip_saved = fs::read_to_string(&path).unwrap();
+    assert!(!device_path.exists());
+
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+    let device_default = drawer_edge(&ui);
+    assert!((24.0..=32.0).contains(&(device_default.y - clip_default.y)));
+    drag_vertical(&mut ui, device_default, -64.0, Modifiers::NONE);
+    let device_resized = drawer_edge(&ui);
+    assert_near(device_default.y - device_resized.y, 64.0);
+    assert_eq!(fs::read_to_string(&path).unwrap(), clip_saved);
+    let device_saved = fs::read_to_string(&device_path).unwrap();
+
+    ui.get_by_label("Clip").click();
+    ui.run_steps(2);
+    assert_near(drawer_edge(&ui).y, clip_resized.y);
+    ui.get_by_label("Device").click();
+    ui.run_steps(2);
+    assert_near(drawer_edge(&ui).y, device_resized.y);
+    drop(ui);
+
+    let mut reopened = make_window();
+    assert!(reopened.query_by_label("Clip").is_none());
+    press(&mut reopened, Modifiers::SHIFT, Key::Tab);
+    assert_near(drawer_edge(&reopened).y, clip_resized.y);
+    press(&mut reopened, Modifiers::SHIFT, Key::Tab);
+    assert_near(drawer_edge(&reopened).y, device_resized.y);
+    press(&mut reopened, Modifiers::ALT, Key::ArrowDown);
+    assert_near(drawer_edge(&reopened).y - device_resized.y, 24.0);
+    assert_ne!(fs::read_to_string(&device_path).unwrap(), device_saved);
+    assert_eq!(fs::read_to_string(&path).unwrap(), clip_saved);
+}
+
+#[test]
+fn switching_detail_tabs_cancels_a_resize_in_progress() {
+    let handle = session();
+    let mut ui = window(&handle);
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+    let clip_edge = drawer_edge(&ui);
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+    let device_edge = drawer_edge(&ui);
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+
+    ui.event(Event::PointerMoved(clip_edge));
+    ui.step();
+    let mouse = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    ui.event(mouse(clip_edge, true));
+    ui.step();
+    let to = clip_edge - vec2(0.0, 40.0);
+    ui.event(Event::PointerMoved(to));
+    ui.run_steps(2);
+    assert_near(drawer_edge(&ui).y, to.y);
+
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+    assert_near(drawer_edge(&ui).y, device_edge.y);
+    ui.event(mouse(to, false));
+    ui.run_steps(2);
+    assert_near(drawer_edge(&ui).y, device_edge.y);
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+    assert_near(drawer_edge(&ui).y, clip_edge.y);
+}
+
+#[test]
+fn dragging_device_view_taller_grows_the_eq_plot() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = window(&handle);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    let graph = |ui: &Window| ui.get_by_label("EQ band frequencies and gains").rect();
+    let compact = graph(&ui);
+    assert!(compact.height() >= 116.0);
+
+    let edge = drawer_edge(&ui);
+    drag_vertical(&mut ui, edge, -64.0, Modifiers::NONE);
+    let tall = graph(&ui);
+    assert_near(tall.height() - compact.height(), 64.0);
+    assert_near(tall.bottom(), compact.bottom());
 }
 
 #[test]

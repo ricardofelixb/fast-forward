@@ -14,6 +14,7 @@ use crate::{
 };
 
 type Bands = [EqBand; EQ_BAND_COUNT as usize];
+const MIN_PLOT_HEIGHT: f32 = 116.0;
 const FLAT_FREQUENCIES: [f64; EQ_BAND_COUNT as usize] = [
     80.0, 160.0, 320.0, 640.0, 1_280.0, 2_560.0, 5_120.0, 10_000.0,
 ];
@@ -41,6 +42,7 @@ impl EffectsPanel {
             let total_w = ui.available_width();
             let left_w = (total_w * 0.48).clamp(170.0, 260.0);
             let right_w = (total_w - left_w - 8.0).max(160.0);
+            let height = ui.available_height().max(MIN_PLOT_HEIGHT);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let graph = ui
@@ -49,13 +51,13 @@ impl EffectsPanel {
                         Layout::top_down(Align::Min),
                         |ui| {
                             ui.set_width(left_w);
-                            self.plot(ui, palette, insert, bands)
+                            self.plot(ui, height, palette, insert, bands)
                         },
                     )
                     .inner;
                 ui.allocate_ui_with_layout(vec2(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(right_w);
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.spacing_mut().item_spacing.y = 1.0;
                     self.band_tabs(ui, bands);
                     self.eq_controls(ui, spec, track, insert, palette, bands, graph, generation)
                 })
@@ -63,7 +65,7 @@ impl EffectsPanel {
             })
             .inner
         } else {
-            let graph = self.plot(ui, palette, insert, bands);
+            let graph = self.plot(ui, MIN_PLOT_HEIGHT, palette, insert, bands);
             self.band_tabs(ui, bands);
             self.eq_controls(ui, spec, track, insert, palette, bands, graph, generation)
         }
@@ -71,7 +73,8 @@ impl EffectsPanel {
 
     fn band_tabs(&mut self, ui: &mut Ui, bands: &Bands) {
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
+            let row_gap = ui.spacing().item_spacing.y.min(2.0);
+            ui.spacing_mut().item_spacing = vec2(4.0, row_gap);
             for i in 0..bands.len() {
                 let response = ui.selectable_label(i == self.band, format!("Band {}", i + 1));
                 if self.controls.control(ui, &response) && self.band != i {
@@ -244,6 +247,7 @@ impl EffectsPanel {
     fn plot(
         &mut self,
         ui: &mut Ui,
+        height: f32,
         palette: &Palette,
         insert: &str,
         bands: &Bands,
@@ -253,7 +257,7 @@ impl EffectsPanel {
         let (db, _) = bounds(spec, "gain-db");
         let graph = canvas(
             ui,
-            116.0,
+            height,
             Sense::hover(),
             "EQ band frequencies and gains",
             palette,

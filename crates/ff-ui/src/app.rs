@@ -22,7 +22,7 @@ use serde_json::Value;
 
 use crate::{
     APP_ID, AppearanceChange, AppearancePaths, AppearanceWatch, Palette,
-    drawer::Drawer,
+    drawer::{Drawer, DrawerHeight},
     file_picker::{FilePicker, FilePickerRequest, NativeFilePicker},
     font,
     keys::{self, Action, FileAction, KeyboardMidi},
@@ -162,6 +162,7 @@ pub struct App {
     audio_clip_view: AudioClipView,
     drawer: Drawer,
     detail_mode: DetailMode,
+    inactive_detail_height: DrawerHeight,
     mixer_panel: Drawer,
     mixer: Mixer,
     meter_frame: MeterFrame,
@@ -217,8 +218,9 @@ impl App {
             sound_form: None,
             roll: Roll::default(),
             audio_clip_view: AudioClipView::default(),
-            drawer: Drawer::roll(),
+            drawer: Drawer::detail(),
             detail_mode: DetailMode::default(),
+            inactive_detail_height: DrawerHeight::new(236.0),
             mixer_panel: Drawer::mixer(),
             mixer: Mixer::default(),
             meter_frame: MeterFrame::default(),
@@ -266,14 +268,23 @@ impl App {
         self
     }
 
-    /// Persist the roll height at `path` and the mixer height at `path` with `.mixer` appended.
-    /// Neither panel's visibility is restored.
+    /// Persist the Clip height at `path`, and Device and Mixer heights with `.device` and
+    /// `.mixer` appended to `path`. Neither panel's visibility is restored.
     #[must_use]
     pub fn with_drawer_state(mut self, path: PathBuf) -> Self {
-        let mut mixer_path = path.as_os_str().to_owned();
-        mixer_path.push(".mixer");
-        self.mixer_panel.load_height(mixer_path.into());
-        self.drawer.load_height(path);
+        let suffixed = |suffix: &str| {
+            let mut entry = path.as_os_str().to_owned();
+            entry.push(suffix);
+            PathBuf::from(entry)
+        };
+        self.mixer_panel.size.load(suffixed(".mixer"));
+        let (active, inactive) = (&mut self.drawer.size, &mut self.inactive_detail_height);
+        let (clip, device) = match self.detail_mode {
+            DetailMode::Clip => (active, inactive),
+            DetailMode::Device => (inactive, active),
+        };
+        device.load(suffixed(".device"));
+        clip.load(path);
         self
     }
 
@@ -582,8 +593,7 @@ impl App {
                 });
             if let Some(id) = input.selected {
                 self.select_strip(project, &id);
-                self.detail_mode = DetailMode::Device;
-                self.drawer.open = true;
+                self.open_detail(DetailMode::Device);
                 self.focus = Focus::Mixer;
                 for command in input.commands {
                     self.execute(command.into());
@@ -633,15 +643,21 @@ impl App {
         }
     }
 
-    fn toggle_detail_mode(&mut self, project: &Project) {
-        if self.drawer.open {
-            self.detail_mode = match self.detail_mode {
-                DetailMode::Clip => DetailMode::Device,
-                DetailMode::Device => DetailMode::Clip,
-            };
-        } else {
-            self.drawer.open = true;
+    fn open_detail(&mut self, mode: DetailMode) {
+        if self.detail_mode != mode {
+            self.drawer.switch_height(&mut self.inactive_detail_height);
+            self.detail_mode = mode;
         }
+        self.drawer.open = true;
+    }
+
+    fn toggle_detail_mode(&mut self, project: &Project) {
+        let mode = match (self.drawer.open, self.detail_mode) {
+            (true, DetailMode::Clip) => DetailMode::Device,
+            (true, DetailMode::Device) => DetailMode::Clip,
+            (false, mode) => mode,
+        };
+        self.open_detail(mode);
         self.patch_panel.cancel_drag();
         self.roll.cancel_drag();
         self.audio_clip_view.cancel_drag();
@@ -763,7 +779,7 @@ impl App {
     ) {
         if let Some(next) = outcome.switch_mode {
             if self.detail_mode != next {
-                self.detail_mode = next;
+                self.open_detail(next);
                 self.patch_panel.cancel_drag();
                 self.roll.cancel_drag();
                 self.audio_clip_view.cancel_drag();
@@ -826,8 +842,7 @@ impl App {
             }
             Some(track_list::Click::SelectBus(bus)) if self.pane_input_enabled() => {
                 self.select_strip(project, bus.id());
-                self.detail_mode = DetailMode::Device;
-                self.drawer.open = true;
+                self.open_detail(DetailMode::Device);
                 self.timeline.clear_selection();
                 self.focus = Focus::Arrangement;
             }
@@ -1204,8 +1219,7 @@ impl App {
                 if self.drawer.open {
                     self.close_detail();
                 } else {
-                    self.detail_mode = DetailMode::Device;
-                    self.drawer.open = true;
+                    self.open_detail(DetailMode::Device);
                 }
             }
             Some(Action::TrackEffects) => self.focus_effects(project),
@@ -1256,8 +1270,7 @@ impl App {
     }
 
     fn focus_effects(&mut self, project: &Project) {
-        self.detail_mode = DetailMode::Device;
-        self.drawer.open = true;
+        self.open_detail(DetailMode::Device);
         if self.inspected_bus(project).is_some() {
             self.return_effects.focus();
         } else {
@@ -1601,8 +1614,7 @@ impl App {
                     if self.handle.snapshot().note_track(&track).is_ok()
                         && self.select_track(&track)
                     {
-                        self.detail_mode = DetailMode::Device;
-                        self.drawer.open = true;
+                        self.open_detail(DetailMode::Device);
                     }
                 }
                 UiRequest::Key(key) => inject_key(input, key),
@@ -2371,8 +2383,7 @@ impl App {
         if matches!(self.strip_override, Some(StripSelection::Bus(_))) {
             self.strip_override = None;
         }
-        self.detail_mode = DetailMode::Clip;
-        self.drawer.open = true;
+        self.open_detail(DetailMode::Clip);
         self.focus = Focus::Detail;
     }
 
