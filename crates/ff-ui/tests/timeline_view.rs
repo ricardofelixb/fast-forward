@@ -100,6 +100,50 @@ fn hit_test_distinguishes_the_ruler_empty_lane_and_loop_span() {
 }
 
 #[test]
+fn hit_test_separates_title_strip_from_body_while_keeping_edges_and_fades() {
+    let audio_track: Track = serde_json::from_value(json!({
+        "id": "t1", "name": "Audio", "kind": "audio", "volume_db": 0.0,
+        "muted": false, "pan": 0.0, "soloed": false, "sends": [], "automation": [],
+        "clips": [{
+            "id": "c1", "start": 4.0, "length": 8.0, "span_ticks": 7680,
+            "audio": { "file": "loop.wav", "seconds": 4.0, "offset": 0.0, "gain_db": 0.0 },
+            "notes": []
+        }]
+    }))
+    .expect("valid audio track");
+    let tracks = [std::sync::Arc::new(audio_track)];
+    let view = View::new(8.0);
+    let pane = Rect::from_min_max(pos2(10.0, 20.0), pos2(170.0, 74.0));
+    let rows = Rows::new(12.0, 42.0).with_strip(14.0);
+    // lane 0 is y=[32..74], clip block is [33..73], title strip is [33..47), body is [47..73]
+    let hit = |beat, y| view.hit_test(pane, rows, &tracks, pos2(10.0 + view.x_of(beat), y));
+    for (beat, y, expected) in [
+        (8.0, 38.0, ClipPart::TitleStrip),
+        (8.0, 46.5, ClipPart::TitleStrip),
+        (8.0, 47.5, ClipPart::Body),
+        (8.0, 60.0, ClipPart::Body),
+        (4.1, 60.0, ClipPart::LeftEdge),
+        (11.9, 60.0, ClipPart::RightEdge),
+        (
+            4.2,
+            36.0,
+            ClipPart::Fade(ff_ui::timeline::view::FadeSide::In),
+        ),
+        (
+            11.8,
+            36.0,
+            ClipPart::Fade(ff_ui::timeline::view::FadeSide::Out),
+        ),
+    ] {
+        assert!(
+            matches!(hit(beat, y), Some(Hit::Lane { clip: Some((_, part)), .. }) if part == expected),
+            "at beat={beat}, y={y} expected {expected:?}, got {:?}",
+            hit(beat, y)
+        );
+    }
+}
+
+#[test]
 fn zoom_keeps_bar_nine_in_place_and_stops_at_both_limits() {
     let mut view = View::new(8.0);
     let x = view.x_of(View::beat_of_bar(9));

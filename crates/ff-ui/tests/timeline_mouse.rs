@@ -41,6 +41,10 @@ fn lane_y(ui: &Window, track: &str) -> f32 {
         .y
 }
 
+fn strip_y(ui: &Window, track: &str) -> f32 {
+    ui.get_by_label_contains(&format!("{track} ")).rect().top() + 6.0
+}
+
 fn button(ui: &mut Window, pos: Pos2, button: PointerButton, pressed: bool) {
     ui.event(Event::PointerButton {
         pos,
@@ -222,7 +226,7 @@ fn has_outline(ui: &Window, color: Color32, left: f32, right: f32, y: f32) -> bo
 }
 
 #[test]
-fn body_drag_moves_clip_and_notes_without_seeking() {
+fn title_strip_drag_moves_clip_and_notes_without_seeking() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "note add", &["t1", "C4", "1", "1"]);
@@ -230,7 +234,7 @@ fn body_drag_moves_clip_and_notes_without_seeking() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let to = from + vec2(2.0 * bar.width(), 0.0);
     begin_drag(&mut ui, from, to);
     let accent = Palette::default().accent();
@@ -241,7 +245,7 @@ fn body_drag_moves_clip_and_notes_without_seeking() {
         bar.left() + 3.0 * bar.width(),
         from.y
     ));
-    let fill = Palette::default().mix(track_colour("t1"), 0.28);
+    let fill = track_colour("t1");
     assert!(ui.output().shapes.iter().any(|clipped| {
         matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == fill && rect.rect.contains(from))
     }));
@@ -263,14 +267,14 @@ fn body_drag_moves_clip_and_notes_without_seeking() {
 }
 
 #[test]
-fn alt_drag_previews_and_duplicates_the_body_in_one_undo_step() {
+fn alt_drag_previews_and_duplicates_the_title_strip_in_one_undo_step() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "note add", &["t1", "C4", "1", "1"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let to = from + vec2(2.0 * bar.width(), 0.0);
     ui.event(Event::ModifiersChanged(Modifiers::ALT));
     begin_drag(&mut ui, from, to);
@@ -324,8 +328,8 @@ fn cross_lane_drag_arms_the_destination_only_after_release() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let x = bar_cursor(&ui).center().x;
-    let from = pos2(x, lane_y(&ui, "t1"));
-    let to = pos2(x, lane_y(&ui, "t2"));
+    let from = pos2(x, strip_y(&ui, "t1"));
+    let to = pos2(x, strip_y(&ui, "t2"));
     begin_drag(&mut ui, from, to);
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     release(&mut ui, to);
@@ -346,7 +350,7 @@ fn overlapping_esc_and_return_to_origin_drags_do_not_edit() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let overlap = from + vec2(2.0 * bar.width(), 0.0);
     let valid = from + vec2(bar.width(), 0.0);
     let muted = Palette::default().visuals().window_stroke.color;
@@ -400,7 +404,7 @@ fn keyboard_moves_keep_the_clip_selected_after_a_beat_snapped_drag() {
     ui.step();
     ui.step();
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, y);
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let to = from + vec2(1.2 * bar.width() / 4.0, 0.0);
     ui.event(Event::ModifiersChanged(Modifiers::CTRL));
     begin_drag(&mut ui, from, to);
@@ -703,4 +707,355 @@ fn shift_selected_clips_keep_timing_and_track_gaps_when_cut_and_pasted() {
     execute(&handle, "undo", &[]);
     assert!(handle.snapshot().clip("c3").is_err());
     assert!(handle.snapshot().clip("c4").is_err());
+}
+
+#[test]
+fn body_drag_selects_time_range_across_tracks_and_esc_clears_it() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "0", "12"]);
+    execute(&handle, "clip add", &["t2", "0", "12"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let accent = Palette::default().accent();
+    let y1 = lane_y(&ui, "t1");
+    let y2 = lane_y(&ui, "t2");
+    let from = pos2(bar.left() + bar.width() + 2.0, y1);
+    let to = pos2(bar.left() + 2.0 * bar.width() + 2.0, y2);
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+
+    // Dragging the body must not move clips or create undo steps.
+    assert_eq!(handle.status().undo_depth, base);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
+    assert_eq!(handle.snapshot().clip("c2").unwrap().1.start(), Ticks::ZERO);
+    // Selection overlay appears on both track bodies from bar 2 to bar 3.
+    let left = bar.left() + bar.width();
+    let right = bar.left() + 2.0 * bar.width();
+    assert!(has_outline(&ui, accent, left, right, y1));
+    assert!(has_outline(&ui, accent, left, right, y2));
+
+    // Esc clears the time-range selection.
+    ui.key_press(Key::Escape);
+    ui.step();
+    assert!(!has_outline(&ui, accent, left, right, y1));
+    assert!(!has_outline(&ui, accent, left, right, y2));
+
+    // Clicking title strip clears an active time-range selection and selects the whole clip.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    assert!(has_outline(&ui, accent, left, right, y1));
+    let strip1 = pos2(bar.center().x, strip_y(&ui, "t1"));
+    click(&mut ui, strip1, PointerButton::Primary, 1);
+    assert!(!has_outline(&ui, accent, left, right, y1));
+    ui.get_by_label("bar 1  c1");
+
+    // Clicking body clears an active time-range selection and keeps playhead positioning.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    assert!(has_outline(&ui, accent, left, right, y1));
+    click(
+        &mut ui,
+        pos2(bar.center().x + 2.0 * bar.width(), y1),
+        PointerButton::Primary,
+        1,
+    );
+    assert!(!has_outline(&ui, accent, left, right, y1));
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn time_range_ctrl_e_splits_both_edges_and_selects_the_slices() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "0", "12"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1"]);
+    execute(&handle, "note add", &["t1", "E4", "5", "1"]);
+    execute(&handle, "note add", &["t1", "G4", "9", "1"]);
+    execute(&handle, "clip add", &["t2", "0", "12"]);
+    execute(&handle, "note add", &["t2", "D4", "6", "1"]);
+    let before = handle.snapshot();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.left() + bar.width() + 2.0, lane_y(&ui, "t1"));
+    let to = pos2(bar.left() + 2.0 * bar.width() + 2.0, lane_y(&ui, "t2"));
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+
+    ui.key_press_modifiers(Modifiers::CTRL, Key::E);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    let project = handle.snapshot();
+    for track_id in ["t1", "t2"] {
+        let clips = project.track(track_id).unwrap().clips();
+        assert_eq!(clips.len(), 3, "{track_id}");
+        assert_eq!(clips[0].start(), Ticks::ZERO);
+        assert_eq!(clips[0].end(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[1].end(), Ticks::try_from(8.0).unwrap());
+        assert_eq!(clips[2].start(), Ticks::try_from(8.0).unwrap());
+        assert_eq!(clips[2].end(), Ticks::try_from(12.0).unwrap());
+    }
+
+    // The newly split middle slices are now selected, so D mutes only them.
+    ui.key_press(Key::D);
+    ui.step();
+    let project = handle.snapshot();
+    for track_id in ["t1", "t2"] {
+        let clips = project.track(track_id).unwrap().clips();
+        assert!(!clips[0].muted(), "{track_id} left");
+        assert!(clips[1].muted(), "{track_id} middle");
+        assert!(!clips[2].muted(), "{track_id} right");
+    }
+
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn time_range_delete_and_mute_operate_only_on_the_selected_slice_in_one_undo_step() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "12"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1"]);
+    execute(&handle, "note add", &["t1", "D4", "3", "3"]);
+    execute(&handle, "note add", &["t1", "G4", "9", "1"]);
+    let before = handle.snapshot();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let y = lane_y(&ui, "t1");
+    let from = pos2(bar.left() + bar.width() + 2.0, y);
+    let to = pos2(bar.left() + 2.0 * bar.width() + 2.0, y);
+
+    // D isolates [4, 8) and mutes only that slice in one undo step.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    ui.key_press(Key::D);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t1").unwrap().clips();
+        assert_eq!(clips.len(), 3);
+        assert!(!clips[0].muted());
+        assert!(clips[1].muted());
+        assert!(!clips[2].muted());
+    }
+    // Pressing D again unmutes the slice cleanly.
+    ui.key_press(Key::D);
+    ui.step();
+    assert!(!handle.snapshot().track("t1").unwrap().clips()[1].muted());
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    assert_eq!(handle.status().undo_depth, base);
+
+    // Delete removes only [4, 8) and keeps outer remainders with cropped notes in one undo step.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    ui.key_press(Key::Delete);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t1").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].start(), Ticks::ZERO);
+        assert_eq!(clips[0].end(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[0].notes().len(), 2);
+        assert_eq!(clips[0].notes()[1].end(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(8.0).unwrap());
+        assert_eq!(clips[1].end(), Ticks::try_from(12.0).unwrap());
+        assert_eq!(clips[1].notes().len(), 1);
+        assert_eq!(clips[1].notes()[0].start(), Ticks::try_from(9.0).unwrap());
+    }
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn time_range_copy_cut_paste_and_duplicate_preserve_notes_and_track_offsets() {
+    let handle = session();
+    for _ in 0..3 {
+        execute(&handle, "track add", &[]);
+    }
+    execute(&handle, "clip add", &["t1", "0", "12"]);
+    execute(&handle, "note add", &["t1", "C4", "1", "1"]);
+    execute(&handle, "note add", &["t1", "E4", "5", "1"]);
+    execute(&handle, "note add", &["t1", "G4", "9", "1"]);
+    execute(&handle, "clip add", &["t2", "0", "12"]);
+    execute(&handle, "note add", &["t2", "D4", "6", "1"]);
+    let before = handle.snapshot();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let from = pos2(bar.left() + bar.width() + 2.0, lane_y(&ui, "t1"));
+    let to = pos2(bar.left() + 2.0 * bar.width() + 2.0, lane_y(&ui, "t2"));
+
+    // Ctrl+C copies only the [4, 8) slices without modifying the project.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::C);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base);
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+
+    // Esc clears range, click t3 at bar 5 (beat 16), Ctrl+V pastes both slices with track offset.
+    ui.key_press(Key::Escape);
+    ui.step();
+    let dest = pos2(bar.center().x + 4.0 * bar.width(), lane_y(&ui, "t3"));
+    click(&mut ui, dest, PointerButton::Primary, 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::V);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let c_t3 = &project.track("t3").unwrap().clips()[0];
+        let c_t4 = &project.track("t4").unwrap().clips()[0];
+        assert_eq!(c_t3.start(), Ticks::try_from(16.0).unwrap());
+        assert_eq!(c_t3.span(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(c_t3.notes().len(), 1);
+        assert_eq!(c_t3.notes()[0].start(), Ticks::try_from(17.0).unwrap());
+        assert_eq!(c_t4.start(), Ticks::try_from(16.0).unwrap());
+        assert_eq!(c_t4.span(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(c_t4.notes().len(), 1);
+        assert_eq!(c_t4.notes()[0].start(), Ticks::try_from(18.0).unwrap());
+    }
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base);
+
+    // Ctrl+X copies and removes the [4, 8) slices in one undo step.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::X);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    for track_id in ["t1", "t2"] {
+        let clips = handle.snapshot().track(track_id).unwrap().clips().to_vec();
+        assert_eq!(clips.len(), 2, "{track_id}");
+        assert_eq!(clips[0].end(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(8.0).unwrap());
+    }
+    click(&mut ui, dest, PointerButton::Primary, 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::V);
+    ui.step();
+    assert_eq!(handle.snapshot().track("t3").unwrap().clips().len(), 1);
+    assert_eq!(handle.snapshot().track("t4").unwrap().clips().len(), 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    assert_eq!(handle.status().undo_depth, base);
+
+    // Ctrl+D duplicates [4, 8) immediately after selection end [8, 12) in one undo step.
+    let from1 = pos2(bar.left() + bar.width() + 2.0, lane_y(&ui, "t1"));
+    let to1 = pos2(bar.left() + 2.0 * bar.width() + 2.0, lane_y(&ui, "t1"));
+    begin_drag(&mut ui, from1, to1);
+    release(&mut ui, to1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::D);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t1").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].start(), Ticks::ZERO);
+        assert_eq!(clips[0].end(), Ticks::try_from(8.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(8.0).unwrap());
+        assert_eq!(clips[1].end(), Ticks::try_from(12.0).unwrap());
+        assert_eq!(clips[1].notes().len(), 1);
+        assert_eq!(clips[1].notes()[0].pitch().midi(), 64);
+        assert_eq!(clips[1].notes()[0].start(), Ticks::try_from(9.0).unwrap());
+    }
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    assert_eq!(handle.status().undo_depth, base);
+}
+
+#[test]
+fn beat_snapped_body_drag_supports_backspace_and_paste_at_selection_start() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "8"]);
+    execute(&handle, "note add", &["t1", "C4", "0.5", "0.5"]);
+    execute(&handle, "note add", &["t1", "E4", "3", "1"]);
+    execute(&handle, "note add", &["t1", "G4", "6.5", "0.5"]);
+    let before = handle.snapshot();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let y = lane_y(&ui, "t1");
+    let left = bar_cursor(&ui).left();
+    // Zoom in so 1 beat is wide and unambiguous.
+    point(&mut ui, pos2(left, y));
+    ui.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, 12.0),
+        modifiers: Modifiers::CTRL,
+        source: egui::MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+    });
+    ui.step();
+    let bar = bar_cursor(&ui);
+    let beat_w = bar.width() / 4.0;
+    // Ctrl+drag selects beat-snapped [2, 6).
+    let from = pos2(bar.left() + 2.0 * beat_w + 1.0, y);
+    let to = pos2(bar.left() + 6.0 * beat_w + 1.0, y);
+    ui.event(Event::ModifiersChanged(Modifiers::CTRL));
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    ui.step();
+
+    // Copy [2, 6) then Backspace removes only [2, 6) in one undo step.
+    ui.key_press_modifiers(Modifiers::CTRL, Key::C);
+    ui.step();
+    ui.key_press(Key::Backspace);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t1").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].end(), Ticks::try_from(2.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(6.0).unwrap());
+    }
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+
+    // Select [0, 4) and paste the [2, 6) slice at selection start (beat 0) in one undo step.
+    let s_from = pos2(bar.left() + 1.0, y);
+    let s_to = pos2(bar.left() + bar.width() + 1.0, y);
+    begin_drag(&mut ui, s_from, s_to);
+    release(&mut ui, s_to);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::V);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t1").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].start(), Ticks::ZERO);
+        assert_eq!(clips[0].end(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[0].notes().len(), 1);
+        assert_eq!(clips[0].notes()[0].pitch().midi(), 64);
+        assert_eq!(clips[0].notes()[0].start(), Ticks::try_from(1.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[1].end(), Ticks::try_from(8.0).unwrap());
+    }
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
 }

@@ -1,0 +1,24 @@
+# Drag a time-range selection across a MIDI clip body and an audio clip body.
+ff track add Keys
+ff clip add t1 0 16
+ff note add t1 C4 0 1.5
+ff note add t1 E4 2 1.5
+ff note add t1 G4 4 1.5
+ff note add t1 C5 6 1.5
+ff note add t1 A4 8 1.5
+ff note add t1 G4 10 1.5
+ff note add t1 E4 12 1.5
+ff note add t1 D4 14 1.5
+ff render phrase.wav --to 16 --tail 0
+ff track add Bounce --audio
+ff audio import phrase.wav --track t2 --length 16
+key Tab
+key ctrl+equal
+key ctrl+equal
+pointer 430 115
+pointer down
+pointer 660 170
+pointer up
+expect has blue 300
+expect has green 300
+expect has accent 300

@@ -6,6 +6,7 @@ mod clip_paint;
 mod clipboard;
 mod input;
 mod paint;
+mod range;
 pub mod view;
 
 pub(crate) use clipboard::Clipboard;
@@ -31,16 +32,25 @@ pub(crate) struct Timeline {
     bar: u64,
     clip_anchor: Option<ClipAnchor>,
     clip_selection: Option<BTreeSet<String>>,
+    time_range: Option<TimeRange>,
     clipboard: Clipboard,
     view: View,
     width: f32,
     row_scale: f32,
     drag: Option<input::Drag>,
+    range_drag: Option<input::RangeDrag>,
     preview: Option<input::Preview>,
     automation_cursor: Option<Ticks>,
     breakpoint_drag: Option<automation::BreakpointDrag>,
     shown_targets: BTreeMap<TrackKey, String>,
     pub(crate) params: ParamCatalog,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TimeRange {
+    pub(super) start: Ticks,
+    pub(super) end: Ticks,
+    pub(super) tracks: BTreeSet<TrackKey>,
 }
 
 #[derive(Debug)]
@@ -61,11 +71,13 @@ impl Default for Timeline {
             bar: 1,
             clip_anchor: None,
             clip_selection: None,
+            time_range: None,
             clipboard: Clipboard::default(),
             view: View::new(1.0),
             width: 0.0,
             row_scale: 1.0,
             drag: None,
+            range_drag: None,
             preview: None,
             automation_cursor: None,
             breakpoint_drag: None,
@@ -76,6 +88,28 @@ impl Default for Timeline {
 }
 
 impl Timeline {
+    pub(crate) fn escape(&mut self) {
+        if !self.clear_time_range() {
+            self.leave_automation_mode();
+        }
+    }
+
+    pub(crate) fn clear_time_range(&mut self) -> bool {
+        self.time_range.take().is_some()
+    }
+
+    pub(crate) fn select_time_range(&mut self, range: TimeRange) {
+        self.clip_selection = None;
+        self.clip_anchor = None;
+        self.time_range = Some(range);
+    }
+
+    pub(crate) fn select_clips(&mut self, ids: BTreeSet<String>, anchor: ClipAnchor) {
+        self.bar = View::bar_of(anchor.start.beats());
+        self.time_range = None;
+        self.clip_selection = Some(ids);
+        self.clip_anchor = Some(anchor);
+    }
     pub(crate) fn in_automation_mode(&self) -> bool {
         self.automation_cursor.is_some()
     }
@@ -141,9 +175,10 @@ impl Timeline {
         self.width = pane.width();
     }
 
-    pub(crate) fn rows(&self, height: f32, preferred: f32) -> Rows {
+    pub(crate) fn rows(&self, ui: &egui::Ui, height: f32, preferred: f32) -> Rows {
         let ruler = preferred.min(height / (MIN_LANES + 1) as f32);
         Rows::new(ruler, (ruler * self.row_scale).min(height - ruler))
+            .with_strip(clip_paint::strip_height(ui))
     }
 
     pub(crate) fn cursor_beat(&self) -> f64 {

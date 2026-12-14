@@ -26,7 +26,9 @@ impl FadeSide {
 /// The part of the full clip span under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClipPart {
-    /// Inside the span, away from a draggable edge.
+    /// Top header strip of the clip; drags move or duplicate the whole clip.
+    TitleStrip,
+    /// Waveform or notes area below the title strip; drags select a time range.
     Body,
     /// At the beginning of an audio clip's first pass.
     LeftEdge,
@@ -60,16 +62,34 @@ pub enum Hit<'a> {
 pub struct Rows {
     pub(super) ruler: f32,
     pub(super) track: f32,
+    pub(super) strip: f32,
 }
 
 impl Rows {
     /// Set the heights of the ruler and all track rows, in points.
     pub const fn new(ruler: f32, track: f32) -> Self {
-        Self { ruler, track }
+        let third = track / 3.0;
+        let strip = if third < ruler { third } else { ruler };
+        Self {
+            ruler,
+            track,
+            strip,
+        }
+    }
+
+    /// Override the clip title-strip height used for both painting and hit testing.
+    #[must_use]
+    pub const fn with_strip(mut self, strip: f32) -> Self {
+        self.strip = strip;
+        self
     }
 
     pub(crate) fn unscaled(self) -> Self {
-        Self::new(self.ruler, self.ruler)
+        Self::new(self.ruler, self.ruler).with_strip(self.strip)
+    }
+
+    pub(super) fn strip_bottom(self, block: Rect) -> f32 {
+        (block.top() + self.strip).min(block.bottom())
     }
 
     pub(crate) fn ruler(self, pane: Rect) -> Rect {
@@ -242,8 +262,9 @@ impl View {
             } else {
                 self.cell_width / 2.0
             };
+            let block = rows.clip_block(pane, index);
             let handle = self
-                .fade_handles(clip, rows.clip_block(pane, index))
+                .fade_handles(clip, block)
                 .find(|(_, rect)| rect.contains(point));
             let part = if let Some((side, _)) = handle {
                 ClipPart::Fade(side)
@@ -251,6 +272,8 @@ impl View {
                 ClipPart::LeftEdge
             } else if right - x <= edge {
                 ClipPart::RightEdge
+            } else if point.y < rows.strip_bottom(block) {
+                ClipPart::TitleStrip
             } else {
                 ClipPart::Body
             };

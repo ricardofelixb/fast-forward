@@ -80,7 +80,9 @@ impl Timeline {
             let colour = palette.track_colour(track.id());
             let painters = [false, true].map(|muted| {
                 let style = ClipStyle::new(automation, muted);
-                ClipPainter::new(&painter, &font, view, block, colour, state, style)
+                ClipPainter::new(
+                    &painter, &font, view, block, rows.strip, colour, state, style,
+                )
             });
             for (offset, clip) in clips[first..].iter().enumerate() {
                 if clip.start().beats() >= last_beat {
@@ -105,7 +107,7 @@ impl Timeline {
                     painter.rect_stroke(bar, 0, (1.0, palette.foreground), StrokeKind::Inside);
                 }
             }
-            if !automation {
+            if !automation && self.time_range.is_none() {
                 self.draw_clip_selection(
                     &painter,
                     block,
@@ -117,6 +119,9 @@ impl Timeline {
                         .and_then(|selection| selection.clip),
                     palette.foreground,
                 );
+            }
+            if !automation {
+                self.draw_time_range(&painter, block, rows, track, palette.accent);
             }
             if let Some((lane_index, clip, point)) = hover
                 && lane_index == index
@@ -148,6 +153,30 @@ impl Timeline {
             }
         }
         self.draw_foreground(&painter, pane, rows, ruler, state);
+    }
+
+    fn draw_time_range(
+        &self,
+        painter: &Painter,
+        block: Rect,
+        rows: Rows,
+        track: &Track,
+        accent: Color32,
+    ) {
+        let Some(range) = self
+            .time_range
+            .as_ref()
+            .filter(|range| range.tracks.contains(&track.key()))
+        else {
+            return;
+        };
+        let body = block.with_min_y(rows.strip_bottom(block));
+        let band = if body.is_positive() { body } else { block };
+        let span = span_rect(self.view, band, range.start.beats(), range.end.beats());
+        if span.is_positive() {
+            painter.rect_filled(span, 0, accent.gamma_multiply(0.25));
+            painter.rect_stroke(span, 0, (2.0, accent), StrokeKind::Inside);
+        }
     }
 
     fn draw_clip_selection<'a>(

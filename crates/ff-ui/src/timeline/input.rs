@@ -1,12 +1,13 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use egui::{CursorIcon, Event, Modifiers, MouseWheelUnit, PointerButton, Rect, Response, Ui};
 use ff_core::{CLIP_LOOPS, Clip, Command, Project, Ticks, Track, TrackKey, TrackKind, ValueError};
 use ff_engine::Request;
 
 use super::{
-    ClipAnchor, Clipboard, Timeline,
+    ClipAnchor, Clipboard, TimeRange, Timeline,
     audio::{self, FadeEdit, Trim},
+    range,
     view::{ClipPart, Hit, Rows, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
@@ -19,6 +20,7 @@ pub(crate) enum TimelineAction {
     SearchParams(String),
     Refused(String),
     FocusRoll,
+    FocusTimeline,
     Point {
         track: String,
         next: PointAction,
@@ -40,6 +42,13 @@ pub(crate) enum PointAction {
 
 pub(crate) enum AfterCommand {
     Stay,
+    KeepRange,
+    TimeRange(Option<TimeRange>),
+    SelectClips {
+        ids: BTreeSet<String>,
+        anchor: ClipAnchor,
+        track: String,
+    },
     Cut(Clipboard),
     Paste(String),
     FocusRoll,
@@ -61,6 +70,12 @@ pub(super) struct Drag {
     track: String,
     grab: f64,
     part: ClipPart,
+}
+
+#[derive(Debug)]
+pub(super) struct RangeDrag {
+    anchor_beat: f64,
+    anchor_track: TrackKey,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -91,7 +106,7 @@ impl Drag {
         tempo: f64,
     ) -> Option<Preview> {
         let (source, clip) = self.source(tracks)?;
-        let duplicate = self.part == ClipPart::Body && mods.alt;
+        let duplicate = self.part == ClipPart::TitleStrip && mods.alt;
         let step = if mods.ctrl { 1.0 } else { Ticks::BAR.beats() };
         let snap = |beats: f64| (beats / step).round() * step;
         let delta = beat - self.grab;
@@ -104,12 +119,13 @@ impl Drag {
                 fade = Some(side.drag(clip, delta, step)?);
                 source
             }
-            ClipPart::Body => {
+            ClipPart::TitleStrip => {
                 if delta.abs() >= f64::EPSILON {
                     start = Ticks::try_from(snap(start.beats() + delta)).ok()?;
                 }
                 target?
             }
+            ClipPart::Body => return None,
             ClipPart::LeftEdge => {
                 start = Ticks::try_from(clip.start().beats() + snap(delta)).ok()?;
                 let change = Trim::at(clip, start, Ticks::try_from(step).ok()?, tempo).ok()??;
@@ -254,6 +270,7 @@ impl Timeline {
                 } else {
                     self.follow_automation_cursor(Ticks::try_from(self.cursor_beat())?);
                     self.cancel_drag();
+                    self.time_range = None;
                 }
                 Ok(None)
             }
@@ -297,22 +314,37 @@ impl Timeline {
                     start: Ticks::try_from(self.cursor_beat())?,
                 }))
             }
-            Shortcut::SplitClips => {
-                let beat = Ticks::try_from(playhead)?;
-                let tracks = project.tracks();
-                let index = tracks.iter().position(|track| Some(track.id()) == selected);
-                Ok(Self::clip_edits(
-                    self.selected_clips(tracks, index)
-                        .into_iter()
-                        .filter(|(_, clip)| clip.start() < beat && beat < clip.end())
-                        .map(|(_, clip)| Command::ClipSplit {
-                            clip: clip.id().to_owned(),
-                            beat,
-                        }),
-                ))
+            edit if self.time_range.is_some()
+                && matches!(
+                    edit,
+                    Shortcut::SplitClips | Shortcut::Remove | Shortcut::MuteClips | Shortcut::Copy
+                ) =>
+            {
+                let range = self.time_range.clone();
+                Ok(range.and_then(|range| range::edit_range(self, edit, project, &range)))
             }
+            Shortcut::SplitClips => self.split_at_playhead(project.tracks(), selected, playhead),
             edit => self.edit_key(edit, project.tracks(), selected, project.tempo()),
         }
+    }
+
+    fn split_at_playhead(
+        &self,
+        tracks: &[Arc<Track>],
+        selected: Option<&str>,
+        playhead: f64,
+    ) -> Result<Option<TimelineAction>, ValueError> {
+        let beat = Ticks::try_from(playhead)?;
+        let index = tracks.iter().position(|track| Some(track.id()) == selected);
+        Ok(Self::clip_edits(
+            self.selected_clips(tracks, index)
+                .into_iter()
+                .filter(|(_, clip)| clip.start() < beat && beat < clip.end())
+                .map(|(_, clip)| Command::ClipSplit {
+                    clip: clip.id().to_owned(),
+                    beat,
+                }),
+        ))
     }
 
     fn edit_key(
@@ -433,22 +465,8 @@ impl Timeline {
         )
     }
 
-    fn clip_edits(mut edits: impl Iterator<Item = Command>) -> Option<TimelineAction> {
-        let first = edits.next()?;
-        let Some(second) = edits.next() else {
-            return Some(TimelineAction::run(first));
-        };
-        Some(TimelineAction::Run(
-            Request::Batch(
-                [first, second]
-                    .into_iter()
-                    .chain(edits)
-                    .enumerate()
-                    .map(|(line, command)| (line + 1, command))
-                    .collect(),
-            ),
-            AfterCommand::Stay,
-        ))
+    fn clip_edits(edits: impl Iterator<Item = Command>) -> Option<TimelineAction> {
+        range::request_for(edits).map(|request| TimelineAction::Run(request, AfterCommand::Stay))
     }
 
     fn enter(
@@ -480,6 +498,7 @@ impl Timeline {
     pub(crate) fn follow_bar(&mut self, bar: u64, anchor: Option<ClipAnchor>) {
         self.bar = bar;
         self.clip_selection = None;
+        self.time_range = None;
         self.clip_anchor = anchor;
         self.view.show_bar(bar, self.width);
     }
@@ -487,17 +506,22 @@ impl Timeline {
     pub(crate) fn follow_clip(&mut self, anchor: ClipAnchor) {
         self.bar = View::bar_of(anchor.start.beats());
         self.clip_selection = None;
+        self.time_range = None;
         self.clip_anchor = Some(anchor);
     }
 
     pub(crate) fn dragging(&self) -> bool {
-        self.drag.is_some() || self.breakpoint_drag.is_some()
+        self.drag.is_some() || self.range_drag.is_some() || self.breakpoint_drag.is_some()
     }
 
     pub(crate) fn cancel_drag(&mut self) -> bool {
         self.preview = None;
         let clip = self.drag.take().is_some();
-        self.breakpoint_drag.take().is_some() || clip
+        let range = self.range_drag.take().is_some();
+        if range {
+            self.time_range = None;
+        }
+        self.breakpoint_drag.take().is_some() || clip || range
     }
 
     pub(crate) fn pointer(
@@ -518,12 +542,26 @@ impl Timeline {
                 clip: Some((clip, part)),
             }) = self.view.hit_test(response.rect, rows, tracks, origin)
         {
-            self.drag = Some(Drag {
-                clip: clip.id().to_owned(),
-                track: tracks[index].id().to_owned(),
-                grab: beat,
-                part,
-            });
+            if part == ClipPart::Body {
+                self.clip_selection = None;
+                self.clip_anchor = None;
+                self.time_range = None;
+                self.range_drag = Some(RangeDrag {
+                    anchor_beat: beat,
+                    anchor_track: tracks[index].key(),
+                });
+            } else {
+                self.time_range = None;
+                self.drag = Some(Drag {
+                    clip: clip.id().to_owned(),
+                    track: tracks[index].id().to_owned(),
+                    grab: beat,
+                    part,
+                });
+            }
+        }
+        if self.range_drag.is_some() {
+            return Ok(self.range_drag_pointer(response, rows, tracks));
         }
         if self.drag.is_some() {
             return Ok(self.drag_pointer(response, rows, tracks, project.tempo()));
@@ -539,6 +577,33 @@ impl Timeline {
         self.click(response, rows, tracks)
     }
 
+    fn range_drag_pointer(
+        &mut self,
+        response: &Response,
+        rows: Rows,
+        tracks: &[Arc<Track>],
+    ) -> Option<TimelineAction> {
+        let drag = self.range_drag.as_ref()?;
+        let (mods, down) = response
+            .ctx
+            .input(|input| (input.modifiers, input.pointer.primary_down()));
+        if let Some(point) = response.interact_pointer_pos() {
+            self.time_range =
+                range_from_drag(drag, self.view, response.rect, rows, tracks, point, mods);
+        }
+        if response.drag_stopped_by(PointerButton::Primary) {
+            self.range_drag = None;
+            return self
+                .time_range
+                .is_some()
+                .then_some(TimelineAction::FocusTimeline);
+        }
+        if !down {
+            self.cancel_drag();
+        }
+        None
+    }
+
     fn drag_pointer(
         &mut self,
         response: &Response,
@@ -550,7 +615,7 @@ impl Timeline {
         let (mods, down) = response
             .ctx
             .input(|input| (input.modifiers, input.pointer.primary_down()));
-        if drag.part != ClipPart::Body {
+        if drag.part != ClipPart::TitleStrip {
             response.ctx.set_cursor_icon(CursorIcon::ResizeHorizontal);
         } else if mods.alt {
             response.ctx.set_cursor_icon(CursorIcon::Copy);
@@ -651,11 +716,13 @@ impl Timeline {
         };
         let action = match self.view.hit_test(pane, rows, tracks, point) {
             Some(Hit::Ruler { bar }) if response.clicked_by(PointerButton::Primary) => {
+                self.time_range = None;
                 TimelineAction::run(seek(bar)?)
             }
             Some(Hit::Lane { index, beat, clip })
                 if response.clicked_by(PointerButton::Primary) =>
             {
+                self.time_range = None;
                 self.bar = View::bar_of(beat);
                 let extend = response.ctx.input(|input| input.modifiers.shift);
                 let double = !extend && response.double_clicked_by(PointerButton::Primary);
@@ -702,6 +769,7 @@ impl Timeline {
                 clip: vec![clip.id().to_owned()],
             }),
             None if response.clicked_by(PointerButton::Primary) => {
+                self.time_range = None;
                 let beat = self.view.beat_at(point.x - pane.left());
                 TimelineAction::SeekIfStopped(seek(View::bar_of(beat))?)
             }
@@ -709,6 +777,50 @@ impl Timeline {
         };
         Ok(Some(action))
     }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped nonnegative row offset maps into visible tracks"
+)]
+fn range_from_drag(
+    drag: &RangeDrag,
+    view: View,
+    pane: Rect,
+    rows: Rows,
+    tracks: &[Arc<Track>],
+    point: egui::Pos2,
+    mods: Modifiers,
+) -> Option<TimeRange> {
+    if rows.track <= 0.0 || tracks.is_empty() {
+        return None;
+    }
+    let anchor_lane = tracks.iter().position(|t| t.key() == drag.anchor_track)?;
+    let y = (point.y - rows.ruler(pane).bottom()).max(0.0);
+    let current_lane = ((y / rows.track) as usize).min(tracks.len() - 1);
+    let a = snap_range_beat(drag.anchor_beat, mods)?;
+    let b = snap_range_beat(view.beat_at(point.x - pane.left()), mods)?;
+    if a == b {
+        return None;
+    }
+    let range = anchor_lane.min(current_lane)..=anchor_lane.max(current_lane);
+    Some(TimeRange {
+        start: a.min(b),
+        end: a.max(b),
+        tracks: tracks[range].iter().map(|t| t.key()).collect(),
+    })
+}
+
+fn snap_range_beat(beat: f64, mods: Modifiers) -> Option<Ticks> {
+    let beat = beat.max(0.0);
+    let snapped = if mods.alt {
+        beat
+    } else {
+        let step = if mods.ctrl { 1.0 } else { Ticks::BAR.beats() };
+        (beat / step).round() * step
+    };
+    Ticks::try_from(snapped).ok()
 }
 
 fn first_copy_bar(clip: &Clip) -> u64 {

@@ -14,7 +14,8 @@ const TIMELINE_POINTER: &[HelpRow] = &[
     ("Shift+click clip", "Add or remove clip from selection"),
     ("Ctrl+C / X", "Copy / cut selected clips"),
     ("Ctrl+V", "Paste clips at the playhead"),
-    ("Alt+drag clip", "Duplicate at drop position"),
+    ("Drag title strip", "Move clip; Alt duplicates"),
+    ("Drag clip body", "Select time range (Alt free)"),
     ("Ctrl+drag", "Snap clip edits to beats"),
     (
         "Wheel (vertical/horizontal)",
