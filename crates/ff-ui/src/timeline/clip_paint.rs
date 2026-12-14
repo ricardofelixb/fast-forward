@@ -21,6 +21,17 @@ pub(super) enum ClipStyle {
     Muted,
 }
 
+impl ClipStyle {
+    /// Automation mode dims every clip alike, so a muted clip only stands out outside it.
+    pub(super) const fn new(automation: bool, muted: bool) -> Self {
+        match (automation, muted) {
+            (true, _) => Self::Automation,
+            (false, true) => Self::Muted,
+            (false, false) => Self::Normal,
+        }
+    }
+}
+
 pub(super) struct ClipPainter<'a> {
     painter: &'a Painter,
     font: &'a FontId,

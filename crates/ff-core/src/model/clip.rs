@@ -603,15 +603,14 @@ impl Track {
         let Some(previous) = index.checked_sub(1).and_then(|i| self.clips.get(i)) else {
             return 0.0;
         };
+        if clip.muted || previous.muted {
+            return 0.0;
+        }
         match (clip.audio(), previous.audio()) {
-            (Some(audio), Some(_))
-                if !clip.muted && !previous.muted && previous.end() == clip.start() =>
-            {
-                audio
-                    .crossfade()
-                    .min(clip.first_pass_length().beats())
-                    .min(previous.last_pass_length().beats())
-            }
+            (Some(audio), Some(_)) if previous.end() == clip.start() => audio
+                .crossfade()
+                .min(clip.first_pass_length().beats())
+                .min(previous.last_pass_length().beats()),
             _ => 0.0,
         }
     }

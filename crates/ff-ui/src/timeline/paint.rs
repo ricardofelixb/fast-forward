@@ -78,13 +78,10 @@ impl Timeline {
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
             let colour = palette.track_colour(track.id());
-            let style = if automation {
-                ClipStyle::Automation
-            } else {
-                ClipStyle::Normal
-            };
-            let clip_painter = ClipPainter::new(&painter, &font, view, block, colour, state, style);
-            let mut muted_painter = None;
+            let painters = [false, true].map(|muted| {
+                let style = ClipStyle::new(automation, muted);
+                ClipPainter::new(&painter, &font, view, block, colour, state, style)
+            });
             for (offset, clip) in clips[first..].iter().enumerate() {
                 if clip.start().beats() >= last_beat {
                     break;
@@ -93,22 +90,7 @@ impl Timeline {
                     .preview
                     .filter(|preview| preview.lane == index && preview.start == clip.start())
                     .and_then(|preview| preview.fade);
-                let clip_painter = if clip.muted() && !automation {
-                    muted_painter.get_or_insert_with(|| {
-                        ClipPainter::new(
-                            &painter,
-                            &font,
-                            view,
-                            block,
-                            colour,
-                            state,
-                            ClipStyle::Muted,
-                        )
-                    })
-                } else {
-                    &clip_painter
-                };
-                clip_painter.draw(track, first + offset, clip, fade);
+                painters[usize::from(clip.muted())].draw(track, first + offset, clip, fade);
                 if !automation {
                     draw_fade_handles(ui, &painter, view, block, clip, palette.on(colour));
                 }
