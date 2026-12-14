@@ -2053,8 +2053,7 @@ impl App {
                     AfterCommand::Cut(_)
                         | AfterCommand::Paste(_)
                         | AfterCommand::KeepRange
-                        | AfterCommand::ClearTimeRange
-                        | AfterCommand::SelectTimeRange(_)
+                        | AfterCommand::TimeRange(_)
                         | AfterCommand::SelectClips { .. }
                 )
                 .then_some(generation);
@@ -2127,11 +2126,9 @@ impl App {
         use timeline::AfterCommand;
         match after {
             AfterCommand::Stay | AfterCommand::KeepRange => {}
-            AfterCommand::ClearTimeRange => {
+            AfterCommand::TimeRange(Some(range)) => self.timeline.select_time_range(range),
+            AfterCommand::TimeRange(None) => {
                 self.timeline.clear_time_range();
-            }
-            AfterCommand::SelectTimeRange(range) => {
-                self.timeline.select_time_range(range);
             }
             AfterCommand::SelectClips { ids, anchor, track } => {
                 self.timeline.select_clips(ids, anchor);

@@ -1,7 +1,7 @@
 use ff_core::{Clip, Command, Project, Ticks};
 use ff_engine::Request;
 
-use super::{AfterCommand, Timeline, TimelineAction, range};
+use super::{AfterCommand, TimeRange, Timeline, TimelineAction, range};
 use crate::keys::ClipboardKey;
 
 #[derive(Debug, Default)]
@@ -129,11 +129,12 @@ impl Timeline {
             planned.push((track, start, end, clip));
         }
         let mut commands = if kinds_match {
-            let targets: Vec<_> = planned
-                .iter()
-                .map(|(track, start, end, _)| (track.key(), *start, *end))
-                .collect();
-            range::clear_targets(project, &targets).map_err(|error| error.message().to_owned())?
+            let targets = planned.iter().map(|(track, start, end, _)| TimeRange {
+                start: *start,
+                end: *end,
+                tracks: [track.key()].into(),
+            });
+            range::clear_ranges(project, targets).map_err(|error| error.message().to_owned())?
         } else {
             Vec::new()
         };

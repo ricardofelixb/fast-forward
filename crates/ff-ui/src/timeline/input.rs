@@ -43,8 +43,7 @@ pub(crate) enum PointAction {
 pub(crate) enum AfterCommand {
     Stay,
     KeepRange,
-    ClearTimeRange,
-    SelectTimeRange(TimeRange),
+    TimeRange(Option<TimeRange>),
     SelectClips {
         ids: BTreeSet<String>,
         anchor: ClipAnchor,
@@ -321,7 +320,8 @@ impl Timeline {
                     Shortcut::SplitClips | Shortcut::Remove | Shortcut::MuteClips | Shortcut::Copy
                 ) =>
             {
-                Ok(self.range_key(edit, project))
+                let range = self.time_range.clone();
+                Ok(range.and_then(|range| range::edit_range(self, edit, project, &range)))
             }
             Shortcut::SplitClips => self.split_at_playhead(project.tracks(), selected, playhead),
             edit => self.edit_key(edit, project.tracks(), selected, project.tempo()),
@@ -345,17 +345,6 @@ impl Timeline {
                     beat,
                 }),
         ))
-    }
-
-    fn range_key(&mut self, shortcut: Shortcut, project: &Project) -> Option<TimelineAction> {
-        let range = self.time_range.clone()?;
-        match shortcut {
-            Shortcut::SplitClips => range::split_range(self, project, &range),
-            Shortcut::Remove => range::remove_range(project, &range),
-            Shortcut::MuteClips => range::mute_range(project, &range),
-            Shortcut::Copy => range::duplicate_range(project, &range),
-            _ => None,
-        }
     }
 
     fn edit_key(
@@ -476,22 +465,8 @@ impl Timeline {
         )
     }
 
-    fn clip_edits(mut edits: impl Iterator<Item = Command>) -> Option<TimelineAction> {
-        let first = edits.next()?;
-        let Some(second) = edits.next() else {
-            return Some(TimelineAction::run(first));
-        };
-        Some(TimelineAction::Run(
-            Request::Batch(
-                [first, second]
-                    .into_iter()
-                    .chain(edits)
-                    .enumerate()
-                    .map(|(line, command)| (line + 1, command))
-                    .collect(),
-            ),
-            AfterCommand::Stay,
-        ))
+    fn clip_edits(edits: impl Iterator<Item = Command>) -> Option<TimelineAction> {
+        range::request_for(edits).map(|request| TimelineAction::Run(request, AfterCommand::Stay))
     }
 
     fn enter(
@@ -613,19 +588,15 @@ impl Timeline {
             .ctx
             .input(|input| (input.modifiers, input.pointer.primary_down()));
         if let Some(point) = response.interact_pointer_pos() {
-            self.time_range = range_from_drag(
-                drag,
-                self.view,
-                response.rect,
-                rows,
-                tracks,
-                point,
-                mods,
-            );
+            self.time_range =
+                range_from_drag(drag, self.view, response.rect, rows, tracks, point, mods);
         }
         if response.drag_stopped_by(PointerButton::Primary) {
             self.range_drag = None;
-            return self.time_range.is_some().then_some(TimelineAction::FocusTimeline);
+            return self
+                .time_range
+                .is_some()
+                .then_some(TimelineAction::FocusTimeline);
         }
         if !down {
             self.cancel_drag();
@@ -825,31 +796,19 @@ fn range_from_drag(
     if rows.track <= 0.0 || tracks.is_empty() {
         return None;
     }
-    let anchor_lane = tracks
-        .iter()
-        .position(|track| track.key() == drag.anchor_track)?;
-    let y = point.y - rows.ruler(pane).bottom();
-    let current_lane = if y < 0.0 {
-        0
-    } else {
-        ((y / rows.track) as usize).min(tracks.len() - 1)
-    };
-    let current_beat = view.beat_at(point.x - pane.left());
+    let anchor_lane = tracks.iter().position(|t| t.key() == drag.anchor_track)?;
+    let y = (point.y - rows.ruler(pane).bottom()).max(0.0);
+    let current_lane = ((y / rows.track) as usize).min(tracks.len() - 1);
     let a = snap_range_beat(drag.anchor_beat, mods)?;
-    let b = snap_range_beat(current_beat, mods)?;
+    let b = snap_range_beat(view.beat_at(point.x - pane.left()), mods)?;
     if a == b {
         return None;
     }
-    let (low, high) = if anchor_lane <= current_lane {
-        (anchor_lane, current_lane)
-    } else {
-        (current_lane, anchor_lane)
-    };
-    let tracks: BTreeSet<TrackKey> = tracks[low..=high].iter().map(|track| track.key()).collect();
+    let range = anchor_lane.min(current_lane)..=anchor_lane.max(current_lane);
     Some(TimeRange {
         start: a.min(b),
         end: a.max(b),
-        tracks,
+        tracks: tracks[range].iter().map(|t| t.key()).collect(),
     })
 }
 

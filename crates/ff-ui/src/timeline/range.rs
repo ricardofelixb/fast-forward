@@ -1,11 +1,10 @@
 use std::collections::BTreeSet;
 
-use ff_core::{
-    Clip, Command, CommandError, Document, Outcome, Project, Ticks, TrackKey, TrackKind,
-};
+use ff_core::{Clip, Command, CommandError, Document, Outcome, Project, TrackKind};
 use ff_engine::Request;
 
 use super::{AfterCommand, ClipAnchor, Clipboard, TimeRange, Timeline, TimelineAction};
+use crate::keys::TimelineShortcut as Shortcut;
 
 pub(super) struct IsolatedSlices {
     pub(super) splits: Vec<Command>,
@@ -16,8 +15,7 @@ pub(super) fn isolate_range(
     project: &Project,
     range: &TimeRange,
 ) -> Result<IsolatedSlices, CommandError> {
-    let mut doc = Document::new(project.clone());
-    isolate_on(&mut doc, range)
+    isolate_on(&mut Document::new(project.clone()), range)
 }
 
 fn isolate_on(doc: &mut Document, range: &TimeRange) -> Result<IsolatedSlices, CommandError> {
@@ -35,13 +33,11 @@ fn isolate_on(doc: &mut Document, range: &TimeRange) -> Result<IsolatedSlices, C
                 .map(move |clip| (lane, clip.id().to_owned(), clip.start(), clip.end()))
         })
         .collect();
-    let mut splits = Vec::new();
-    let mut slices = Vec::new();
-    for (lane, id, start, end) in targets {
-        let mut slice_id = id;
+    let (mut splits, mut slices) = (Vec::new(), Vec::new());
+    for (lane, mut id, start, end) in targets {
         if start < range.start {
             let cmd = Command::ClipSplit {
-                clip: slice_id,
+                clip: id,
                 beat: range.start,
             };
             let Outcome::ClipSplit { right, .. } = doc.execute(cmd.clone())? else {
@@ -52,57 +48,43 @@ fn isolate_on(doc: &mut Document, range: &TimeRange) -> Result<IsolatedSlices, C
                 ));
             };
             splits.push(cmd);
-            slice_id = right;
+            id = right;
         }
         if range.end < end {
             let cmd = Command::ClipSplit {
-                clip: slice_id.clone(),
+                clip: id.clone(),
                 beat: range.end,
             };
             doc.execute(cmd.clone())?;
             splits.push(cmd);
         }
-        let (_, isolated) = doc.project().clip(&slice_id)?;
-        slices.push((lane, slice_id, isolated.clone()));
+        slices.push((lane, id.clone(), doc.project().clip(&id)?.1.clone()));
     }
     Ok(IsolatedSlices { splits, slices })
 }
 
-pub(super) fn clear_span_on(
-    doc: &mut Document,
-    range: &TimeRange,
-) -> Result<Vec<Command>, CommandError> {
-    let isolated = isolate_on(doc, range)?;
-    if isolated.slices.is_empty() {
-        return Ok(Vec::new());
-    }
-    let remove = Command::ClipRemove {
-        clip: isolated.slices.into_iter().map(|(_, id, _)| id).collect(),
-    };
-    doc.execute(remove.clone())?;
-    let mut commands = isolated.splits;
-    commands.push(remove);
-    Ok(commands)
-}
-
-pub(super) fn clear_targets(
+pub(super) fn clear_ranges(
     project: &Project,
-    targets: &[(TrackKey, Ticks, Ticks)],
+    ranges: impl IntoIterator<Item = TimeRange>,
 ) -> Result<Vec<Command>, CommandError> {
     let mut doc = Document::new(project.clone());
     let mut commands = Vec::new();
-    for &(track, start, end) in targets {
-        let range = TimeRange {
-            start,
-            end,
-            tracks: [track].into(),
+    for range in ranges {
+        let mut isolated = isolate_on(&mut doc, &range)?;
+        if isolated.slices.is_empty() {
+            continue;
+        }
+        let remove = Command::ClipRemove {
+            clip: isolated.slices.into_iter().map(|(_, id, _)| id).collect(),
         };
-        commands.extend(clear_span_on(&mut doc, &range)?);
+        doc.execute(remove.clone())?;
+        commands.append(&mut isolated.splits);
+        commands.push(remove);
     }
     Ok(commands)
 }
 
-pub(super) fn request_for(commands: Vec<Command>) -> Option<Request> {
+pub(super) fn request_for(commands: impl IntoIterator<Item = Command>) -> Option<Request> {
     let mut iter = commands.into_iter();
     let first = iter.next()?;
     let Some(second) = iter.next() else {
@@ -126,109 +108,82 @@ pub(super) fn clip_kind(clip: &Clip) -> TrackKind {
     }
 }
 
-pub(super) fn split_range(
+pub(super) fn edit_range(
     timeline: &mut Timeline,
+    shortcut: Shortcut,
     project: &Project,
     range: &TimeRange,
 ) -> Option<TimelineAction> {
-    let isolated = match isolate_range(project, range) {
-        Ok(isolated) => isolated,
-        Err(error) => return Some(TimelineAction::Refused(error.message().to_owned())),
-    };
-    let (first_lane, first_id, first_clip) = isolated.slices.first()?;
-    let track = project.tracks()[*first_lane].id().to_owned();
-    let anchor = ClipAnchor {
-        id: first_id.clone(),
-        start: first_clip.start(),
-    };
-    let ids: BTreeSet<String> = isolated
-        .slices
-        .into_iter()
-        .map(|(_, id, _)| id)
-        .collect();
-    let Some(request) = request_for(isolated.splits) else {
-        timeline.select_clips(ids, anchor);
-        return Some(TimelineAction::FocusTimeline);
-    };
-    Some(TimelineAction::Run(
-        request,
-        AfterCommand::SelectClips { ids, anchor, track },
-    ))
+    match apply_range_edit(timeline, shortcut, project, range) {
+        Ok(action) => action,
+        Err(message) => Some(TimelineAction::Refused(message)),
+    }
 }
 
-pub(super) fn remove_range(project: &Project, range: &TimeRange) -> Option<TimelineAction> {
-    let isolated = match isolate_range(project, range) {
-        Ok(isolated) => isolated,
-        Err(error) => return Some(TimelineAction::Refused(error.message().to_owned())),
-    };
+fn apply_range_edit(
+    timeline: &mut Timeline,
+    shortcut: Shortcut,
+    project: &Project,
+    range: &TimeRange,
+) -> Result<Option<TimelineAction>, String> {
+    let isolated = isolate_range(project, range).map_err(|e| e.message().to_owned())?;
     if isolated.slices.is_empty() {
-        return None;
+        return Ok(None);
     }
-    let mut commands = isolated.splits;
-    commands.push(Command::ClipRemove {
-        clip: isolated.slices.into_iter().map(|(_, id, _)| id).collect(),
-    });
-    request_for(commands).map(|request| TimelineAction::Run(request, AfterCommand::ClearTimeRange))
-}
-
-pub(super) fn mute_range(project: &Project, range: &TimeRange) -> Option<TimelineAction> {
-    let isolated = match isolate_range(project, range) {
-        Ok(isolated) => isolated,
-        Err(error) => return Some(TimelineAction::Refused(error.message().to_owned())),
-    };
-    if isolated.slices.is_empty() {
-        return None;
-    }
-    let mut commands = isolated.splits;
-    commands.extend(
-        isolated
-            .slices
-            .into_iter()
-            .map(|(_, clip, _)| Command::ClipMute { clip, on: None }),
-    );
-    request_for(commands).map(|request| TimelineAction::Run(request, AfterCommand::KeepRange))
-}
-
-pub(super) fn duplicate_range(project: &Project, range: &TimeRange) -> Option<TimelineAction> {
-    let isolated = match isolate_range(project, range) {
-        Ok(isolated) => isolated,
-        Err(error) => return Some(TimelineAction::Refused(error.message().to_owned())),
-    };
-    if isolated.slices.is_empty() {
-        return None;
-    }
-    let delta = match range.end.checked_sub(range.start) {
-        Ok(delta) => delta,
-        Err(error) => return Some(TimelineAction::Refused(error.to_string())),
-    };
-    let dest_end = match range.end.checked_add(delta) {
-        Ok(end) => end,
-        Err(error) => return Some(TimelineAction::Refused(error.to_string())),
-    };
-    let dest = TimeRange {
-        start: range.end,
-        end: dest_end,
-        tracks: range.tracks.clone(),
-    };
-    let mut doc = Document::new(project.clone());
-    let mut commands = match clear_span_on(&mut doc, &dest) {
-        Ok(commands) => commands,
-        Err(error) => return Some(TimelineAction::Refused(error.message().to_owned())),
-    };
-    for (lane, _, clip) in isolated.slices {
-        let start = match clip.start().checked_add(delta) {
-            Ok(start) => start,
-            Err(error) => return Some(TimelineAction::Refused(error.to_string())),
-        };
-        commands.push(Command::ClipCopy {
-            clip: clip.id().to_owned(),
-            start,
-            track: Some(project.tracks()[lane].id().to_owned()),
-            snapshot: Some(Box::new(clip)),
-        });
-    }
-    request_for(commands)
-        .map(|request| TimelineAction::Run(request, AfterCommand::SelectTimeRange(dest)))
+    Ok(match shortcut {
+        Shortcut::SplitClips => {
+            let (first_lane, first_id, first_clip) = &isolated.slices[0];
+            let track = project.tracks()[*first_lane].id().to_owned();
+            let anchor = ClipAnchor {
+                id: first_id.clone(),
+                start: first_clip.start(),
+            };
+            let ids: BTreeSet<String> = isolated.slices.into_iter().map(|(_, id, _)| id).collect();
+            if let Some(request) = request_for(isolated.splits) {
+                Some(TimelineAction::Run(
+                    request,
+                    AfterCommand::SelectClips { ids, anchor, track },
+                ))
+            } else {
+                timeline.select_clips(ids, anchor);
+                Some(TimelineAction::FocusTimeline)
+            }
+        }
+        Shortcut::Remove => remove_request(isolated)
+            .map(|request| TimelineAction::Run(request, AfterCommand::TimeRange(None))),
+        Shortcut::MuteClips => {
+            let mutes = isolated
+                .slices
+                .into_iter()
+                .map(|(_, clip, _)| Command::ClipMute { clip, on: None });
+            request_for(isolated.splits.into_iter().chain(mutes))
+                .map(|request| TimelineAction::Run(request, AfterCommand::KeepRange))
+        }
+        Shortcut::Copy => {
+            let delta = range
+                .end
+                .checked_sub(range.start)
+                .map_err(|e| e.to_string())?;
+            let dest = TimeRange {
+                start: range.end,
+                end: range.end.checked_add(delta).map_err(|e| e.to_string())?,
+                tracks: range.tracks.clone(),
+            };
+            let mut commands =
+                clear_ranges(project, [dest.clone()]).map_err(|e| e.message().to_owned())?;
+            for (lane, _, clip) in isolated.slices {
+                commands.push(Command::ClipCopy {
+                    clip: clip.id().to_owned(),
+                    start: clip.start().checked_add(delta).map_err(|e| e.to_string())?,
+                    track: Some(project.tracks()[lane].id().to_owned()),
+                    snapshot: Some(Box::new(clip)),
+                });
+            }
+            request_for(commands)
+                .map(|request| TimelineAction::Run(request, AfterCommand::TimeRange(Some(dest))))
+        }
+        _ => None,
+    })
 }
 
 pub(super) fn cut_range(project: &Project, range: &TimeRange) -> TimelineAction {
@@ -236,20 +191,23 @@ pub(super) fn cut_range(project: &Project, range: &TimeRange) -> TimelineAction 
         Ok(isolated) => isolated,
         Err(error) => return TimelineAction::Refused(error.message().to_owned()),
     };
-    if isolated.slices.is_empty() {
-        return TimelineAction::Refused("Select a clip first.".into());
-    }
     let clips = isolated
         .slices
         .iter()
         .map(|(lane, _, clip)| (*lane, clip.clone()))
         .collect();
-    let mut commands = isolated.splits;
-    commands.push(Command::ClipRemove {
+    match remove_request(isolated) {
+        Some(request) => TimelineAction::Run(request, AfterCommand::Cut(Clipboard(clips))),
+        None => TimelineAction::Refused("Select a clip first.".into()),
+    }
+}
+
+fn remove_request(mut isolated: IsolatedSlices) -> Option<Request> {
+    if isolated.slices.is_empty() {
+        return None;
+    }
+    isolated.splits.push(Command::ClipRemove {
         clip: isolated.slices.into_iter().map(|(_, id, _)| id).collect(),
     });
-    let Some(request) = request_for(commands) else {
-        return TimelineAction::Refused("Select a clip first.".into());
-    };
-    TimelineAction::Run(request, AfterCommand::Cut(Clipboard(clips)))
+    request_for(isolated.splits)
 }

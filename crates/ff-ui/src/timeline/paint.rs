@@ -80,7 +80,9 @@ impl Timeline {
             let colour = palette.track_colour(track.id());
             let painters = [false, true].map(|muted| {
                 let style = ClipStyle::new(automation, muted);
-                ClipPainter::new(&painter, &font, view, block, rows.strip, colour, state, style)
+                ClipPainter::new(
+                    &painter, &font, view, block, rows.strip, colour, state, style,
+                )
             });
             for (offset, clip) in clips[first..].iter().enumerate() {
                 if clip.start().beats() >= last_beat {
