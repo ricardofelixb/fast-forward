@@ -415,6 +415,7 @@ pub(crate) enum TimelineShortcut {
     MoveClipTrack(i8),
     Copy,
     MuteClips,
+    SplitClips,
     Resize(i8),
     Repeat(i8),
     SongLoop,
@@ -544,6 +545,12 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
             &[(Key::D, S::Copy)],
             ("Ctrl+D", "Duplicate clip after its span"),
             &["clip copy"],
+        ),
+        TimelineBinding(
+            Modifiers::CTRL,
+            &[(Key::E, S::SplitClips)],
+            ("Ctrl+E", "Split selected clips at the playhead"),
+            &["clip split"],
         ),
         TimelineBinding(
             Modifiers::ALT,

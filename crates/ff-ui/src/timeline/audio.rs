@@ -148,17 +148,17 @@ impl Waveform {
     )]
     pub(crate) fn draw(
         &self,
-        audio: &AudioClip,
+        gain_db: f64,
         painter: &Painter,
         rect: Rect,
         color: Color32,
-        source_elapsed_at: impl Fn(f32) -> f64,
+        source_seconds_at: impl Fn(f32) -> f64,
         gain_at: impl Fn(f32) -> f32,
     ) {
         let Self::Cached(peaks) = self else { return };
         let buckets_per_second = f64::from(peaks.rate) / peaks.per as f64;
-        let bucket = |x| (source_elapsed_at(x) + audio.offset()) * buckets_per_second;
-        let scale = 10.0_f64.powf(audio.gain_db() / 20.0) as f32 / 127.0;
+        let bucket = |x| source_seconds_at(x) * buckets_per_second;
+        let scale = 10.0_f64.powf(gain_db / 20.0) as f32 / 127.0;
         for column in 0..rect.width().ceil() as u32 {
             let x = rect.left() + column as f32;
             let next = (x + 1.0).min(rect.right());
