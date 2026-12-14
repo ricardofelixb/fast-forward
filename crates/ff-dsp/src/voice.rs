@@ -214,6 +214,7 @@ impl Voice {
             return;
         }
         if let Some(note) = track.sounding_note_number(id, pass)
+            && !note.clip.muted()
             && note.note.pitch().midi() == active.note.midi
             && frame_at(note.start.beats()) <= frame
         {

@@ -74,13 +74,13 @@ pub fn peaks(pcm: &Pcm) -> Peaks {
 // The optional catalog ID distinguishes sampler uses from audio clip IDs.
 type MediaUse<'a> = (&'a str, Option<CatalogId<'a>>, &'a str);
 
-fn audio_references(project: &Project) -> impl Iterator<Item = MediaUse<'_>> {
-    let clips = project.tracks().iter().flat_map(|track| {
-        track
-            .clips()
-            .iter()
-            .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())))
-    });
+fn audio_references(project: &Project, include_muted: bool) -> impl Iterator<Item = MediaUse<'_>> {
+    let clips = project
+        .tracks()
+        .iter()
+        .flat_map(|track| track.clips())
+        .filter(move |clip| include_muted || !clip.muted())
+        .filter_map(|clip| Some((clip.audio()?.file(), None, clip.id())));
     clips.chain(sampler_references(project, project.catalog()))
 }
 
@@ -132,8 +132,15 @@ fn patch_samples(patch: &Patch) -> impl Iterator<Item = (&str, &str)> {
 }
 
 pub(crate) fn references(project: &Project) -> BTreeMap<&str, BTreeSet<String>> {
+    used_by(project, audio_references(project, true))
+}
+
+fn used_by<'a>(
+    project: &Project,
+    uses: impl Iterator<Item = MediaUse<'a>>,
+) -> BTreeMap<&'a str, BTreeSet<String>> {
     let mut files = BTreeMap::<_, BTreeSet<_>>::new();
-    for (file, patch, id) in audio_references(project) {
+    for (file, patch, id) in uses {
         let usage = patch.map_or_else(
             || id.to_owned(),
             |patch| format!("{}.{id}", project.sound_reference(patch)),
@@ -161,9 +168,13 @@ pub(crate) fn render_pool(
     let mut cache = AudioCache::default();
     cache.set_project_directory(directory);
     let pool = cache.sync(project, rate);
-    let missing = missing_audio(project, |file| {
-        required_file.is_some_and(|required| file != required) || pool.get(file).is_some()
-    });
+    let uses = audio_references(project, required_file.is_some());
+    let missing = used_by(
+        project,
+        uses.filter(|(file, _, _)| {
+            required_file.is_none_or(|required| *file == required) && pool.get(file).is_none()
+        }),
+    );
     if missing.is_empty() {
         return Ok(pool);
     }
@@ -245,7 +256,9 @@ impl AudioCache {
                     .insert(transform);
             }
         }
-        let files: BTreeSet<_> = audio_references(project).map(|(file, _, _)| file).collect();
+        let files: BTreeSet<_> = audio_references(project, true)
+            .map(|(file, _, _)| file)
+            .collect();
         self.entries.retain(|file, _| files.contains(file.as_str()));
         for file in files {
             let Some(pcm) = self.load(file, rate) else {

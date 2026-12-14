@@ -42,28 +42,11 @@ impl Timeline {
                 Err(message) => TimelineAction::Refused(message),
             };
         }
-        let tracks = project.tracks();
-        let clips: Vec<_> = if let Some(selection) = &self.clip_selection {
-            tracks
-                .iter()
-                .enumerate()
-                .flat_map(|(lane, track)| {
-                    track
-                        .clips()
-                        .iter()
-                        .filter(|clip| selection.contains(clip.id()))
-                        .map(move |clip| (lane, clip.clone()))
-                })
-                .collect()
-        } else {
-            selected
-                .and_then(|lane| {
-                    self.chosen_clip(&tracks[lane])
-                        .map(|clip| (lane, clip.clone()))
-                })
-                .into_iter()
-                .collect()
-        };
+        let clips: Vec<_> = self
+            .selected_clips(project.tracks(), selected)
+            .into_iter()
+            .map(|(lane, clip)| (lane, clip.clone()))
+            .collect();
         if clips.is_empty() {
             return TimelineAction::Refused("Select a clip first.".into());
         }

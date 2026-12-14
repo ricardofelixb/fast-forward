@@ -183,6 +183,33 @@ fn crossfade_reads_both_sources_across_the_joint_and_leaves_gaps_alone() {
 }
 
 #[test]
+fn disabling_either_neighbor_leaves_the_other_clips_own_fades() {
+    let pool = constant_pair();
+    let original = joint(1.0, 0.25);
+    for (id, removed_index) in [("c1", 0), ("c2", 1)] {
+        let mut doc = Document::new(original.clone());
+        doc.execute(Command::parse_text("clip mute", &[id]).unwrap())
+            .unwrap();
+        let muted = doc.project();
+        assert_eq!(
+            live_changes(&original, muted, SAMPLE_RATE, (&pool, &pool)).len(),
+            1
+        );
+        let mut isolated = json!(original);
+        isolated["tracks"][0]["clips"]
+            .as_array_mut()
+            .unwrap()
+            .remove(removed_index);
+        let expected = playback(&serde_json::from_value(isolated).unwrap(), &pool);
+        let out = playback(muted, &pool);
+        assert_eq!(&out[..expected.len()], expected);
+        assert!(silent(&out[expected.len()..]));
+        let saved: Project = serde_json::from_value(json!(muted)).unwrap();
+        assert!(saved.tracks()[0].clips()[removed_index].muted());
+    }
+}
+
+#[test]
 fn shared_file_plays_plain_or_shifted_pcm_and_detects_a_replacement() {
     let mut doc = Document::new(joint(0.0, 0.0));
     doc.execute(Command::parse_text("audio pitch", &["c2", "7"]).unwrap())

@@ -91,6 +91,38 @@ fn moving_a_held_clip_releases_it_and_replays_with_the_destination_patch() {
 }
 
 #[test]
+fn muting_a_playing_clip_releases_held_notes_and_skips_later_passes() {
+    let mut doc = phrase("0", "1");
+    edit(&mut doc, "clip loop", &["c1", "2"]);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    assert!(
+        play(&mut engine, 2 * BEAT)
+            .iter()
+            .any(|sample| sample.abs() > 0.01)
+    );
+
+    edit(&mut doc, "clip mute", &["c1", "on"]);
+    input.update(doc.project());
+    let after = play(&mut engine, 6 * BEAT);
+    assert!(
+        after[LOOKAHEAD_SAMPLES..200]
+            .iter()
+            .any(|sample| sample.abs() > 0.01)
+    );
+    assert!(
+        after[14_400 + LOOKAHEAD_SAMPLES..]
+            .iter()
+            .all(|sample| sample.abs() < 1e-9)
+    );
+    assert!(
+        render(doc.project(), None)
+            .iter()
+            .all(|sample| sample.abs() < 1e-9)
+    );
+}
+
+#[test]
 fn lengthening_a_clip_does_not_retrigger_a_held_note() {
     let mut doc = phrase("0", "1");
     let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);

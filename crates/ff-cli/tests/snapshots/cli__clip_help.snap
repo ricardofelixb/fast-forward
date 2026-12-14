@@ -16,6 +16,7 @@ Usage: fast-forward clip [OPTIONS] <COMMAND>
 Commands:
   add     Add an empty clip
   list    List clips and their note counts
+  mute    Set or toggle clip mute
   remove  Remove clips and their notes by ID
   move    Move a clip and its notes
   copy    Copy a clip and its notes with new IDs
@@ -31,6 +32,7 @@ Options:
 Examples:
   fast-forward clip add t1 8 4
   fast-forward clip list
+  fast-forward clip mute c1
   fast-forward clip remove c1
   fast-forward clip move c2 32 --track t2
   fast-forward clip copy c1 16

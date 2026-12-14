@@ -168,6 +168,31 @@ impl Timeline {
         }
     }
 
+    fn selected_clips<'a>(
+        &self,
+        tracks: &'a [std::sync::Arc<Track>],
+        selected: Option<usize>,
+    ) -> Vec<(usize, &'a Clip)> {
+        if let Some(selection) = &self.clip_selection {
+            tracks
+                .iter()
+                .enumerate()
+                .flat_map(|(lane, track)| {
+                    track
+                        .clips()
+                        .iter()
+                        .filter(|clip| selection.contains(clip.id()))
+                        .map(move |clip| (lane, clip))
+                })
+                .collect()
+        } else {
+            selected
+                .and_then(|lane| self.chosen_clip(tracks.get(lane)?).map(|clip| (lane, clip)))
+                .into_iter()
+                .collect()
+        }
+    }
+
     fn anchored_clip<'a>(&self, track: &'a Track) -> Option<&'a Clip> {
         let anchor = self.clip_anchor.as_ref()?;
         clip_at(track, anchor.start.beats()).filter(|clip| clip.id() == anchor.id)

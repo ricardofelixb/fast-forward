@@ -732,12 +732,13 @@ fn activity(project: &Project, track: &Track, frame: &Frame<'_>) -> graphs::Acti
     let note = transport.playing
         && project.audible(track)
         && track.clips().iter().any(|clip| {
-            (clip.start().beats()..clip.end().beats()).contains(&position) && {
-                let beat = piano_roll::view::playhead(clip, position);
-                clip.notes()
-                    .iter()
-                    .any(|note| (note.start().beats()..note.end().beats()).contains(&beat))
+            if clip.muted() || !(clip.start().beats()..clip.end().beats()).contains(&position) {
+                return false;
             }
+            let beat = piano_roll::view::playhead(clip, position);
+            clip.notes()
+                .iter()
+                .any(|note| (note.start().beats()..note.end().beats()).contains(&beat))
         });
     let db = crate::live_meters::dbfs(frame.peak);
     let floor = ff_dsp::METER_FLOOR_DBFS;

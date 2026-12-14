@@ -70,13 +70,25 @@ pub(super) fn detect(project: &Project, path: Option<&Path>, target: &str) -> Re
         (track, vec![clip])
     } else {
         let track = project.track(target)?;
-        (track, ordered_clips(track))
+        (
+            track,
+            track.clips().iter().filter(|clip| !clip.muted()).collect(),
+        )
     };
     let mut row = if track.kind() == TrackKind::Notes {
         project.pitched_track(track.id())?;
         note_row(project, track, target, &note_bins(clips.iter().copied()))
     } else {
-        let pool = render_pool(project, path, SAMPLE_RATE)?;
+        let required = clips
+            .first()
+            .filter(|clip| clip.id() == target)
+            .and_then(|clip| clip.audio());
+        let pool = crate::media::render_pool(
+            project,
+            path.and_then(Path::parent),
+            SAMPLE_RATE,
+            required.map(ff_core::AudioClip::file),
+        )?;
         audio_row(&pool, project, track, target, &clips)
     };
     if let Some(scale) = project.scale() {
@@ -86,11 +98,9 @@ pub(super) fn detect(project: &Project, path: Option<&Path>, target: &str) -> Re
 }
 
 pub(super) fn report(project: &Project, path: Option<&Path>) -> Result<Value> {
-    let pool = if project
-        .tracks()
-        .iter()
-        .any(|track| track.kind() == TrackKind::Audio && !track.clips().is_empty())
-    {
+    let pool = if project.tracks().iter().any(|track| {
+        track.kind() == TrackKind::Audio && track.clips().iter().any(|clip| !clip.muted())
+    }) {
         render_pool(project, path, SAMPLE_RATE)?
     } else {
         AudioPool::default()
@@ -99,15 +109,21 @@ pub(super) fn report(project: &Project, path: Option<&Path>) -> Result<Value> {
     let mut rows = Vec::new();
     let mut skipped = Vec::new();
     for track in project.tracks() {
-        let clips = ordered_clips(track);
+        let clips = track.clips();
         if project.is_kit_track(track) {
             skipped.extend(
                 std::iter::once(track.id())
-                    .chain(clips.iter().map(|clip| clip.id()))
+                    .chain(clips.iter().map(Clip::id))
                     .map(|target| json!({"target": target, "track": track.id(), "reason": "kit"})),
             );
             continue;
         }
+        let (muted, clips): (Vec<_>, Vec<_>) = clips.iter().partition(|clip| clip.muted());
+        skipped.extend(
+            muted
+                .iter()
+                .map(|clip| json!({"target": clip.id(), "track": track.id(), "reason": "muted"})),
+        );
         if track.kind() == TrackKind::Notes {
             let bins = note_bins(clips.iter().copied());
             add_weighted(&mut overall, &bins, 60.0 / project.tempo());
@@ -151,12 +167,6 @@ pub(super) fn report(project: &Project, path: Option<&Path>) -> Result<Value> {
         reply["scale"] = json!(scale.to_string());
     }
     Ok(reply)
-}
-
-fn ordered_clips(track: &Track) -> Vec<&Clip> {
-    let mut clips: Vec<_> = track.clips().iter().collect();
-    clips.sort_by_key(|clip| (clip.start(), clip.id()));
-    clips
 }
 
 fn add_weighted(total: &mut [f64; 12], bins: &[f64; 12], seconds: f64) {

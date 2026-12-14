@@ -307,9 +307,11 @@ impl Timeline {
         selected: Option<&str>,
         tempo: f64,
     ) -> Result<Option<TimelineAction>, ValueError> {
-        let Some(index) = tracks.iter().position(|track| Some(track.id()) == selected) else {
-            return Ok(None);
-        };
+        let index = tracks.iter().position(|track| Some(track.id()) == selected);
+        if matches!(shortcut, Shortcut::MuteClips) {
+            return Ok(self.mute_clips(tracks, index));
+        }
+        let Some(index) = index else { return Ok(None) };
         let track = &tracks[index];
         let clip = self.chosen_clip(track);
         if matches!(shortcut, Shortcut::Enter) {
@@ -403,6 +405,28 @@ impl Timeline {
             _ => return Ok(None),
         };
         Ok(Some(action))
+    }
+
+    fn mute_clips(&self, tracks: &[Arc<Track>], selected: Option<usize>) -> Option<TimelineAction> {
+        let clips = self.selected_clips(tracks, selected);
+        let toggle = |clip: &Clip| Command::ClipMute {
+            clip: clip.id().to_owned(),
+            on: None,
+        };
+        match clips.as_slice() {
+            [] => None,
+            [(_, clip)] => Some(TimelineAction::run(toggle(clip))),
+            _ => Some(TimelineAction::Run(
+                Request::Batch(
+                    clips
+                        .into_iter()
+                        .enumerate()
+                        .map(|(line, (_, clip))| (line + 1, toggle(clip)))
+                        .collect(),
+                ),
+                AfterCommand::Stay,
+            )),
+        }
     }
 
     fn enter(

@@ -136,6 +136,35 @@ fn paints_cached_waveform_and_replaces_it_with_a_missing_label() {
 }
 
 #[test]
+fn d_disables_and_dims_the_selected_audio_clip_then_restores_it() {
+    let (_dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[fixture().to_str().unwrap(), "--length", "1"],
+    );
+    let mut ui = frame(&handle);
+    let rect = audio_rect(&ui);
+    click(&mut ui, rect.center());
+    let palette = Palette::default();
+    let colour = palette.track_colour("t2");
+    assert!(waveform_lines(&ui, rect, colour) > 0);
+
+    press(&mut ui, Modifiers::NONE, Key::D);
+    assert!(handle.snapshot().clip("c1").unwrap().1.muted());
+    assert_eq!(handle.snapshot().tracks()[1].clips().len(), 1);
+    assert!(
+        audio_rects(&ui, palette.mix(palette.mix(colour, 0.28), 0.35)).any(|body| body == rect)
+    );
+    assert_eq!(waveform_lines(&ui, rect, colour), 0);
+
+    press(&mut ui, Modifiers::NONE, Key::D);
+    assert!(!handle.snapshot().clip("c1").unwrap().1.muted());
+    assert_eq!(audio_rect(&ui), rect);
+    assert!(waveform_lines(&ui, rect, colour) > 0);
+}
+
+#[test]
 fn audio_shortcuts_open_gain_prompt_and_refuse_the_roll() {
     let (_dir, handle) = saved_session();
     let mut ui = frame(&handle);

@@ -805,7 +805,7 @@ pub(crate) fn clip_list(
                 let mut row = json!({
                     "id": clip.id(), "track": track.id(), "start": clip.start().beats(),
                     "length": clip.length().beats(), "span": clip.span().beats(), "loops": clip.loops(),
-                    "end": clip.end().beats(), "notes": clip.notes().len(),
+                    "end": clip.end().beats(), "notes": clip.notes().len(), "muted": clip.muted(),
                 });
                 if let Some(audio) = clip.audio() {
                     row["file"] = json!(audio.file());

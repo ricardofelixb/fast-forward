@@ -67,8 +67,8 @@ fn lists_clips_by_track_then_start_and_shows_only_the_requested_track() {
     assert_eq!(state["tracks"][0]["clips"][0]["span_ticks"], 15360);
     run(&mut saved(dir, &["clip", "span", "c1", "10"]));
 
-    let lead = json!({"id": "c1", "track": "t1", "start": 8.5, "length": 4.0, "span": 10.0, "loops": 3, "end": 18.5, "notes": 1});
-    let bass = json!({"id": "c2", "track": "t2", "start": 0.0, "length": 2.0, "span": 2.0, "loops": 1, "end": 2.0, "notes": 0});
+    let lead = json!({"muted": false, "id": "c1", "track": "t1", "start": 8.5, "length": 4.0, "span": 10.0, "loops": 3, "end": 18.5, "notes": 1});
+    let bass = json!({"muted": false, "id": "c2", "track": "t2", "start": 0.0, "length": 2.0, "span": 2.0, "loops": 1, "end": 2.0, "notes": 0});
     assert_eq!(
         json_run(&mut saved(dir, &["clip", "list"])),
         json!({"clips": [lead, bass]})
@@ -128,6 +128,34 @@ fn lists_audio_track_kinds_and_clip_files() {
         text.contains("kick.wav -2 st +15 c  fade in 0.5b"),
         "{text}"
     );
+}
+
+#[test]
+fn disabling_a_clip_updates_queries_and_silences_track_measurement() {
+    let dir = project(&["lead"]);
+    let dir = dir.path();
+    run(&mut saved(dir, &["note", "add", "t1", "C4", "0", "2"]));
+    let measure = || json_run(&mut saved(dir, &["measure", "--track", "t1"]));
+    assert!(measure()["peak_dbfs"].is_number());
+    // State is the saved project format, which omits a clip's default `muted: false`.
+    assert!(json_run(&mut saved(dir, &["state"]))["tracks"][0]["clips"][0]["muted"].is_null());
+    run(&mut saved(dir, &["clip", "mute", "c1"]));
+    assert_eq!(
+        json_run(&mut saved(dir, &["clip", "list"]))["clips"][0]["muted"],
+        true
+    );
+    assert_eq!(
+        json_run(&mut saved(dir, &["state"]))["tracks"][0]["clips"][0]["muted"],
+        true
+    );
+    assert!(
+        String::from_utf8(run(&mut saved(dir, &["clip", "list"])))
+            .unwrap()
+            .contains("muted")
+    );
+    assert_eq!(measure()["peak_dbfs"], Value::Null);
+    run(&mut saved(dir, &["clip", "mute", "c1", "off"]));
+    assert!(measure()["peak_dbfs"].is_number());
 }
 
 #[test]

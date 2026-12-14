@@ -1407,6 +1407,8 @@ fn list_clips(data: Value) -> Result<()> {
         span: f64,
         loops: u32,
         notes: usize,
+        #[serde(default)]
+        muted: bool,
         file: Option<String>,
         #[serde(default)]
         pitch_cents: i32,
@@ -1470,6 +1472,11 @@ fn list_clips(data: Value) -> Result<()> {
                     },
                 ),
                 fades,
+                if clip.muted {
+                    "muted".into()
+                } else {
+                    String::new()
+                },
             ]
         }),
     )

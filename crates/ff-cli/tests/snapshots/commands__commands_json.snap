@@ -2013,6 +2013,42 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward clip mute c1",
+      "group": "clip",
+      "kind": "edit",
+      "name": "clip mute",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "On or off; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Set or toggle clip mute",
+      "undoable": true
+    },
+    {
       "example": "fast-forward clip remove c1",
       "group": "clip",
       "kind": "edit",

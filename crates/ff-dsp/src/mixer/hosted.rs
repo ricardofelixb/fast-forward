@@ -156,7 +156,8 @@ impl Hosted {
                     return gate.end;
                 };
                 let note = track.sounding_note_number(id, pass)?;
-                (note.note.pitch().midi() == gate.off.key
+                (!note.clip.muted()
+                    && note.note.pitch().midi() == gate.off.key
                     && frame_index(at(note.start.beats())) <= frame)
                     .then(|| note.end.beats())
             },

@@ -64,6 +64,7 @@ fast-forward click on   Enable the metronome
 fast-forward click off   Disable the metronome
 fast-forward clip add <track> <start> <length>   Add an empty clip
 fast-forward clip list [track]   List clips and their note counts
+fast-forward clip mute <clip> [on|off]   Set or toggle clip mute
 fast-forward clip remove <clip>...   Remove clips and their notes by ID
 fast-forward clip move <clip> <start> [--track T]   Move a clip and its notes
 fast-forward clip copy <clip> <start> [--track T]   Copy a clip and its notes with new IDs

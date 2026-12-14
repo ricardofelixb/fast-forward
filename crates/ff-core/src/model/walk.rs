@@ -14,6 +14,8 @@ pub struct Cursor {
 pub struct Sounding<'a> {
     /// The stored pitch, velocity and ID.
     pub note: &'a Note,
+    /// The clip that contains the stored note.
+    pub clip: &'a Clip,
     /// Zero-based pass through the clip.
     pub pass: u32,
     /// When the voice starts.
@@ -51,6 +53,7 @@ impl Track {
             ..Cursor::default()
         };
         if let Some(clip) = self.clips.get(clip)
+            && !clip.muted
             && let Some(last) = clip.notes.last()
         {
             // First pass whose last note is not before the boundary.
@@ -103,7 +106,7 @@ impl Track {
 
     fn nonempty(&self, mut cursor: Cursor) -> Cursor {
         while let Some(clip) = self.clips.get(cursor.clip) {
-            if cursor.pass < clip.loops() && !clip.notes.is_empty() {
+            if !clip.muted && cursor.pass < clip.loops() && !clip.notes.is_empty() {
                 if cursor.note >= clip.notes.len() {
                     cursor.pass += 1;
                     cursor.note = 0;
@@ -147,9 +150,10 @@ impl Clip {
         (start < self.end()).then_some(start)
     }
 
-    fn sounding<'a>(&self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
+    fn sounding<'a>(&'a self, note: &'a Note, pass: u32) -> Option<Sounding<'a>> {
         Some(Sounding {
             note,
+            clip: self,
             pass,
             start: self.sounding_start(note, pass)?,
             end: note

@@ -235,6 +235,10 @@ impl AudioLane {
         let mut passes = Vec::new();
         let mut incoming = None;
         for (index, clip) in track.clips().iter().enumerate() {
+            if clip.muted() {
+                incoming = None;
+                continue;
+            }
             let outgoing = track.clips().get(index + 1).and_then(|next| {
                 let length = duration(track.crossfade_beats(index + 1));
                 if length == 0 {

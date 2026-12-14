@@ -732,6 +732,10 @@ commands! {
     } => "clip add", Edit, "Add an empty clip", "fast-forward clip add t1 8 4";
     ClipList { track: Option<String> => param("track", TrackId, false, None, Positional, "List clips on one track; defaults to all tracks") }
         => "clip list", Query, "List clips and their note counts", "fast-forward clip list";
+    ClipMute {
+        clip: String => CLIP,
+        on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
+    } => "clip mute", Edit, "Set or toggle clip mute", "fast-forward clip mute c1";
     ClipRemove { clip: Vec<String> => param("clip", ClipId, true, None, Rest, "One or more clip IDs") }
         => "clip remove", Edit, "Remove clips and their notes by ID", "fast-forward clip remove c1";
     ClipMove {
@@ -1607,6 +1611,7 @@ impl Command {
             | Self::ClipRemove { .. }
             | Self::ClipList { .. }
             | Self::ClipLoop { .. }
+            | Self::ClipMute { .. }
             | Self::TrackList
             | Self::TrackArm { .. }
             | Self::State

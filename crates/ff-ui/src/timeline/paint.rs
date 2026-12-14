@@ -10,7 +10,7 @@ use ff_engine::{SessionHandle, Status, live::TransportStatus};
 use super::{
     Selection, Timeline,
     automation::EnvelopePaint,
-    clip_paint::ClipPainter,
+    clip_paint::{ClipPainter, ClipStyle},
     view::{Hit, Rows, View},
 };
 use crate::{Palette, motion::Motion, plugin_catalog::Plugin};
@@ -78,8 +78,10 @@ impl Timeline {
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
             let colour = palette.track_colour(track.id());
-            let clip_painter =
-                ClipPainter::new(&painter, &font, view, block, colour, state, automation);
+            let painters = [false, true].map(|muted| {
+                let style = ClipStyle::new(automation, muted);
+                ClipPainter::new(&painter, &font, view, block, colour, state, style)
+            });
             for (offset, clip) in clips[first..].iter().enumerate() {
                 if clip.start().beats() >= last_beat {
                     break;
@@ -88,7 +90,7 @@ impl Timeline {
                     .preview
                     .filter(|preview| preview.lane == index && preview.start == clip.start())
                     .and_then(|preview| preview.fade);
-                clip_painter.draw(track, first + offset, clip, fade);
+                painters[usize::from(clip.muted())].draw(track, first + offset, clip, fade);
                 if !automation {
                     draw_fade_handles(ui, &painter, view, block, clip, palette.on(colour));
                 }
