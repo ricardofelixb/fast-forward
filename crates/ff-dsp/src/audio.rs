@@ -47,7 +47,7 @@ impl ClipTransform {
             grid: swing.grid,
             amount: swing.amount.to_bits(),
             seconds_per_beat: (60.0 / tempo).to_bits(),
-            offset: (audio.offset() * duration_scale).to_bits(),
+            offset: (audio.loop_offset() * duration_scale).to_bits(),
         });
         let duration_scale = duration_scale.to_bits();
         (cents != 0 || duration_scale != 1.0_f64.to_bits() || swing.is_some()).then_some(Self {
@@ -211,6 +211,57 @@ impl Pass {
     }
 }
 
+// Use the original pass's timeline rounding when this head is a source continuation.
+// A later offset or tempo edit can instead give it a distinct source start.
+fn pass_offset_frame(clip: &Clip, audio: &AudioClip, first: bool, tempo: f64, rate: u32) -> usize {
+    let scale = audio.duration_scale(tempo);
+    let origin = audio.loop_offset();
+    if !first {
+        return frames(origin * scale, rate);
+    }
+    let phase = audio.head_phase();
+    let expected = origin + phase.beats() * audio.source_seconds_per_beat(tempo);
+    if phase != ff_core::Ticks::ZERO
+        && (expected - audio.offset()).abs() <= f64::EPSILON * expected.abs() * 4.0
+        && let Ok(start) = clip.start().checked_sub(phase)
+        && start >= ff_core::Ticks::ZERO
+    {
+        let seconds_per_beat = 60.0 / tempo;
+        let elapsed = frames(clip.start().beats() * seconds_per_beat, rate)
+            - frames(start.beats() * seconds_per_beat, rate);
+        frames(origin * scale, rate).saturating_add(elapsed)
+    } else {
+        frames(audio.offset() * scale, rate)
+    }
+}
+
+// Keep one declick envelope across a cut within a continuous source pass.
+fn push_pass(passes: &mut Vec<Pass>, pass: Pass, continuation: bool) {
+    if continuation
+        && let Some(previous) = passes.last_mut()
+        && previous.end == pass.start
+        && previous.stop == pass.start
+        && previous.outgoing.is_none()
+        && pass.incoming.is_none()
+        && previous.fade_out_frames == 0
+        && pass.fade_in_frames == 0
+        && previous.gain.to_bits() == pass.gain.to_bits()
+        && previous.curve == pass.curve
+        && Arc::ptr_eq(&previous.pcm, &pass.pcm)
+        && previous
+            .offset_frame
+            .saturating_add(pass.start - previous.start)
+            == pass.offset_frame
+    {
+        previous.end = pass.end;
+        previous.stop = pass.stop;
+        previous.fade_out_frames = pass.fade_out_frames;
+        previous.outgoing = pass.outgoing;
+    } else {
+        passes.push(pass);
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct AudioLane {
     passes: Vec<Pass>,
@@ -260,7 +311,6 @@ impl AudioLane {
             let Some(pcm) = pool.clip(audio, tempo).filter(|pcm| pcm.rate == rate) else {
                 continue;
             };
-            let offset_frame = frames(audio.offset() * audio.duration_scale(tempo), rate);
             let gain = crate::master::volume_gain(audio.gain_db());
             for pass in 0..clip.loops() {
                 let first = pass == 0;
@@ -282,19 +332,23 @@ impl AudioLane {
                     } else {
                         0
                     };
-                    passes.push(Pass {
-                        start,
-                        end,
-                        stop,
-                        offset_frame,
-                        gain,
-                        pcm: Arc::clone(pcm),
-                        fade_in_frames,
-                        fade_out_frames,
-                        curve: audio.curve(),
-                        incoming,
-                        outgoing,
-                    });
+                    push_pass(
+                        &mut passes,
+                        Pass {
+                            start,
+                            end,
+                            stop,
+                            offset_frame: pass_offset_frame(clip, audio, first, tempo, rate),
+                            gain,
+                            pcm: Arc::clone(pcm),
+                            fade_in_frames,
+                            fade_out_frames,
+                            curve: audio.curve(),
+                            incoming,
+                            outgoing,
+                        },
+                        first && audio.head_phase() != ff_core::Ticks::ZERO,
+                    );
                 }
             }
         }

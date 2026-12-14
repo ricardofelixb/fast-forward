@@ -56,7 +56,15 @@ impl TryFrom<ClipInput> for Clip {
             (None, Some(count)) => input.length.times(count),
             _ => return Err("clip must have either span_ticks or a legacy loop count"),
         };
-        if input.length <= Ticks::ZERO || span <= Ticks::ZERO || span > Self::max_span(input.length)
+        let phase = input
+            .audio
+            .as_ref()
+            .map_or(Ticks::ZERO, AudioClip::head_phase);
+        if input.length <= Ticks::ZERO
+            || phase < Ticks::ZERO
+            || phase >= input.length
+            || span <= Ticks::ZERO
+            || span > Self::max_span(input.length).minus(phase)
         {
             return Err(INVALID_CLIP);
         }
@@ -160,12 +168,23 @@ pub struct AudioSwing {
     pub amount: f64,
 }
 
+// A split can start partway through a pass. Later passes restart at the original
+// source offset; swing is also anchored there, not at the new clip edge.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct AudioHead {
+    #[serde(deserialize_with = "Ticks::deserialize_clip_length")]
+    phase: Ticks,
+    origin: f64,
+}
+
 /// A reference to audio stored outside the project file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AudioClip {
     file: String,
     seconds: f64,
     offset: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    head: Option<AudioHead>,
     gain_db: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_tempo: Option<f64>,
@@ -197,6 +216,7 @@ impl AudioClip {
             file,
             seconds,
             offset: 0.0,
+            head: None,
             gain_db: 0.0,
             source_tempo: Some(tempo),
             swing: None,
@@ -220,6 +240,9 @@ impl AudioClip {
             ));
         }
         self.offset = seconds;
+        if let Some(head) = &mut self.head {
+            head.origin = seconds;
+        }
         Ok(())
     }
 
@@ -257,9 +280,25 @@ impl AudioClip {
         self.seconds
     }
 
-    /// Returns where each pass starts within the file, in seconds.
+    /// Returns where the first pass starts within the file, in source seconds.
     pub fn offset(&self) -> f64 {
         self.offset
+    }
+
+    /// Returns the source offset for repeats and the origin of the swing grid.
+    pub fn loop_offset(&self) -> f64 {
+        self.head.as_ref().map_or(self.offset, |head| head.origin)
+    }
+
+    pub(super) fn valid_offsets(&self) -> bool {
+        (0.0..self.seconds()).contains(&self.loop_offset())
+            && self.offset.is_finite()
+            && self.offset >= 0.0
+    }
+
+    /// Returns how far the first pass has advanced into the loop, in beats.
+    pub fn head_phase(&self) -> Ticks {
+        self.head.as_ref().map_or(Ticks::ZERO, |head| head.phase)
     }
 
     /// Returns the clip gain in decibels.
@@ -377,7 +416,15 @@ impl Clip {
 
     /// Returns the number of passes that start, including a partial last pass.
     pub fn loops(&self) -> u32 {
-        self.span.passes(self.length)
+        self.span.plus(self.head_phase()).passes(self.length)
+    }
+
+    fn head_phase(&self) -> Ticks {
+        self.audio().map_or(Ticks::ZERO, AudioClip::head_phase)
+    }
+
+    pub(super) fn span_for_loops(&self, count: u32) -> Ticks {
+        self.length.times(count).minus(self.head_phase())
     }
 
     /// Returns the longest allowed span for a clip with this pass length.
@@ -387,32 +434,75 @@ impl Clip {
 
     /// Returns the timeline position of a pass boundary, capped at the clip end.
     pub fn pass_boundary(&self, pass: u32) -> Ticks {
-        self.start
-            .plus(self.length.times(pass.min(self.loops())).min(self.span))
+        if pass == 0 {
+            self.start
+        } else {
+            self.start
+                .plus(self.span_for_loops(pass.min(self.loops())).min(self.span))
+        }
     }
 
     /// Returns the shorter of the first pass and the arrangement span.
     pub fn first_pass_length(&self) -> Ticks {
-        self.length.min(self.span)
+        self.pass_boundary(1).minus(self.start)
     }
 
     /// Returns the length of the final pass, which may be partial.
     pub fn last_pass_length(&self) -> Ticks {
-        self.span.minus(self.length.times(self.loops() - 1))
+        self.end().minus(self.pass_boundary(self.loops() - 1))
+    }
+
+    fn phase_with_length(&self, length: Ticks) -> Ticks {
+        self.head_phase()
+            .rescale(self.length, length)
+            .min(length.minus(Ticks::ONE).max(Ticks::ZERO))
     }
 
     /// Returns the span after changing the pass length, keeping the same repeat ratio.
     pub fn span_with_length(&self, length: Ticks) -> Ticks {
-        length
-            .times(self.loops() - 1)
-            .plus(self.last_pass_length().rescale(self.length, length))
+        self.span
+            .plus(self.head_phase())
+            .rescale(self.length, length)
+            .minus(self.phase_with_length(length))
             .max(Ticks::ONE)
     }
 
     pub(super) fn set_window_end(&mut self, end: Ticks) {
         let length = end.minus(self.start);
         self.span = self.span_with_length(length);
+        let phase = self.phase_with_length(length);
+        if let Some(head) = self.audio.as_mut().and_then(|audio| audio.head.as_mut()) {
+            head.phase = phase;
+        }
         self.length = length;
+    }
+
+    pub(super) fn split_audio(&self, left: &mut Self, right: &mut Self, tempo: f64) {
+        let Some(audio) = self.audio() else { return };
+        let distance = left.span;
+        let position = distance.plus(audio.head_phase());
+        let phase = position.remainder(self.length);
+        let mut left_audio = audio.clone();
+        let mut right_audio = audio.clone();
+        let origin = audio.loop_offset();
+        right_audio.offset = if phase == Ticks::ZERO {
+            origin
+        } else if distance < self.first_pass_length() {
+            audio.offset() + distance.beats() * audio.source_seconds_per_beat(tempo)
+        } else {
+            origin + phase.beats() * audio.source_seconds_per_beat(tempo)
+        };
+        right_audio.head = (phase != Ticks::ZERO).then_some(AudioHead { phase, origin });
+        left_audio.fade_in = audio.fade_in.min(left.span.beats());
+        left_audio.crossfade = audio.crossfade.min(left.span.beats());
+        left_audio.fade_out = 0.0;
+        right_audio.fade_in = 0.0;
+        right_audio.crossfade = 0.0;
+        right_audio.fade_out = audio.fade_out.min(right.span.beats());
+        left.length = self.length;
+        right.length = self.length;
+        left.audio = Some(left_audio);
+        right.audio = Some(right_audio);
     }
 
     /// Returns whether the clip is disabled for playback.

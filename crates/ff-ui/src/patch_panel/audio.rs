@@ -36,7 +36,7 @@ pub(super) fn draw(
                 draw_waveform(
                     ui,
                     audio,
-                    clip.length().beats() * audio.source_seconds_per_beat(tempo),
+                    clip.first_pass_length().beats() * audio.source_seconds_per_beat(tempo),
                     track,
                     palette,
                     frame,
@@ -68,11 +68,11 @@ fn draw_waveform(
         Waveform::Cached(_) => {
             let rect = graphs::canvas(ui, 76.0, Sense::hover(), "Audio waveform", palette).rect;
             waveform.draw(
-                audio,
+                audio.gain_db(),
                 &ui.painter().with_clip_rect(rect),
                 rect,
                 palette.track_colour(track.id()),
-                |x| f64::from((x - rect.left()) / rect.width()) * source_seconds,
+                |x| audio.offset() + f64::from((x - rect.left()) / rect.width()) * source_seconds,
                 |_| 1.0,
             );
         }

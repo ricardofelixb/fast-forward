@@ -112,12 +112,13 @@ impl<'a> ClipPainter<'a> {
                     let source_seconds_per_beat =
                         audio.source_seconds_per_beat(self.state.project.tempo());
                     let pass_fades = [fade_in.filter(|_| first), fade_out.filter(|_| last)];
+                    let offset = [audio.offset(), audio.loop_offset()][pass];
                     sound.draw(
-                        audio,
+                        audio.gain_db(),
                         &painter,
                         body,
                         ink,
-                        |x| (beat_at(x) - start) * source_seconds_per_beat,
+                        |x| offset + (beat_at(x) - start) * source_seconds_per_beat,
                         |x| {
                             pass_fades
                                 .iter()

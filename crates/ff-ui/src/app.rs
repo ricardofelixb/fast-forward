@@ -1318,7 +1318,8 @@ impl App {
                         continue;
                     }
                     let (fresh, generation) = self.handle.snapshot_with_generation();
-                    let armed = self.handle.status().armed;
+                    let status = self.handle.status();
+                    let armed = status.armed;
                     let selected = self
                         .selected_index(&fresh, armed.as_deref())
                         .map(|index| fresh.tracks()[index].id())
@@ -1327,7 +1328,9 @@ impl App {
                                 .as_deref()
                                 .filter(|_| matches!(shortcut, keys::TimelineShortcut::Enter))
                         });
-                    let result = self.timeline.key(shortcut, &fresh, selected);
+                    let result =
+                        self.timeline
+                            .key(shortcut, &fresh, selected, status.transport.position);
                     self.apply_timeline(ctx, result, generation);
                     if self.prompt.active
                         || self.param_search.is_some()
@@ -2264,7 +2267,7 @@ impl App {
                     && let Some(tempo) = value.get("tempo").and_then(Value::as_f64)
                 {
                     self.message = format!("Tempo set to {tempo} BPM.");
-                } else if let Some(message) = audition_message(name, &value) {
+                } else if let Some(message) = command_result_message(name, &value) {
                     self.message = message;
                 } else if name == "save"
                     && let Some(copied @ 1..) = value["copied"].as_u64()
@@ -2339,8 +2342,13 @@ fn playback_warnings(name: &str, value: &Value) -> Option<String> {
     (!message.is_empty()).then_some(message)
 }
 
-fn audition_message(name: &str, value: &Value) -> Option<String> {
+fn command_result_message(name: &str, value: &Value) -> Option<String> {
     match name {
+        "clip split" => {
+            let left = value["left"].as_str()?;
+            let right = value["right"].as_str()?;
+            Some(format!("Split clip {left} into {left} and {right}."))
+        }
         "kit audition" | "patch audition" if value.get("pad").is_some() => {
             let kit = value["kit"].as_str().or_else(|| value["patch"].as_str())?;
             Some(if let Some(note) = value["pad"].as_u64() {

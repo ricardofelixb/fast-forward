@@ -2049,6 +2049,39 @@ exit_code: 0
       "undoable": true
     },
     {
+      "example": "fast-forward clip split c1 2",
+      "group": "clip",
+      "kind": "edit",
+      "name": "clip split",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Clip ID",
+          "max": null,
+          "min": null,
+          "name": "clip",
+          "required": true,
+          "type": "clip_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Song beat strictly inside the clip",
+          "max": null,
+          "min": null,
+          "name": "beat",
+          "required": true,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        }
+      ],
+      "summary": "Split a clip at a song beat and return both clip IDs",
+      "undoable": true
+    },
+    {
       "example": "fast-forward clip remove c1",
       "group": "clip",
       "kind": "edit",

@@ -816,6 +816,9 @@ fn edited(outcome: &Value) -> Result<()> {
             .collect::<Result<Vec<_>>>()?;
         let suffix = if ids.len() == 1 { "" } else { "s" };
         writeln!(out, "Copied {} note{suffix}: {}.", ids.len(), ids.join(" "))?;
+    } else if let (Some(left), Some(right)) = (outcome["left"].as_str(), outcome["right"].as_str())
+    {
+        writeln!(out, "Split clip {left} into {left} and {right}.")?;
     } else if let Some(clip) = outcome["clip"].as_str() {
         writeln!(out, "Added clip {clip}.")?;
     } else if let Some(tempo) = outcome["tempo"].as_f64() {

@@ -736,6 +736,10 @@ commands! {
         clip: String => CLIP,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
     } => "clip mute", Edit, "Set or toggle clip mute", "fast-forward clip mute c1";
+    ClipSplit {
+        clip: String => CLIP,
+        beat: Ticks => param("beat", Beats, true, None, Positional, "Song beat strictly inside the clip"),
+    } => "clip split", Edit, "Split a clip at a song beat and return both clip IDs", "fast-forward clip split c1 2";
     ClipRemove { clip: Vec<String> => param("clip", ClipId, true, None, Rest, "One or more clip IDs") }
         => "clip remove", Edit, "Remove clips and their notes by ID", "fast-forward clip remove c1";
     ClipMove {
@@ -1612,6 +1616,7 @@ impl Command {
             | Self::ClipList { .. }
             | Self::ClipLoop { .. }
             | Self::ClipMute { .. }
+            | Self::ClipSplit { .. }
             | Self::TrackList
             | Self::TrackArm { .. }
             | Self::State

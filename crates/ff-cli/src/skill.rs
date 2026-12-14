@@ -199,9 +199,9 @@ mod tests {
                 "track add",
             ),
             (
-                format!("{COMMANDS_OUTLINE}@ clip split\n"),
+                format!("{COMMANDS_OUTLINE}@ clip splice\n"),
                 "Unknown",
-                "clip split",
+                "clip splice",
             ),
         ] {
             let error = render_commands(&outline)

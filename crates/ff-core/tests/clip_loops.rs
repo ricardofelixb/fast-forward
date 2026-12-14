@@ -19,6 +19,76 @@ fn beat(value: f64) -> Ticks {
 }
 
 #[test]
+fn split_divides_crossing_notes_and_keeps_each_loops_playback() {
+    for (span, cut, muted, expected) in [
+        ("4", "2", false, &[(1.0, 2.0), (2.0, 3.0), (3.5, 4.0)][..]),
+        (
+            "10",
+            "6",
+            true,
+            &[
+                (1.0, 3.0),
+                (3.5, 4.0),
+                (5.0, 6.0),
+                (6.0, 7.0),
+                (7.5, 8.0),
+                (9.0, 10.0),
+            ][..],
+        ),
+    ] {
+        let mut doc = phrase();
+        edit(&mut doc, "clip loop", &["c1", "2"]).unwrap();
+        edit(&mut doc, "note add", &["t1", "C4", "1", "2"]).unwrap();
+        edit(&mut doc, "note add", &["t1", "E4", "3.5", "1"]).unwrap();
+        edit(&mut doc, "clip span", &["c1", span]).unwrap();
+        if muted {
+            edit(&mut doc, "clip mute", &["c1", "on"]).unwrap();
+        }
+        let before = doc.project().clone();
+        for edge in ["0", span] {
+            assert_eq!(
+                edit(&mut doc, "clip split", &["c1", edge])
+                    .unwrap_err()
+                    .code(),
+                "invalid_split"
+            );
+        }
+        assert_eq!(
+            serde_json::to_value(edit(&mut doc, "clip split", &["c1", cut]).unwrap()).unwrap(),
+            serde_json::json!({"left":"c1","right":"c2"})
+        );
+        let track = doc.project().track("t1").unwrap();
+        assert_eq!(track.clips()[0].end(), track.clips()[1].start());
+        assert!(track.clips().iter().all(|clip| clip.muted() == muted));
+        if muted {
+            assert!(track.sounding(Cursor::default()).is_none());
+        }
+        let mut playback = Document::new(doc.project().clone());
+        if muted {
+            for id in ["c1", "c2"] {
+                edit(&mut playback, "clip mute", &[id, "off"]).unwrap();
+            }
+        }
+        let track = playback.project().track("t1").unwrap();
+        let mut cursor = Cursor::default();
+        let mut ids = std::collections::BTreeSet::new();
+        for &(start, end) in expected {
+            let note = track.sounding(cursor).unwrap();
+            assert_eq!((note.start, note.end), (beat(start), beat(end)));
+            assert!(ids.insert(note.note.id()));
+            cursor = track.after(cursor);
+        }
+        assert!(track.sounding(cursor).is_none());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("split.ffp");
+        doc.project().save(&path).unwrap();
+        assert_eq!(&Project::load(&path).unwrap(), doc.project());
+        doc.undo().unwrap();
+        assert_eq!(&before, doc.project());
+    }
+}
+
+#[test]
 fn count_changes_the_span_in_one_undo_step() {
     let mut doc = phrase();
     edit(&mut doc, "clip loop", &["c1", "4"]).unwrap();

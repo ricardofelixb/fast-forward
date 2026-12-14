@@ -91,9 +91,9 @@ fast-forward -p song.ffp audio compare before.wav after.wav --json
 
 ## Remove the drums from bar 9
 
-Run this in a separate fresh folder. The drum clip `c1` is one bar long and plays 16 times. There is no clip split command. Shorten the loop to eight passes, copy `c1` to beat 36, the start of bar 10, then loop the copy seven times. Use the ID returned by the copy, `c4` here. If you apply these edits live as separate commands, they're separate undo steps.
+Run this in a separate fresh folder. The drum clip `c1` is one bar long and plays 16 times. Split it at beat 32 (the start of bar 9), then split the returned right clip `c4` at beat 36 (the start of bar 10). Remove `c4` to leave a gap. Batch the three edits in a live session to undo them together.
 
-Bars 1 to 8 should be absent from `changed`. The drum track is silent in bar 9, though the bass is still in the mix. Bars 10 to 16 show up in `changed` with a level change near zero: the copied notes have new IDs, so the snare has a different noise pattern.
+The drum track goes silent in bar 9, though the bass still plays. Bars outside the gap may also show small changes: splitting a repeated note clip gives its repeated notes new IDs, which can change the snare's noise pattern.
 
 <!-- run: drop-drums-remove -->
 ```sh
@@ -114,9 +114,9 @@ fast-forward -p song.ffp clip loop c3 8
 fast-forward -p song.ffp state --json
 fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json
 fast-forward -p song.ffp render before.wav --to 64 --tail 0
-fast-forward -p song.ffp clip loop c1 8
-fast-forward -p song.ffp clip copy c1 36
-fast-forward -p song.ffp clip loop c4 7
+fast-forward -p song.ffp clip split c1 32
+fast-forward -p song.ffp clip split c4 36
+fast-forward -p song.ffp clip remove c4
 fast-forward -p song.ffp state --json
 fast-forward -p song.ffp measure --track t1 --from 32 --to 36 --tail 0 --json
 fast-forward -p song.ffp render after.wav --to 64 --tail 0

@@ -218,6 +218,7 @@ impl Timeline {
         shortcut: Shortcut,
         project: &Project,
         selected: Option<&str>,
+        playhead: f64,
     ) -> Result<Option<TimelineAction>, ValueError> {
         match shortcut {
             Shortcut::Move(step) if self.in_automation_mode() => {
@@ -295,6 +296,20 @@ impl Timeline {
                     track,
                     start: Ticks::try_from(self.cursor_beat())?,
                 }))
+            }
+            Shortcut::SplitClips => {
+                let beat = Ticks::try_from(playhead)?;
+                let tracks = project.tracks();
+                let index = tracks.iter().position(|track| Some(track.id()) == selected);
+                Ok(Self::clip_edits(
+                    self.selected_clips(tracks, index)
+                        .into_iter()
+                        .filter(|(_, clip)| clip.start() < beat && beat < clip.end())
+                        .map(|(_, clip)| Command::ClipSplit {
+                            clip: clip.id().to_owned(),
+                            beat,
+                        }),
+                ))
             }
             edit => self.edit_key(edit, project.tracks(), selected, project.tempo()),
         }
@@ -408,25 +423,32 @@ impl Timeline {
     }
 
     fn mute_clips(&self, tracks: &[Arc<Track>], selected: Option<usize>) -> Option<TimelineAction> {
-        let clips = self.selected_clips(tracks, selected);
-        let toggle = |clip: &Clip| Command::ClipMute {
-            clip: clip.id().to_owned(),
-            on: None,
+        Self::clip_edits(
+            self.selected_clips(tracks, selected)
+                .into_iter()
+                .map(|(_, clip)| Command::ClipMute {
+                    clip: clip.id().to_owned(),
+                    on: None,
+                }),
+        )
+    }
+
+    fn clip_edits(mut edits: impl Iterator<Item = Command>) -> Option<TimelineAction> {
+        let first = edits.next()?;
+        let Some(second) = edits.next() else {
+            return Some(TimelineAction::run(first));
         };
-        match clips.as_slice() {
-            [] => None,
-            [(_, clip)] => Some(TimelineAction::run(toggle(clip))),
-            _ => Some(TimelineAction::Run(
-                Request::Batch(
-                    clips
-                        .into_iter()
-                        .enumerate()
-                        .map(|(line, (_, clip))| (line + 1, toggle(clip)))
-                        .collect(),
-                ),
-                AfterCommand::Stay,
-            )),
-        }
+        Some(TimelineAction::Run(
+            Request::Batch(
+                [first, second]
+                    .into_iter()
+                    .chain(edits)
+                    .enumerate()
+                    .map(|(line, command)| (line + 1, command))
+                    .collect(),
+            ),
+            AfterCommand::Stay,
+        ))
     }
 
     fn enter(

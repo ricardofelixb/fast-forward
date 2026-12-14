@@ -68,6 +68,13 @@ pub enum Outcome {
         /// The new clip's ID.
         clip: String,
     },
+    /// A clip was split into two clips on the same track.
+    ClipSplit {
+        /// The retained clip ID, before the cut.
+        left: String,
+        /// The new clip ID, from the cut onwards.
+        right: String,
+    },
     /// An audio file was imported as a clip.
     AudioImport {
         /// The audio track's ID.
@@ -855,6 +862,7 @@ impl Project {
                 clip.muted = on.unwrap_or(!clip.muted);
                 changed
             }
+            Command::ClipSplit { clip, beat } => self.split_clip(&clip, beat)?,
             Command::ClipRemove { clip } => {
                 self.remove_clips(&clip)?;
                 changed
@@ -878,7 +886,7 @@ impl Project {
                 changed
             }
             Command::ClipLoop { clip, count } => {
-                let span = self.clip(&clip)?.1.length.times(count);
+                let span = self.clip(&clip)?.1.span_for_loops(count);
                 self.set_clip_span(&clip, span)?;
                 changed
             }
@@ -1537,6 +1545,92 @@ impl Project {
         Ok(())
     }
 
+    fn split_clip(&mut self, id: &str, beat: Ticks) -> Result<Outcome, CommandError> {
+        let (track, index) = self.clip_index(id)?;
+        let clip = &self.tracks[track].clips[index];
+        if beat <= clip.start() || beat >= clip.end() {
+            return Err(CommandError::new(
+                "invalid_split",
+                format!("beat {} is not inside clip {id}.", beat.beats()),
+                "Choose a beat strictly between the clip start and end.",
+            ));
+        }
+        let mut ids = self.next_id.clone();
+        let right_id = next_id(&mut ids.clip, 'c')?;
+        let mut left = Clip::empty(id.to_owned(), clip.start(), beat.minus(clip.start()), None);
+        let mut right = Clip::empty(right_id.clone(), beat, clip.end().minus(beat), None);
+        left.muted = clip.muted;
+        right.muted = clip.muted;
+        if clip.audio().is_some() {
+            clip.split_audio(&mut left, &mut right, self.tempo());
+        } else {
+            Self::split_notes(clip, beat, &mut left, &mut right, &mut ids.note)?;
+        }
+        Arc::make_mut(&mut self.tracks[track])
+            .clips
+            .splice(index..=index, [left, right]);
+        self.next_id = ids;
+        Ok(Outcome::ClipSplit {
+            left: id.to_owned(),
+            right: right_id,
+        })
+    }
+
+    fn split_notes(
+        clip: &Clip,
+        beat: Ticks,
+        left: &mut Clip,
+        right: &mut Clip,
+        next_note: &mut u64,
+    ) -> Result<(), CommandError> {
+        let out_of_range = || {
+            CommandError::new(
+                "invalid_split",
+                format!(
+                    "splitting clip {} would put notes or clip lengths outside the supported beat range.",
+                    clip.id()
+                ),
+                "Reduce the arrangement span with fast-forward clip span first.",
+            )
+        };
+        // Materialize each pass, since only the pass at the cut has different notes.
+        if [left.length, right.length]
+            .into_iter()
+            .any(|length| length > Ticks::INPUT_LIMIT.times(2).plus(Ticks::BAR))
+        {
+            return Err(out_of_range());
+        }
+        for pass in 0..clip.loops() {
+            for note in &clip.notes {
+                let Some(sounding) = clip.sounding(note, pass) else {
+                    break;
+                };
+                let mut segment = note.clone();
+                segment.start = sounding.start;
+                if segment.start > Ticks::INPUT_LIMIT {
+                    return Err(out_of_range());
+                }
+                if pass != 0 {
+                    segment.id = next_id(next_note, 'n')?;
+                }
+                if sounding.start < beat {
+                    segment.length = sounding.end.min(beat).minus(sounding.start);
+                    left.notes.push(segment.clone());
+                    if sounding.end <= beat {
+                        continue;
+                    }
+                    segment.start = beat;
+                    segment.id = next_id(next_note, 'n')?;
+                }
+                segment.length = sounding.end.minus(segment.start);
+                right.notes.push(segment);
+            }
+        }
+        left.notes.sort_unstable_by(Note::order);
+        right.notes.sort_unstable_by(Note::order);
+        Ok(())
+    }
+
     fn copy_clip(
         &mut self,
         id: &str,
@@ -1627,7 +1721,7 @@ impl Project {
         let (track, index) = self.clip_index(id)?;
         let track = &mut self.tracks[track];
         let clip = &track.clips[index];
-        if span > Clip::max_span(clip.length) {
+        if span > clip.span_for_loops(*CLIP_LOOPS.end()) {
             return Err(CommandError::new(
                 "invalid_span",
                 format!("clip {id} cannot exceed {} passes.", CLIP_LOOPS.end()),
