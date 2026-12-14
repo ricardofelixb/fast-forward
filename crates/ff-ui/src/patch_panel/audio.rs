@@ -1096,9 +1096,10 @@ fn paint_waveform_ruler(
             palette.selection
         };
         painter.vline(x, wave_rect.y_range(), Stroke::new(1.0, line_color));
-        if is_bar || px_per_beat >= 36.0 {
+        let is_whole_beat = (song_beat - song_beat.round()).abs() < 1e-6;
+        if is_bar || (is_whole_beat && px_per_beat >= 36.0) {
             let bar = bar_number(song_beat);
-            let beat_in_bar = round_u32(rem.min(3.0)) + 1;
+            let beat_in_bar = round_u32(rem.floor().min(3.0)) + 1;
             let label = if is_bar {
                 format!("{bar}")
             } else {

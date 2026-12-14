@@ -413,22 +413,25 @@ impl EffectsPanel {
         ];
         let mut values = [None; 5];
         let mut prompt = None;
-        for (i, (name, label, current, default, scale)) in params.into_iter().enumerate() {
-            let prefix = format!("track insert compressor {track} {insert} --{name}");
-            let reset_cmd =
-                changed(current, default).map(|val| compressor_single_param(track, insert, i, val));
-            match self.pill(
-                ui, spec, name, label, current, scale, palette, prefix, reset_cmd, generation,
-            ) {
-                PillEdit::Value(v) => values[i] = Some(v),
-                PillEdit::Prompt(edit) => {
-                    if prompt.is_none() {
-                        prompt = Some(*edit);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for (i, (name, label, current, default, scale)) in params.into_iter().enumerate() {
+                let prefix = format!("track insert compressor {track} {insert} --{name}");
+                let reset_cmd = changed(current, default)
+                    .map(|val| compressor_single_param(track, insert, i, val));
+                match self.pill(
+                    ui, spec, name, label, current, scale, palette, prefix, reset_cmd, generation,
+                ) {
+                    PillEdit::Value(v) => values[i] = Some(v),
+                    PillEdit::Prompt(edit) => {
+                        if prompt.is_none() {
+                            prompt = Some(*edit);
+                        }
                     }
+                    PillEdit::None => {}
                 }
-                PillEdit::None => {}
             }
-        }
+        });
         (values, prompt)
     }
 
@@ -490,7 +493,8 @@ impl EffectsPanel {
         } else {
             format!(" {unit}")
         };
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
             let lbl = ui.label(label);
             let id = ui.make_persistent_id(name);
             let (response, outcome) = self.pills.show(
