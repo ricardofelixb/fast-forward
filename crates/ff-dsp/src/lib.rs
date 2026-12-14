@@ -486,10 +486,14 @@ impl TrackMixer {
         gain: Stereo,
         pool: &AudioPool,
     ) -> Self {
-        let last_end = track.clips().last().map(|clip| {
-            let end = clip.end().beats() * (60.0 / tempo);
-            cutoff.map_or(end, |cutoff| end.min(cutoff))
-        });
+        let last_end = track
+            .clips()
+            .iter()
+            .rfind(|clip| !clip.muted())
+            .map(|clip| {
+                let end = clip.end().beats() * (60.0 / tempo);
+                cutoff.map_or(end, |cutoff| end.min(cutoff))
+            });
         Self {
             events: Vec::new(),
             next: 0,
