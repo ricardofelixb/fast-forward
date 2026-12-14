@@ -1,6 +1,5 @@
 # Fast Forward command reference
 ## Session and files
-Create a song, open it in a live session, or save your work. Use `fast-forward batch` and `fast-forward undo` when making a series of edits.
 @ project new
 @ open
 @ serve
