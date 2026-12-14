@@ -850,6 +850,11 @@ impl Project {
                 self.clip_mut(&clip)?.set_crossfade(beats)?;
                 changed
             }
+            Command::ClipMute { clip, on } => {
+                let clip = self.clip_mut(&clip)?;
+                clip.muted = on.unwrap_or(!clip.muted);
+                changed
+            }
             Command::ClipRemove { clip } => {
                 self.remove_clips(&clip)?;
                 changed
@@ -1713,6 +1718,7 @@ impl Project {
                         start,
                         length: end.minus(start),
                         span: end.minus(start),
+                        muted: false,
                         audio: None,
                         notes: vec![event],
                     },

@@ -25,6 +25,8 @@ pub struct Clip {
     // Store exact ticks: a span can exceed the precision of a decimal beat count.
     #[serde(rename = "span_ticks", serialize_with = "Ticks::serialize_ticks")]
     pub(super) span: Ticks,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub(super) muted: bool,
     pub(super) audio: Option<AudioClip>,
     pub(super) notes: Vec<Note>,
 }
@@ -38,6 +40,8 @@ struct ClipInput {
     span_ticks: Option<i64>,
     #[serde(default, deserialize_with = "deserialize_loops")]
     loops: Option<u32>,
+    #[serde(default)]
+    muted: bool,
     #[serde(deserialize_with = "deserialize_audio")]
     audio: Option<AudioClip>,
     notes: Vec<Note>,
@@ -61,6 +65,7 @@ impl TryFrom<ClipInput> for Clip {
             start: input.start,
             length: input.length,
             span,
+            muted: input.muted,
             audio: input.audio,
             notes: input.notes,
         })
@@ -349,6 +354,7 @@ impl Clip {
             start,
             length,
             span: length,
+            muted: false,
             audio,
             notes: Vec::new(),
         }
@@ -407,6 +413,11 @@ impl Clip {
         let length = end.minus(self.start);
         self.span = self.span_with_length(length);
         self.length = length;
+    }
+
+    /// Returns whether the clip is disabled for playback.
+    pub const fn muted(&self) -> bool {
+        self.muted
     }
 
     /// Returns the audio reference for an audio clip.

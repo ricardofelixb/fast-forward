@@ -51,6 +51,7 @@ impl Track {
             ..Cursor::default()
         };
         if let Some(clip) = self.clips.get(clip)
+            && !clip.muted
             && let Some(last) = clip.notes.last()
         {
             // First pass whose last note is not before the boundary.
@@ -103,7 +104,7 @@ impl Track {
 
     fn nonempty(&self, mut cursor: Cursor) -> Cursor {
         while let Some(clip) = self.clips.get(cursor.clip) {
-            if cursor.pass < clip.loops() && !clip.notes.is_empty() {
+            if !clip.muted && cursor.pass < clip.loops() && !clip.notes.is_empty() {
                 if cursor.note >= clip.notes.len() {
                     cursor.pass += 1;
                     cursor.note = 0;
