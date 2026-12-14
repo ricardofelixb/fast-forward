@@ -6,6 +6,8 @@ Build drums and bass with editable Fast Forward notes, kits and patches. Use gen
 
 Run `fast-forward generate models --json` to find the model ID, license and maximum duration in `max_seconds`. Review the terms before the first use. Fast Forward writes the license and download progress to stderr, even with `--json`. Inference runs locally. On Linux x86-64, Fast Forward downloads ONNX Runtime on first use. On other platforms it looks for ONNX Runtime 1.31 or newer on the system loader path. `ORT_DYLIB_PATH` is only an optional override.
 
+Use `fast-forward generate models-dir --json` to read the active `path`, whether it is `configured`, and whether it `exists`. Pass an existing directory, for example `fast-forward generate models-dir /models/audio`, to save it for future runs. Relative paths are resolved from the current directory. Use `fast-forward generate models-dir --reset` to return to the default cache. These commands do not move or delete any model files. ONNX Runtime still uses the cache.
+
 ## Write the prompt from the song
 
 Read `fast-forward state --json` first. Start the prompt with `TrackType: Instrument`. Describe one isolated instrument, the genre, how the part should sound and move, the intended musical key, and the song's BPM. Write this for the part in front of you rather than reusing a fixed prompt. Leave out other instruments and vocals.

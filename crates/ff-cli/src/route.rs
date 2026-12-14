@@ -55,7 +55,10 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     if command == Command::Commands {
         return output::commands(json);
     }
-    if matches!(command, Command::Generate { .. } | Command::GenerateModels) {
+    if matches!(
+        command,
+        Command::Generate { .. } | Command::GenerateModels | Command::GenerateModelsDir { .. }
+    ) {
         return generate::route(command, project, json);
     }
     if command == Command::Blocks {

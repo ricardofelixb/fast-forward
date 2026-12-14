@@ -17,6 +17,19 @@ pub(super) fn route(command: Command, project: Option<&Path>, json: bool) -> Res
     if command == Command::GenerateModels {
         return output::generation_models(json);
     }
+    if let Command::GenerateModelsDir { path, reset } = command {
+        let dir = if let Some(path) = path {
+            let path =
+                std::path::absolute(path).context("could not resolve the models directory")?;
+            ff_generate::set_models_dir(&path)?
+        } else {
+            if reset {
+                ff_generate::reset_models_dir()?;
+            }
+            ff_generate::models_dir()?
+        };
+        return output::generation_models_dir(&dir, json);
+    }
     let result = run(command, project, |model, request| {
         ff_generate::generate(model, request, output::generation_progress())
     })?;

@@ -58,7 +58,10 @@ pub(super) fn prepare(
     model: &Model,
     progress: &mut impl FnMut(Download),
 ) -> Result<(PathBuf, File)> {
-    let dir = root()?.join("models").join(model.id).join(model.revision);
+    let dir = crate::models_dir()?
+        .path
+        .join(model.id)
+        .join(model.revision);
     let lock = lock(&dir)?;
     let agent = download_agent(Duration::from_secs(60));
     let mut announced = false;

@@ -22,6 +22,7 @@ fn fast_forward(dir: &Path, args: &[&str]) -> Command {
     let mut command = home::command_in_home(BIN, dir);
     command
         .env("HOME", dir.join("home"))
+        .env("XDG_CACHE_HOME", dir.join("cache"))
         .env("XDG_DATA_HOME", dir.join("data"))
         .env("XDG_RUNTIME_DIR", dir.join("run"))
         .env("CLAP_PATH", "")
@@ -89,6 +90,101 @@ fn generate_lists_available_models_without_a_runtime_or_song() {
     assert_eq!(model["name"], "Stable Audio 3 Medium");
     assert!(model["license"].as_str().unwrap().contains("Stability AI"));
     assert_eq!(model["max_seconds"], 380.0);
+}
+
+#[test]
+fn generate_models_dir_reports_the_default_without_creating_it() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let cache = dir.join("cache");
+    let default = cache.join("fast-forward/models");
+    let args = ["generate", "models-dir", "--json"];
+    let reply: Value = serde_json::from_slice(&run(dir, &args)).unwrap();
+    assert_eq!(
+        reply,
+        serde_json::json!({"path": default, "configured": false, "exists": false})
+    );
+    assert!(!cache.exists());
+}
+
+#[test]
+fn generate_models_dir_persists_relative_paths_and_resets() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let models = dir.join("my models");
+    let config = dir.join("config");
+    let cache = dir.join("cache");
+    let setting = config.join("fast-forward/models-dir");
+    fs::create_dir(&models).unwrap();
+    let models = models.canonicalize().unwrap();
+    let command = |extra: &[&str]| {
+        let args = [&["generate", "models-dir"][..], extra].concat();
+        fast_forward(dir, &args)
+            .env("XDG_CONFIG_HOME", &config)
+            .output()
+            .unwrap()
+    };
+    let report = |extra: &[&str]| -> Value {
+        let args = [extra, &["--json"]].concat();
+        serde_json::from_slice(&ok(&args, command(&args))).unwrap()
+    };
+
+    let configured = serde_json::json!({"path": models, "configured": true, "exists": true});
+    assert_eq!(report(&["./my models"]), configured);
+    assert_eq!(
+        fs::read_to_string(&setting).unwrap(),
+        models.to_str().unwrap()
+    );
+    let text = ok(&[], command(&[]));
+    assert_eq!(
+        text,
+        format!("{} (configured, exists)\n", models.display()).as_bytes()
+    );
+
+    let rejected = command(&["./my models", "--reset", "--json"]);
+    assert!(!rejected.status.success());
+    let error: Value = serde_json::from_slice(&rejected.stderr).unwrap();
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--reset")
+    );
+    assert_eq!(report(&[]), configured);
+
+    fs::remove_dir(&models).unwrap();
+    assert_eq!(
+        report(&[]),
+        serde_json::json!({"path": models, "configured": true, "exists": false})
+    );
+    let default = serde_json::json!({"path": cache.join("fast-forward/models"), "configured": false, "exists": false});
+    assert_eq!(report(&["--reset"]), default);
+    assert_eq!(report(&["--reset"]), default);
+    assert!(!setting.exists());
+}
+
+#[test]
+fn generate_models_dir_uses_home_when_xdg_directories_are_unset() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let args = ["generate", "models-dir", ".", "--json"];
+    let command = |args: &[&str]| {
+        fast_forward(dir, args)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_CACHE_HOME")
+            .output()
+            .unwrap()
+    };
+    ok(&args, command(&args));
+    assert!(dir.join("home/.config/fast-forward/models-dir").is_file());
+    let args = ["generate", "models-dir", "--reset", "--json"];
+    let reply: Value = serde_json::from_slice(&ok(&args, command(&args))).unwrap();
+    assert_eq!(
+        reply["path"],
+        dir.join("home/.cache/fast-forward/models")
+            .to_str()
+            .unwrap()
+    );
 }
 
 #[test]

@@ -2,9 +2,11 @@
 #![forbid(unsafe_code)]
 
 mod cache;
+mod models_dir;
 mod runtime;
 mod samel;
 
+pub use models_dir::{ModelsDir, models_dir, reset_models_dir, set_models_dir};
 pub use runtime::{prepare_cpu, prepare_cuda, prepare_gpu};
 
 use std::path::PathBuf;
