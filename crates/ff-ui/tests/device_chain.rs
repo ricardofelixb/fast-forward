@@ -1,8 +1,15 @@
 //! The Detail drawer follows the signal path, with independently collapsible devices.
 #![forbid(unsafe_code)]
 
+#[path = "../../ff-engine/tests/support/no_input.rs"]
+mod no_input;
 #[path = "fixtures/patch.rs"]
 mod patch;
+
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 
 use egui::{Key, Modifiers, Shape, vec2};
 use egui_kittest::{
@@ -156,6 +163,74 @@ fn device_meter_slots_use_the_selected_strip_and_paint_reduction_downward() {
             _ => assert_reduction(&ui, "Master Limiter gain reduction", -3.0),
         }
         ui.run();
+    }
+}
+
+#[test]
+fn detail_watches_the_first_open_eq_and_falls_back_when_live_audio_stops() {
+    let handle = ff_engine::Session::start_with_input(None, false, no_input::NoInput).unwrap();
+    for (command, args) in [
+        ("track add", &["Lead"][..]),
+        ("track add", &["Bass"]),
+        ("note add", &["t1", "C4", "0", "4"]),
+        ("loop set", &["0", "4"]),
+        ("loop on", &[]),
+        ("track insert add", &["t1", "eq"]),
+        ("track insert add", &["t1", "eq"]),
+    ] {
+        execute(&handle, command, args);
+    }
+    let mut ui = frame(&handle);
+    assert_eq!(handle.watched_eq(), None);
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
+    let watch = |id: &str| Some(("t1".into(), id.into()));
+    assert_eq!(handle.watched_eq(), watch("i1"));
+    wait_for_spectrum(&mut ui, "Track spectrum");
+    execute(&handle, "play", &[]);
+    wait_for_spectrum(&mut ui, "Live EQ spectrum");
+    execute(&handle, "stop", &[]);
+    wait_for_spectrum(&mut ui, "Track spectrum");
+    assert!(ui.query_by_label("Live EQ spectrum").is_none());
+
+    ui.query_all_by_label("Collapse EQ").next().unwrap().click();
+    ui.run();
+    assert_eq!(handle.watched_eq(), watch("i2"));
+    execute(&handle, "track insert remove", &["t1", "i2"]);
+    ui.run();
+    assert_eq!(handle.watched_eq(), None);
+    ui.get_by_label("Expand EQ").click();
+    ui.run();
+    assert_eq!(handle.watched_eq(), watch("i1"));
+    ui.get_by_label_contains("t2 Bass").click();
+    ui.run();
+    assert_eq!(handle.watched_eq(), None);
+    ui.get_by_label_contains("t1 Lead").click();
+    ui.run();
+    assert_eq!(handle.watched_eq(), watch("i1"));
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.run();
+    assert_eq!(handle.watched_eq(), None);
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.run();
+    assert_eq!(handle.watched_eq(), watch("i1"));
+    press(&mut ui, Key::I);
+    assert_eq!(handle.watched_eq(), None);
+    handle.shutdown_and_wait();
+}
+
+fn wait_for_spectrum(ui: &mut Harness<'_>, label: &str) {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        ui.step();
+        if ui.query_all_by_label(label).any(|node| {
+            node.value()
+                .is_some_and(|v| v.starts_with("31 bands; strongest:"))
+        }) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "expected audible {label}");
+        thread::sleep(Duration::from_millis(5));
     }
 }
 
