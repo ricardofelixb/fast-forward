@@ -16,7 +16,7 @@ use egui::{
 };
 use egui_kittest::{
     Harness,
-    kittest::{By, NodeT, Queryable},
+    kittest::{By, Queryable},
 };
 use ff_core::{Command, Ticks, TrackKind};
 use ff_engine::SessionHandle;
@@ -164,8 +164,36 @@ fn d_disables_and_dims_the_selected_audio_clip_then_restores_it() {
     assert!(waveform_lines(&ui, rect, colour) > 0);
 }
 
+fn drag_vertical(ui: &mut Window, from: Pos2, dy: f32, modifiers: Modifiers) {
+    let to = from + vec2(0.0, dy);
+    ui.event(Event::PointerMoved(from));
+    ui.step();
+    if modifiers != Modifiers::NONE {
+        ui.event(Event::ModifiersChanged(modifiers));
+    }
+    ui.event(Event::PointerButton {
+        pos: from,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers,
+    });
+    ui.step();
+    ui.event(Event::PointerMoved(to));
+    ui.step();
+    ui.event(Event::PointerButton {
+        pos: to,
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers,
+    });
+    if modifiers != Modifiers::NONE {
+        ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    }
+    ui.run_steps(2);
+}
+
 #[test]
-fn audio_shortcuts_open_gain_prompt_and_refuse_the_roll() {
+fn audio_shortcuts_open_gain_prompt_and_enter_opens_audio_clip_view() {
     let (_dir, handle) = saved_session();
     let mut ui = frame(&handle);
     press(&mut ui, Modifiers::SHIFT, Key::A);
@@ -183,7 +211,8 @@ fn audio_shortcuts_open_gain_prompt_and_refuse_the_roll() {
     ui.get(By::new().role(Role::TextInput).value("audio gain c1 0"));
     press(&mut ui, Modifiers::NONE, Key::Escape);
     press(&mut ui, Modifiers::NONE, Key::Enter);
-    ui.get_by_label("c1 is an audio clip.");
+    ui.get_by_label("Audio clip c1");
+    ui.get_by_label("Audio waveform");
     ui.get_by_label("bar 1  c1");
 }
 
@@ -225,8 +254,9 @@ fn pitch_shows_on_the_clip_and_steps_to_both_limits() {
     let mut ui = frame(&handle);
     let center = audio_rect(&ui).center();
     click(&mut ui, center);
-    press(&mut ui, Modifiers::NONE, Key::I);
-    ui.get_by_label("-2 st +15 c");
+    press(&mut ui, Modifiers::NONE, Key::Enter);
+    ui.get_by_label("-2 st");
+    ui.get_by_label("+15 c");
     assert!(ui.output().shapes.iter().any(|clipped| {
         matches!(&clipped.shape, Shape::Text(text) if text.galley.text() == "tone-stereo -2 st +15 c")
     }));
@@ -240,23 +270,15 @@ fn pitch_shows_on_the_clip_and_steps_to_both_limits() {
             .unwrap()
             .pitch_cents()
     };
-    ui.get_by_label("Increase pitch").click();
-    ui.run_steps(2);
+    let pos = ui.get_by_label("-2 st").rect().center();
+    drag_vertical(&mut ui, pos, -8.0, Modifiers::NONE);
     assert_eq!(pitch(), -85);
-    ui.get_by_label("-1 st +15 c");
-    for (initial, step, other, expected) in [
-        (
-            ["11", "--cents", "50"],
-            "Increase pitch",
-            "Decrease pitch",
-            1200,
-        ),
-        (
-            ["-11", "--cents", "-50"],
-            "Decrease pitch",
-            "Increase pitch",
-            -1200,
-        ),
+    ui.get_by_label("-1 st");
+    ui.get_by_label("+15 c");
+    for (initial, pill_label, dy, expected) in [
+        (["11", "--cents", "40"], "+11 st", -24.0, 1200),
+        (["-11", "--cents", "-40"], "-11 st", 24.0, -1200),
+        (["11", "--cents", "50"], "-50 c", -240.0, 1200),
     ] {
         execute(
             &handle,
@@ -264,11 +286,9 @@ fn pitch_shows_on_the_clip_and_steps_to_both_limits() {
             &[&["c1"], initial.as_slice()].concat(),
         );
         ui.step();
-        ui.get_by_label(step).click();
-        ui.run_steps(2);
+        let pos = ui.get_by_label(pill_label).rect().center();
+        drag_vertical(&mut ui, pos, dy, Modifiers::NONE);
         assert_eq!(pitch(), expected);
-        assert!(ui.get_by_label(step).accesskit_node().is_disabled());
-        assert!(!ui.get_by_label(other).accesskit_node().is_disabled());
     }
 }
 
@@ -286,6 +306,7 @@ fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
     let mut ui = frame(&handle);
     press(&mut ui, Modifiers::NONE, Key::I);
     ui.get_by_label("Oscillator waveform");
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
 
     let palette = Palette::default();
     let ink = palette.track_colour("t2");
@@ -296,7 +317,13 @@ fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
     click(&mut ui, clips[1].center());
     ui.get_by_label("Audio clip c2");
     let preview = ui.get_by_label("Audio waveform").rect();
-    assert!(waveform_lines(&ui, preview, ink) > 0);
+    assert!(
+        ui.output().shapes.iter().any(|clipped| {
+            matches!(&clipped.shape, Shape::LineSegment { points: [a, b], stroke }
+                if preview.contains(*a) && a.x.to_bits() == b.x.to_bits() && stroke.color == ink)
+        }),
+        "expected cached waveform lines inside the audio clip view"
+    );
 
     let before = handle.snapshot();
     let depth = handle.status().undo_depth;
@@ -310,14 +337,12 @@ fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
         press(&mut ui, Modifiers::NONE, Key::Escape);
     }
     assert_eq!(handle.status().undo_depth, depth);
-    for (index, label) in ["Increase gain", "Increase source start"]
-        .into_iter()
-        .enumerate()
-    {
-        let point = ui.get_by_label(label).rect().center();
-        click(&mut ui, point);
-        assert_eq!(handle.status().undo_depth, depth + index + 1);
-    }
+    let gain_pos = ui.get_by_label("+0.00 dB").rect().center();
+    drag_vertical(&mut ui, gain_pos, -8.0, Modifiers::NONE);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    let offset_pos = ui.get_by_label("0.000 s").rect().center();
+    drag_vertical(&mut ui, offset_pos, -8.0, Modifiers::NONE);
+    assert_eq!(handle.status().undo_depth, depth + 2);
     let edited = handle.snapshot();
     assert_eq!(edited.clip("c1").unwrap().1, before.clip("c1").unwrap().1);
     press(&mut ui, Modifiers::CTRL, Key::Z);
@@ -325,7 +350,7 @@ fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
     press(&mut ui, Modifiers::CTRL, Key::Z);
     assert_eq!(handle.snapshot(), before);
     execute(&handle, "audio gain", &["c2", "1"]);
-    execute(&handle, "audio offset", &["c2", "0.01"]);
+    execute(&handle, "audio offset", &["c2", "0.02"]);
     assert_eq!(handle.snapshot(), edited);
 
     fs::remove_file(dir.path().join("audio/tone-stereo.flac")).unwrap();
@@ -333,19 +358,20 @@ fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
     ui.step();
     ui.get_by_label("Missing media");
     assert!(ui.query_by_label("Audio waveform").is_none());
-    ui.get_by_label("Increase gain");
+    ui.get_by_label("+2.00 dB");
 
     let notes = ui.get_by_label_contains("t1 ").rect().center();
     click(&mut ui, notes);
-    ui.get_by_label("Oscillator waveform");
     assert!(ui.query_by_label("Audio clip c2").is_none());
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
+    ui.get_by_label("Oscillator waveform");
+    press(&mut ui, Modifiers::SHIFT, Key::Tab);
 
     // Move the timeline cursor past both clips before switching back to the audio track.
     press(&mut ui, Modifiers::NONE, Key::ArrowRight);
     let audio = ui.get_by_label_contains("t2 ").rect().center();
     click(&mut ui, audio);
     ui.get_by_label("No audio clip selected");
-    assert!(ui.query_by_label("Increase gain").is_none());
     assert!(ui.query_by_label("Audio waveform").is_none());
 }
 
@@ -355,16 +381,23 @@ fn source_start_steps_stop_before_the_end_of_a_short_file() {
     let path = wav_fixture(&dir, 800); // 0.100 s at 8 kHz.
     execute(&handle, "audio import", &[path.to_str().unwrap()]);
     let mut ui = frame(&handle);
-    press(&mut ui, Modifiers::NONE, Key::I);
     let body = audio_rect(&ui).center();
     click(&mut ui, body);
+    press(&mut ui, Modifiers::NONE, Key::Enter);
     let depth = handle.status().undo_depth;
-    for step in 1..=9 {
-        let plus = ui.get_by_label("Increase source start").rect().center();
-        click(&mut ui, plus);
-        ui.get_by_label(&format!("0.0{step}0 s"));
-        assert_eq!(handle.status().undo_depth, depth + step);
-    }
+
+    let offset_pos = ui.get_by_label("0.000 s").rect().center();
+    drag_vertical(&mut ui, offset_pos, -120.0, Modifiers::NONE);
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    let clamped = handle
+        .snapshot()
+        .clip("c1")
+        .unwrap()
+        .1
+        .audio()
+        .unwrap()
+        .offset();
+    assert!(clamped > 0.08 && clamped < 0.1, "clamped offset: {clamped}");
 
     let before = handle.snapshot();
     let endpoint = Command::parse_text("audio offset", &["c1", "0.1"]).unwrap();
@@ -372,15 +405,14 @@ fn source_start_steps_stop_before_the_end_of_a_short_file() {
         handle.execute(endpoint.into()).result.unwrap_err().code,
         "invalid_offset"
     );
-    let plus = ui.get_by_label("Increase source start").rect().center();
-    click(&mut ui, plus);
+    let offset_pos = ui.get_by_label("Source start").rect().center();
+    drag_vertical(&mut ui, offset_pos, -40.0, Modifiers::NONE);
     assert_eq!(
         handle.snapshot(),
         before,
-        "the tenth step must not edit the clip"
+        "dragging past the end of the source file must not edit the clip"
     );
-    assert_eq!(handle.status().undo_depth, depth + 9);
-    ui.get_by_label("0.090 s");
+    assert_eq!(handle.status().undo_depth, depth + 1);
 }
 
 #[test]
@@ -519,7 +551,7 @@ fn corner_handles_preview_and_commit_one_fade_each() {
     let mut ui = frame(&handle);
     let center = audio_rect(&ui).center();
     click(&mut ui, center);
-    press(&mut ui, Modifiers::NONE, Key::I);
+    press(&mut ui, Modifiers::NONE, Key::Enter);
     let clip = audio_rect(&ui);
     let fade = |side: &str| {
         let project = handle.snapshot();

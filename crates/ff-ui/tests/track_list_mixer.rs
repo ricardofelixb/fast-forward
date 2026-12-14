@@ -107,11 +107,12 @@ fn solo_toggles_in_arrangement_roll_and_inspector() {
 
     for (pane, keys) in [
         ("Arrangement", &[][..]),
-        ("Piano roll", &[Key::Enter]),
-        ("Inspector", &[Key::I, Key::Tab]),
+        ("Piano roll", &[(egui::Modifiers::NONE, Key::Enter)]),
+        ("Device view", &[(egui::Modifiers::SHIFT, Key::Tab)]),
     ] {
-        for &key in keys {
-            press(&mut ui, key);
+        for &(mods, key) in keys {
+            ui.key_press_modifiers(mods, key);
+            ui.step();
         }
         press(&mut ui, Key::S);
         let snapshot = handle.snapshot();

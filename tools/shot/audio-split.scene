@@ -17,6 +17,6 @@ key ctrl+e
 key ctrl+equal
 key ctrl+equal
 key Right
-key i
+key Return
 expect has selection
 expect has accent

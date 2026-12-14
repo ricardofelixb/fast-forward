@@ -15,6 +15,6 @@ ff audio fade c3 --out 2 --curve linear
 key Down
 key ctrl+equal
 key ctrl+equal
-key i
+key Return
 expect has selection
 expect has accent

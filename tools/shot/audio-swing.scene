@@ -13,6 +13,6 @@ ff audio offset c2 0.075
 ff tempo set 124
 ff audio swing c2 --grid 1/16 --amount 60
 key Down
-key i
+key Return
 expect has selection
 expect has accent

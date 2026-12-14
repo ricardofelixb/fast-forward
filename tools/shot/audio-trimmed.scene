@@ -14,6 +14,6 @@ ff audio offset c2 0.075
 ff tempo set 124
 key Down
 key alt+shift+Right
-key i
+key Return
 expect has selection
 expect has accent

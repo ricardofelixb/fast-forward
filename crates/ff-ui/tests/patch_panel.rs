@@ -327,6 +327,7 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     ui.set_size(vec2(320.0, 760.0));
     ui.step();
     press(&mut ui, Key::I);
+    grow_drawer(&mut ui, 16);
     ui.run();
     let depth = handle.status().undo_depth;
     let plot = ui.get_by_label("Oscillator waveform").rect().center();
@@ -374,6 +375,7 @@ fn narrow_inspector_graphs_share_edits_with_keyboard_undo_and_reopen() {
     execute(&handle, "redo", &[]);
     assert_eq!(handle.snapshot(), after_filter);
     ui.run();
+    scroll_down(&mut ui, graph.center(), -240.0);
 
     for (label, param, delta) in [
         ("Attack handle", "attack", vec2(24.0, 0.0)),
@@ -430,8 +432,14 @@ fn empty_audio_track_has_no_clip_or_instrument_controls() {
     press(&mut ui, Key::ArrowDown);
     press(&mut ui, Key::I);
     ui.run();
+    ui.get_by_label_contains("Track effects · 0");
+    for label in ["Oscillator waveform", "Routing", "New kit"] {
+        assert!(ui.query_by_label(label).is_none(), "unexpected {label}");
+    }
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.run();
     ui.get_by_label("No audio clip selected");
-    for label in ["Oscillator waveform", "Routing", "New kit", "Increase gain"] {
+    for label in ["Oscillator waveform", "Routing", "New kit", "Gain"] {
         assert!(ui.query_by_label(label).is_none(), "unexpected {label}");
     }
     assert_eq!(handle.snapshot(), before);
@@ -511,6 +519,25 @@ fn envelope_reports_playing_notes_only_for_the_audible_selected_track() {
     execute(&handle, "stop", &[]);
     ui.step();
     ui.get_by_label("IDLE");
+}
+
+fn grow_drawer(ui: &mut Harness<'_>, steps: usize) {
+    for _ in 0..steps {
+        ui.key_press_modifiers(Modifiers::ALT, Key::ArrowUp);
+        ui.step();
+    }
+}
+
+fn scroll_down(ui: &mut Harness<'_>, at: Pos2, dy: f32) {
+    ui.hover_at(at);
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(0.0, dy),
+        phase: TouchPhase::Move,
+        source: MouseWheelSource::Wheel,
+        modifiers: Modifiers::NONE,
+    });
+    ui.run_steps(4);
 }
 
 fn pointer_button(ui: &mut Harness<'_>, pos: Pos2, pressed: bool) {

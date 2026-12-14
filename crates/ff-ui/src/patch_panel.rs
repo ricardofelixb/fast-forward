@@ -1,6 +1,6 @@
 use egui::{
-    Context, Frame as Surface, Label, Margin, PointerButton, RichText, Role, ScrollArea, TextStyle,
-    TextWrapMode, Ui, WidgetInfo, WidgetText, style::ScrollAnimation,
+    Align, Context, Frame as Surface, Label, Layout, Margin, PointerButton, RichText, Role,
+    ScrollArea, TextStyle, TextWrapMode, Ui, WidgetInfo, WidgetText, style::ScrollAnimation, vec2,
 };
 use ff_core::{
     Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogId, CatalogKind,
@@ -19,11 +19,10 @@ use crate::{
     theme::show_focus,
 };
 
-mod audio;
+pub(crate) mod audio;
 mod graphs;
 pub(crate) mod kit;
-
-pub(crate) const WIDTH_CHARS: f32 = 46.0;
+pub(crate) mod pill;
 
 pub(crate) mod effects;
 pub(crate) mod return_effects;
@@ -33,7 +32,6 @@ pub(crate) const COMMANDS: &[&str] = &[BLOCK_SET, "batch", "patch new", "track p
 
 #[derive(Debug, Default)]
 pub(crate) struct PatchPanel {
-    pub(crate) visible: bool,
     pub(crate) pending: Option<FactoryEdit>,
     track: Option<String>,
     cursor: usize,
@@ -70,6 +68,7 @@ pub(crate) enum Edit {
         prefix: String,
         value: Option<String>,
         generation: Option<u64>,
+        reset: Option<pill::PillReset>,
     },
     Form(Form, Option<String>),
     SaveToLibrary(LibrarySave, Option<String>),
@@ -365,6 +364,7 @@ impl PatchPanel {
                 ),
                 value: None,
                 generation: None,
+                reset: None,
             });
         };
         let value = step(param, &block.value(param.name)?, delta, large)?;
@@ -449,13 +449,12 @@ impl PatchPanel {
         let mut action = note_track.and_then(|_| kit::toolbar(ui, is_kit, sound.is_some()));
         let mut selected = false;
         let mut edit = None;
-        ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let Some(track) = track else {
                 ui.label("No track selected");
                 return;
             };
             if track.kind() == TrackKind::Audio {
-                edit = audio::draw(ui, project.tempo(), track, palette, frame);
                 return;
             }
             let Some(item) = sound else {
@@ -528,9 +527,6 @@ impl PatchPanel {
         if !ui.input(|input| input.pointer.button_down(PointerButton::Primary)) {
             self.cancel_drag();
         }
-        if focused {
-            piano_roll::outline(ui, ui.max_rect(), palette);
-        }
         let edit = edit.or_else(|| {
             action
                 .zip(note_track)
@@ -598,50 +594,113 @@ impl PatchPanel {
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
-                if target.pad.is_some() || target.id.origin == CatalogOrigin::Factory {
-                    heading(
-                        ui,
-                        format!("{} ({})", patch.name(), target.id.origin.as_str()),
-                    );
-                } else {
-                    heading(ui, patch.name());
-                }
+                ui.horizontal_wrapped(|ui| {
+                    if target.pad.is_some() || target.id.origin == CatalogOrigin::Factory {
+                        heading(
+                            ui,
+                            format!("{} ({})", patch.name(), target.id.origin.as_str()),
+                        );
+                    } else {
+                        heading(ui, patch.name());
+                    }
+                    self.routing.draw_toggle(ui);
+                });
+                self.routing.draw_cables(ui, patch);
                 let mut index = 0;
-                for block in patch.blocks() {
+                let wide = ui.available_width() >= 420.0 && patch.blocks().len() > 1;
+                if wide {
                     ui.separator();
-                    block_heading(ui, block, palette, activity);
-                    let graph = ui
-                        .push_id(block.id(), |ui| {
-                            graphs::draw(ui, block, palette, activity, &mut self.drag)
-                        })
-                        .inner;
-                    if let Some(name) = graph.select
-                        && let Some(cursor) = block
-                            .kind()
-                            .spec()
-                            .params
-                            .iter()
-                            .filter(|param| editable(param))
-                            .position(|param| param.name == name)
-                    {
-                        self.cursor = index + cursor;
-                        self.reveal = false;
-                        selected = true;
-                    }
-                    self.draw_parameters(
-                        ui,
-                        block,
-                        palette,
-                        focused || selected,
-                        &graph.values,
-                        &mut index,
-                    );
-                    if graph.commit {
-                        change = Some((block, graph.values));
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        let count = patch.blocks().len();
+                        let col_width = ((ui.available_width()
+                            - 10.0 * (count.saturating_sub(1)) as f32)
+                            / count as f32)
+                            .clamp(168.0, 240.0);
+                        for (block_i, block) in patch.blocks().iter().enumerate() {
+                            if block_i > 0 {
+                                ui.separator();
+                            }
+                            ui.allocate_ui_with_layout(
+                                vec2(col_width, 0.0),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    ui.set_width(col_width);
+                                    let (sel, chg) = self.draw_block(
+                                        ui,
+                                        block,
+                                        palette,
+                                        focused || selected,
+                                        activity,
+                                        &mut index,
+                                    );
+                                    selected |= sel;
+                                    if chg.is_some() {
+                                        change = chg;
+                                    }
+                                },
+                            );
+                        }
+                    });
+                } else {
+                    for block in patch.blocks() {
+                        ui.separator();
+                        let (sel, chg) = self.draw_block(
+                            ui,
+                            block,
+                            palette,
+                            focused || selected,
+                            activity,
+                            &mut index,
+                        );
+                        selected |= sel;
+                        if chg.is_some() {
+                            change = chg;
+                        }
                     }
                 }
-                self.routing.draw(ui, patch);
             });
+        (selected, change)
+    }
+
+    fn draw_block<'a>(
+        &mut self,
+        ui: &mut Ui,
+        block: &'a Block,
+        palette: &Palette,
+        focused: bool,
+        activity: graphs::Activity,
+        index: &mut usize,
+    ) -> (bool, Option<(&'a Block, graphs::Values)>) {
+        let mut selected = false;
+        block_heading(ui, block, palette, activity);
+        let graph = ui
+            .push_id(block.id(), |ui| {
+                graphs::draw(ui, block, palette, activity, &mut self.drag)
+            })
+            .inner;
+        if let Some(name) = graph.select
+            && let Some(cursor) = block
+                .kind()
+                .spec()
+                .params
+                .iter()
+                .filter(|param| editable(param))
+                .position(|param| param.name == name)
+        {
+            self.cursor = *index + cursor;
+            self.reveal = false;
+            selected = true;
+        }
+        self.draw_parameters(
+            ui,
+            block,
+            palette,
+            focused || selected,
+            &graph.values,
+            index,
+        );
+        let change = graph.commit.then_some((block, graph.values));
         (selected, change)
     }
 
@@ -680,8 +739,7 @@ struct Routing {
 }
 
 impl Routing {
-    fn draw(&mut self, ui: &mut Ui, patch: &Patch) {
-        ui.separator();
+    fn draw_toggle(&mut self, ui: &mut Ui) {
         let icon = if self.open { '▾' } else { '▸' };
         let response = ui.button(format!("{icon} Routing"));
         if response.clicked() {
@@ -692,6 +750,12 @@ impl Routing {
         });
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_expanded(self.open));
+        if std::mem::take(&mut self.reveal) {
+            response.scroll_to_me_animation(Some(Align::TOP), ScrollAnimation::none());
+        }
+    }
+
+    fn draw_cables(&self, ui: &mut Ui, patch: &Patch) {
         if self.open {
             if patch.cables().is_empty() {
                 ui.label("No cables");
@@ -699,9 +763,6 @@ impl Routing {
             for cable in patch.cables() {
                 ui.label(cable_text(patch, cable));
             }
-        }
-        if std::mem::take(&mut self.reveal) {
-            response.scroll_to_me_animation(Some(egui::Align::TOP), ScrollAnimation::none());
         }
     }
 }

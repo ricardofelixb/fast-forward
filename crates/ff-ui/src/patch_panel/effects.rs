@@ -4,15 +4,20 @@ mod spectrum;
 
 use std::ops::RangeInclusive;
 
-use egui::{Context, DragValue, Id, Key, PointerButton, Response, RichText, ScrollArea, Ui};
+use egui::{Context, Id, Key, Response, RichText, ScrollArea, Ui};
 use ff_core::{
-    Command, CommandSpec, DetectorSource, Insert, InsertEffect, InsertKind, ParamType, Project,
-    Track,
+    Command, CommandSpec, CompressorSettings, DetectorSource, Insert, InsertEffect, InsertKind,
+    ParamType, Project, Track,
 };
 
 use crate::{
     Palette,
-    patch_panel::{Edit, Frame, graphs::Drag, plugin_details},
+    patch_panel::{
+        Edit, Frame,
+        graphs::Drag,
+        pill::{PillOutcome, PillReset, PillScale, PillState},
+        plugin_details,
+    },
     plugin_catalog::Plugin,
     settings::{Dropdown, choice},
     theme::show_focus,
@@ -27,11 +32,15 @@ pub(crate) struct EffectsPanel {
     selected: Option<String>,
     band: usize,
     graph_drag: Option<Drag>,
-    number_drag: Option<(Id, f64)>,
+    pills: PillState,
     spectrum: spectrum::Spectrum,
 }
 
 impl EffectsPanel {
+    pub(crate) fn is_open(&self) -> bool {
+        self.open
+    }
+
     pub(crate) fn focus(&mut self) {
         self.open = true;
         self.focus_header = true;
@@ -52,17 +61,17 @@ impl EffectsPanel {
 
     pub(crate) fn keyboard(&mut self, ctx: &Context) -> bool {
         let graph = &mut self.graph_drag;
-        let number = &mut self.number_drag;
+        let pills = &mut self.pills;
         self.controls
-            .keyboard(ctx, graph.is_some() || number.is_some(), || {
+            .keyboard(ctx, graph.is_some() || pills.active(), || {
                 *graph = None;
-                *number = None;
+                pills.cancel_drag();
             })
     }
 
     fn cancel_gesture(&mut self) -> bool {
         let graph = self.graph_drag.take();
-        self.number_drag.take().is_some() || graph.is_some()
+        self.pills.cancel_drag() || graph.is_some()
     }
 
     pub(crate) fn draw(
@@ -101,7 +110,7 @@ impl EffectsPanel {
             self.cancel_gesture();
         }
         self.controls.ids.clear();
-        let max_height = ui.available_height() * 0.66;
+        let max_height = ui.available_height();
         let edit = egui::Frame::new()
             .fill(palette.lighter_background)
             .inner_margin(6)
@@ -141,7 +150,6 @@ impl EffectsPanel {
         if !ui.input(|input| input.pointer.primary_down()) {
             self.cancel_gesture();
         }
-        ui.separator();
         edit
     }
 
@@ -156,64 +164,8 @@ impl EffectsPanel {
         let inserts = track.inserts();
         let plugins = frame.plugins.effects(frame.handle);
         let command = |command| Edit::Insert(command, frame.generation);
-        let mut index = inserts
-            .iter()
-            .position(|insert| Some(insert.id()) == self.selected.as_deref())
-            .unwrap_or_else(|| {
-                self.selected = inserts.first().map(|insert| insert.id().to_owned());
-                self.band = 0;
-                0
-            });
-        if inserts.is_empty() {
-            ui.label("No inserts");
-        }
-        for (i, insert) in inserts.iter().enumerate() {
-            let kind = match insert.effect() {
-                InsertEffect::Eq { .. } => "EQ",
-                InsertEffect::Compressor { .. } => "Compressor",
-                InsertEffect::Clap(sound) => {
-                    let id = sound.clap_id();
-                    Plugin::name_for(plugins, id).unwrap_or(id)
-                }
-            };
-            if self
-                .controls
-                .row(ui, insert.id(), i, i == index, kind, insert.bypassed())
-                .clicked()
-            {
-                index = i;
-                self.select(insert.id());
-                self.controls.dropdown.dismiss(ui.ctx());
-            }
-        }
-        let menu_width = ui.available_width();
-        let add = ui
-            .horizontal_wrapped(|ui| {
-                let eq = self.button(ui, "Add EQ");
-                let compressor = self.button(ui, "Add compressor");
-                let plugin =
-                    self.controls
-                        .pick(ui, "Add plugin…", "Add plugin…", |ui, opening| {
-                            ui.set_width(menu_width);
-                            plugin_choices(ui, plugins, opening)
-                        });
-                let (kind, plugin) = if let Some(plugin) = plugin {
-                    (InsertKind::Clap, Some(plugin.to_owned()))
-                } else if eq {
-                    (InsertKind::Eq, None)
-                } else if compressor {
-                    (InsertKind::Compressor, None)
-                } else {
-                    return None;
-                };
-                Some(Command::InsertAdd {
-                    track: track.id().to_owned(),
-                    kind,
-                    plugin,
-                })
-            })
-            .inner
-            .map(command);
+        let index = self.insert_list(ui, inserts, plugins);
+        let add = self.add_insert_bar(ui, track, plugins).map(command);
         let insert = inserts.get(index);
         self.spectrum
             .update(ui.ctx(), project, track.id(), insert, frame);
@@ -227,11 +179,16 @@ impl EffectsPanel {
                 .inner
                 .map(command);
             let edit = match insert.effect() {
-                InsertEffect::Eq { bands } => self
-                    .eq(ui, track.id(), insert.id(), palette, bands)
-                    .map(command),
+                InsertEffect::Eq { bands } => self.eq(
+                    ui,
+                    track.id(),
+                    insert.id(),
+                    palette,
+                    bands,
+                    frame.generation,
+                ),
                 InsertEffect::Compressor { .. } => {
-                    self.compressor(ui, project, track, insert).map(command)
+                    self.compressor(ui, project, track, insert, palette, frame.generation)
                 }
                 InsertEffect::Clap(sound) => {
                     let id = sound.clap_id();
@@ -250,6 +207,77 @@ impl EffectsPanel {
                 }
             };
             add.or(actions).or(edit)
+        })
+        .inner
+    }
+
+    fn insert_list(&mut self, ui: &mut Ui, inserts: &[Insert], plugins: &[Plugin]) -> usize {
+        let mut index = inserts
+            .iter()
+            .position(|insert| Some(insert.id()) == self.selected.as_deref())
+            .unwrap_or_else(|| {
+                self.selected = inserts.first().map(|insert| insert.id().to_owned());
+                self.band = 0;
+                0
+            });
+        if inserts.is_empty() {
+            ui.label("No inserts");
+        } else {
+            ui.horizontal_wrapped(|ui| {
+                for (i, insert) in inserts.iter().enumerate() {
+                    let kind = match insert.effect() {
+                        InsertEffect::Eq { .. } => "EQ",
+                        InsertEffect::Compressor { .. } => "Compressor",
+                        InsertEffect::Clap(sound) => {
+                            let id = sound.clap_id();
+                            Plugin::name_for(plugins, id).unwrap_or(id)
+                        }
+                    };
+                    if self
+                        .controls
+                        .row(ui, insert.id(), i, i == index, kind, insert.bypassed())
+                        .clicked()
+                    {
+                        index = i;
+                        self.select(insert.id());
+                        self.controls.dropdown.dismiss(ui.ctx());
+                    }
+                }
+            });
+        }
+        index
+    }
+
+    fn add_insert_bar(
+        &mut self,
+        ui: &mut Ui,
+        track: &Track,
+        plugins: &[Plugin],
+    ) -> Option<Command> {
+        let menu_width = ui.available_width();
+        ui.horizontal_wrapped(|ui| {
+            let eq = self.button(ui, "Add EQ");
+            let compressor = self.button(ui, "Add compressor");
+            let plugin = self
+                .controls
+                .pick(ui, "Add plugin…", "Add plugin…", |ui, opening| {
+                    ui.set_width(menu_width);
+                    plugin_choices(ui, plugins, opening)
+                });
+            let (kind, plugin) = if let Some(plugin) = plugin {
+                (InsertKind::Clap, Some(plugin.to_owned()))
+            } else if eq {
+                (InsertKind::Eq, None)
+            } else if compressor {
+                (InsertKind::Compressor, None)
+            } else {
+                return None;
+            };
+            Some(Command::InsertAdd {
+                track: track.id().to_owned(),
+                kind,
+                plugin,
+            })
         })
         .inner
     }
@@ -303,7 +331,9 @@ impl EffectsPanel {
         project: &Project,
         track: &Track,
         insert: &Insert,
-    ) -> Option<Command> {
+        palette: &Palette,
+        generation: u64,
+    ) -> Option<Edit> {
         let InsertEffect::Compressor {
             settings,
             detector: source,
@@ -311,14 +341,107 @@ impl EffectsPanel {
         else {
             return None;
         };
+        let (values, prompt_edit) =
+            self.compressor_pills(ui, track.id(), insert.id(), *settings, palette, generation);
+        let detector = self.detector_picker(ui, project, track, source);
+        let [threshold_db, ratio, attack_ms, release_ms, makeup_db] = values;
+        let commit = (values.iter().any(Option::is_some) || detector.is_some()).then(|| {
+            Edit::Insert(
+                Command::InsertCompressor {
+                    track: track.id().to_owned(),
+                    insert: insert.id().to_owned(),
+                    threshold_db,
+                    ratio,
+                    attack_ms,
+                    release_ms,
+                    makeup_db,
+                    detector,
+                },
+                generation,
+            )
+        });
+        commit.or(prompt_edit)
+    }
+
+    fn compressor_pills(
+        &mut self,
+        ui: &mut Ui,
+        track: &str,
+        insert: &str,
+        settings: CompressorSettings,
+        palette: &Palette,
+        generation: u64,
+    ) -> ([Option<f64>; 5], Option<Edit>) {
         let spec = effect_spec("track insert compressor");
-        let mut value =
-            |name, label, current, step| self.number(ui, spec, name, label, current, step);
-        let threshold_db = value("threshold-db", "Threshold", settings.threshold_db, 0.1);
-        let ratio = value("ratio", "Ratio", settings.ratio, 0.1);
-        let attack_ms = value("attack-ms", "Attack", settings.attack_ms, 0.1);
-        let release_ms = value("release-ms", "Release", settings.release_ms, 1.0);
-        let makeup_db = value("makeup-db", "Makeup", settings.makeup_db, 0.1);
+        let defaults = CompressorSettings::default();
+        let params = [
+            (
+                "threshold-db",
+                "Threshold",
+                settings.threshold_db,
+                defaults.threshold_db,
+                PillScale::linear(0.5, 0.1),
+            ),
+            (
+                "ratio",
+                "Ratio",
+                settings.ratio,
+                defaults.ratio,
+                PillScale::linear(0.2, 0.05),
+            ),
+            (
+                "attack-ms",
+                "Attack",
+                settings.attack_ms,
+                defaults.attack_ms,
+                PillScale::log(180.0, 0.1, 0.05),
+            ),
+            (
+                "release-ms",
+                "Release",
+                settings.release_ms,
+                defaults.release_ms,
+                PillScale::log(180.0, 1.0, 0.5),
+            ),
+            (
+                "makeup-db",
+                "Makeup",
+                settings.makeup_db,
+                defaults.makeup_db,
+                PillScale::linear(0.5, 0.1),
+            ),
+        ];
+        let mut values = [None; 5];
+        let mut prompt = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for (i, (name, label, current, default, scale)) in params.into_iter().enumerate() {
+                let prefix = format!("track insert compressor {track} {insert} --{name}");
+                let reset_cmd = changed(current, default)
+                    .map(|val| compressor_single_param(track, insert, i, val));
+                match self.pill(
+                    ui, spec, name, label, current, scale, palette, prefix, reset_cmd, generation,
+                ) {
+                    PillEdit::Value(v) => values[i] = Some(v),
+                    PillEdit::Prompt(edit) => {
+                        if prompt.is_none() {
+                            prompt = Some(*edit);
+                        }
+                    }
+                    PillEdit::None => {}
+                }
+            }
+        });
+        (values, prompt)
+    }
+
+    fn detector_picker(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        track: &Track,
+        source: &DetectorSource,
+    ) -> Option<DetectorSource> {
         let label = match source {
             DetectorSource::Internal => "Internal".to_owned(),
             DetectorSource::Track(id) => project
@@ -326,8 +449,7 @@ impl EffectsPanel {
                 .map_or_else(|_| id.clone(), detector_label),
         };
         ui.label("Detector");
-        let detector = self
-            .controls
+        self.controls
             .pick(ui, "Detector source", &label, |ui, opening| {
                 let internal = *source == DetectorSource::Internal;
                 let mut next = choice(ui, internal, "Internal", opening && internal)
@@ -343,72 +465,101 @@ impl EffectsPanel {
                     }
                 }
                 next.filter(|next| next != source)
-            });
-        ([threshold_db, ratio, attack_ms, release_ms, makeup_db]
-            .iter()
-            .any(Option::is_some)
-            || detector.is_some())
-        .then(|| Command::InsertCompressor {
-            track: track.id().to_owned(),
-            insert: insert.id().to_owned(),
-            threshold_db,
-            ratio,
-            attack_ms,
-            release_ms,
-            makeup_db,
-            detector,
-        })
+            })
     }
 
-    fn number(
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "pill helper wraps label, spec bounds, scale, prompt prefix, and reset command"
+    )]
+    pub(super) fn pill(
         &mut self,
         ui: &mut Ui,
         spec: &CommandSpec,
         name: &str,
         label: &str,
         current: f64,
-        step: f64,
-    ) -> Option<f64> {
+        scale: PillScale,
+        palette: &Palette,
+        prefix: String,
+        reset_command: Option<Command>,
+        generation: u64,
+    ) -> PillEdit {
         let (range, unit) = bounds(spec, name);
-        ui.horizontal_wrapped(|ui| {
-            let label = ui.label(label);
-            let id = ui.next_auto_id();
-            // The registry sees only the released value, never the drag preview.
-            let pending = self.number_drag.filter(|(active, _)| *active == id);
-            let mut value = pending.map_or(current, |(_, value)| value);
-            let suffix = if name == "ratio" {
-                ":1".to_owned()
-            } else {
-                format!(" {unit}")
-            };
-            let response = ui
-                .add(
-                    DragValue::new(&mut value)
-                        .range(range)
-                        .speed(step)
-                        .custom_formatter(|value, _| value.to_string())
-                        .suffix(suffix)
-                        .update_while_editing(false),
-                )
-                .labelled_by(label.id);
+        let suffix = if name == "ratio" {
+            ":1".to_owned()
+        } else if unit.is_empty() {
+            String::new()
+        } else {
+            format!(" {unit}")
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let lbl = ui.label(label);
+            let id = ui.make_persistent_id(name);
+            let (response, outcome) = self.pills.show(
+                ui,
+                id,
+                Some(lbl.id),
+                current,
+                range,
+                scale,
+                84.0,
+                palette,
+                |value| format!("{value}{suffix}"),
+            );
             self.controls.control(ui, &response);
-            let primary = PointerButton::Primary;
-            if response.dragged_by(primary) {
-                if response.drag_started_by(primary) || pending.is_some() {
-                    self.number_drag = Some((id, value));
+            match outcome {
+                PillOutcome::None => PillEdit::None,
+                PillOutcome::Commit(value) => {
+                    changed(current, value).map_or(PillEdit::None, PillEdit::Value)
                 }
-                None
-            } else if response.drag_stopped_by(primary) {
-                pending.and_then(|_| changed(current, value))
-            } else if response.dragged() || response.drag_stopped() {
-                // DragValue also changes for non-primary drags. Discard those values.
-                None
-            } else {
-                changed(current, value)
+                PillOutcome::Prompt { rect, pos, time } => {
+                    PillEdit::Prompt(Box::new(Edit::Prompt {
+                        prefix,
+                        value: Some(current.to_string()),
+                        generation: Some(generation),
+                        reset: Some(PillReset {
+                            rect,
+                            pos,
+                            time,
+                            command: reset_command,
+                            generation: Some(generation),
+                            second_down: false,
+                        }),
+                    }))
+                }
+                PillOutcome::PromptKeyboard => PillEdit::Prompt(Box::new(Edit::Prompt {
+                    prefix,
+                    value: Some(current.to_string()),
+                    generation: Some(generation),
+                    reset: None,
+                })),
             }
         })
         .inner
     }
+}
+
+fn compressor_single_param(track: &str, insert: &str, index: usize, value: f64) -> Command {
+    let mut vals = [None; 5];
+    vals[index] = Some(value);
+    Command::InsertCompressor {
+        track: track.to_owned(),
+        insert: insert.to_owned(),
+        threshold_db: vals[0],
+        ratio: vals[1],
+        attack_ms: vals[2],
+        release_ms: vals[3],
+        makeup_db: vals[4],
+        detector: None,
+    }
+}
+
+pub(super) enum PillEdit {
+    None,
+    Value(f64),
+    Prompt(Box<Edit>),
 }
 
 #[derive(Debug, Default)]
