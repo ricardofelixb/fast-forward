@@ -1,5 +1,5 @@
 # Fast Forward command reference
-## Session and files
+## Sessions, files and project inspection
 @ project new
 @ open
 @ serve
@@ -8,7 +8,6 @@
 @ undo
 @ redo
 @ tempo set
-## Reading the project
 @ status
 @ state
 @ track list
