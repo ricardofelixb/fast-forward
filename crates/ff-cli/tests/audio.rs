@@ -830,6 +830,49 @@ fn prepares_each_import_in_a_batch_and_reports_the_failed_line() {
 }
 
 #[test]
+fn muted_audio_clips_do_not_extend_the_default_render_range() {
+    let dir = tempdir().unwrap();
+    let path = dir.path();
+    project_fixture::save_empty(&path.join("song.ffp"));
+    fs::copy(
+        Path::new(FIXTURES).join("tone-mono.wav"),
+        path.join("loop.wav"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| ff(path, &[&["-p", "song.ffp"], args].concat());
+    let read = |args: &[&str]| -> Value {
+        serde_json::from_slice(&ok(run(&[args, &["--json"]].concat()))).unwrap()
+    };
+    let render = |file| read(&["render", file, "--tail", "0"]);
+    let measure = || read(&["measure", "--track", "t1"]);
+    let overview = || read(&["overview"]);
+    ok(run(&["tempo", "set", "120"]));
+    ok(run(&["audio", "import", "loop.wav"]));
+    ok(run(&["clip", "loop", "c1", "4"]));
+    let baseline = measure();
+    assert_eq!(baseline["to"], 4.0);
+    assert!(baseline["rms_dbfs"].is_number());
+
+    ok(run(&["clip", "copy", "c1", "32"]));
+    ok(run(&["clip", "mute", "c2", "on"]));
+    let rendered = render("audible.wav");
+    let measured = measure();
+    let summary = overview();
+    assert_eq!(
+        (&rendered["duration_s"], &measured["to"], &summary["bars"]),
+        (&json!(2.0), &json!(4.0), &json!(1))
+    );
+    assert_eq!(measured, baseline);
+
+    ok(run(&["clip", "mute", "c1", "on"]));
+    let silent = render("silent.wav");
+    assert_eq!(silent["duration_s"], 0.1);
+    assert!(silent["peak_dbfs"].is_null());
+    assert_eq!(measure()["to"], 0.0);
+    assert_eq!(overview()["bars"], 0);
+}
+
+#[test]
 fn source_tempo_round_trips_and_legacy_clips_keep_native_speed() {
     let dir = tempdir().unwrap();
     let path = dir.path();
