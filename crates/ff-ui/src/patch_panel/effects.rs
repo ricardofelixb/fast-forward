@@ -1,4 +1,4 @@
-//! Track inserts share the session registry with the CLI, independent of the inspector below.
+//! Track insert cards and editing controls shared with the bus device chains.
 mod eq;
 mod spectrum;
 
@@ -14,6 +14,7 @@ use crate::{
     Palette,
     patch_panel::{
         Edit, Frame,
+        device_chain::{self, Card, Chain},
         graphs::Drag,
         pill::{PillOutcome, PillReset, PillScale, PillState},
         plugin_details,
@@ -25,8 +26,8 @@ use crate::{
 
 #[derive(Debug, Default)]
 pub(crate) struct EffectsPanel {
-    open: bool,
-    focus_header: bool,
+    focus_chain: bool,
+    reveal: Option<String>,
     controls: ChainControls,
     stamp: Option<(u64, u64, String)>,
     selected: Option<String>,
@@ -37,19 +38,13 @@ pub(crate) struct EffectsPanel {
 }
 
 impl EffectsPanel {
-    pub(crate) fn is_open(&self) -> bool {
-        self.open
-    }
-
     pub(crate) fn focus(&mut self) {
-        self.open = true;
-        self.focus_header = true;
+        self.focus_chain = true;
         self.controls.engaged = true;
     }
 
     pub(crate) fn select(&mut self, id: &str) {
-        self.selected = Some(id.to_owned());
-        self.band = 0;
+        self.reveal = Some(id.to_owned());
         self.cancel_gesture();
     }
 
@@ -74,236 +69,198 @@ impl EffectsPanel {
         self.pills.cancel_drag() || graph.is_some()
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "track chain needs the device strip, track, project, and current frame"
+    )]
     pub(crate) fn draw(
         &mut self,
         ui: &mut Ui,
-        project: &Project,
-        track: Option<&Track>,
-        palette: &Palette,
-        frame: &Frame<'_>,
-    ) -> Option<Edit> {
-        let stamp = (frame.generation, frame.status.revision);
-        let Some(track) = track else {
-            self.hide(ui.ctx());
-            return None;
-        };
-        if self
-            .stamp
-            .as_ref()
-            .is_none_or(|(generation, _, id)| (*generation, id.as_str()) != (stamp.0, track.id()))
-        {
-            self.selected = None;
-            self.band = 0;
-            self.controls.dropdown.dismiss(ui.ctx());
-        }
-        if self
-            .stamp
-            .as_ref()
-            .is_none_or(|(generation, revision, id)| {
-                (*generation, *revision, id.as_str()) != (stamp.0, stamp.1, track.id())
-            })
-        {
-            self.stamp = Some((stamp.0, stamp.1, track.id().to_owned()));
-            self.cancel_gesture();
-        }
-        if !ui.is_enabled() {
-            self.cancel_gesture();
-        }
-        self.controls.ids.clear();
-        let max_height = ui.available_height();
-        let edit = egui::Frame::new()
-            .fill(palette.lighter_background)
-            .inner_margin(6)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let arrow = if self.open { "▾" } else { "▸" };
-                let header = ui.button(
-                    RichText::new(format!("{arrow} Track effects · {}", track.inserts().len()))
-                        .strong(),
-                );
-                self.controls.control(ui, &header);
-                if std::mem::take(&mut self.focus_header) {
-                    header.request_focus();
-                }
-                if header.clicked() {
-                    self.open = !self.open;
-                    self.cancel_gesture();
-                    self.controls.dropdown.dismiss(ui.ctx());
-                }
-                if !self.open || ui.available_width() < 90.0 {
-                    self.spectrum.hide();
-                    return None;
-                }
-                ScrollArea::vertical()
-                    .id_salt(("inserts", stamp.0, track.id()))
-                    .max_height((max_height - header.rect.height() - 12.0).max(0.0))
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        ui.push_id((stamp.0, track.id()), |ui| {
-                            self.chain(ui, project, track, palette, frame)
-                        })
-                        .inner
-                    })
-                    .inner
-            })
-            .inner;
-        if !ui.input(|input| input.pointer.primary_down()) {
-            self.cancel_gesture();
-        }
-        edit
-    }
-
-    fn chain(
-        &mut self,
-        ui: &mut Ui,
+        chain: Chain<'_>,
         project: &Project,
         track: &Track,
         palette: &Palette,
         frame: &Frame<'_>,
     ) -> Option<Edit> {
+        let stamp = (frame.generation, frame.status.revision, track.id());
+        let previous = self
+            .stamp
+            .as_ref()
+            .map(|(generation, revision, id)| (*generation, *revision, id.as_str()));
+        if previous.is_none_or(|(generation, _, id)| (generation, id) != (stamp.0, stamp.2)) {
+            self.selected = None;
+            self.controls.dropdown.dismiss(ui.ctx());
+        }
+        if previous != Some(stamp) || !ui.is_enabled() {
+            self.stamp = Some((stamp.0, stamp.1, stamp.2.to_owned()));
+            self.cancel_gesture();
+        }
+        self.controls.ids.clear();
         let inserts = track.inserts();
         let plugins = frame.plugins.effects(frame.handle);
-        let command = |command| Edit::Insert(command, frame.generation);
-        let index = self.insert_list(ui, inserts, plugins);
-        let add = self.add_insert_bar(ui, track, plugins).map(command);
-        let insert = inserts.get(index);
+        let focus = std::mem::take(&mut self.focus_chain);
+        let reveal = self.reveal.take();
+        let eq = inserts.iter().find(|insert| {
+            matches!(insert.effect(), InsertEffect::Eq { .. })
+                && !device_chain::collapsed(ui, insert.id())
+        });
         self.spectrum
-            .update(ui.ctx(), project, track.id(), insert, frame);
-        let Some(insert) = insert else {
-            return add;
-        };
-        ui.push_id(insert.id(), |ui| {
-            ui.separator();
-            let actions = ui
-                .horizontal_wrapped(|ui| self.actions(ui, track, insert, index))
-                .inner
-                .map(command);
-            let edit = match insert.effect() {
-                InsertEffect::Eq { bands } => self.eq(
+            .update(ui.ctx(), project, track.id(), eq, frame);
+        let mut edit = None;
+        for (index, insert) in inserts.iter().enumerate() {
+            let title = match insert.effect() {
+                InsertEffect::Eq { .. } => "EQ",
+                InsertEffect::Compressor { .. } => "Compressor",
+                InsertEffect::Clap(sound) => {
+                    let id = sound.clap_id();
+                    Plugin::name_for(plugins, id).unwrap_or(id)
+                }
+            };
+            let width = if matches!(insert.effect(), InsertEffect::Eq { .. }) {
+                360.0
+            } else {
+                224.0
+            };
+            let (toggle, action, body) = chain.card(
+                ui,
+                Card {
+                    id: insert.id(),
+                    title,
+                    width,
+                    bypassed: insert.bypassed(),
+                },
+                self,
+                |ui, panel| panel.actions(ui, track, insert, index, title, palette),
+                |ui, panel| {
+                    ScrollArea::vertical()
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            panel.device(ui, project, track, insert, palette, frame)
+                        })
+                        .inner
+                },
+            );
+            self.controls.control(ui, &toggle);
+            if (focus && index == 0) || reveal.as_deref() == Some(insert.id()) {
+                toggle.request_focus();
+                toggle.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
+            }
+            if toggle.clicked() {
+                self.cancel_gesture();
+                self.controls.dropdown.dismiss(ui.ctx());
+            }
+            edit = edit
+                .or_else(|| {
+                    action
+                        .flatten()
+                        .map(|command| Edit::Insert(command, frame.generation))
+                })
+                .or(body.flatten());
+        }
+        let add = chain.surface(ui, 106.0, |ui| {
+            if focus && inserts.is_empty() {
+                let trigger = Dropdown::trigger_id(ui, "Add effect…");
+                ui.memory_mut(|memory| memory.request_focus(trigger));
+            }
+            self.add_insert(ui, track, plugins)
+        });
+        if !ui.input(|input| input.pointer.primary_down()) {
+            self.cancel_gesture();
+        }
+        edit.or_else(|| add.map(|command| Edit::Insert(command, frame.generation)))
+    }
+
+    fn device(
+        &mut self,
+        ui: &mut Ui,
+        project: &Project,
+        track: &Track,
+        insert: &Insert,
+        palette: &Palette,
+        frame: &Frame<'_>,
+    ) -> Option<Edit> {
+        match insert.effect() {
+            InsertEffect::Eq { bands } => {
+                let id = ui.make_persistent_id("selected band");
+                self.band = ui.data(|data| data.get_temp(id).unwrap_or(0));
+                let edit = self.eq(
                     ui,
                     track.id(),
                     insert.id(),
                     palette,
                     bands,
                     frame.generation,
-                ),
-                InsertEffect::Compressor { .. } => {
-                    self.compressor(ui, project, track, insert, palette, frame.generation)
-                }
-                InsertEffect::Clap(sound) => {
-                    let id = sound.clap_id();
-                    let name = Plugin::name_for(plugins, id);
-                    plugin_details(
-                        ui,
-                        name,
-                        id,
-                        "Run plugin list --kind effect to find installed effects. \
-                         Remove this insert or bypass it.",
-                    );
-                    (name.is_some() && self.button(ui, "Open editor")).then(|| Edit::OpenPlugin {
+                );
+                ui.data_mut(|data| data.insert_temp(id, self.band));
+                edit
+            }
+            InsertEffect::Compressor { .. } => {
+                self.compressor(ui, project, track, insert, palette, frame.generation)
+            }
+            InsertEffect::Clap(sound) => {
+                let id = sound.clap_id();
+                let name = Plugin::name_for(frame.plugins.effects(frame.handle), id);
+                plugin_details(
+                    ui,
+                    name,
+                    id,
+                    "Run plugin list --kind effect to find installed effects. \
+                     Remove this insert or bypass it.",
+                );
+                (name.is_some() && self.controls.button(ui, "Open editor")).then(|| {
+                    Edit::OpenPlugin {
                         target: insert.id().into(),
                         generation: frame.generation,
-                    })
-                }
-            };
-            add.or(actions).or(edit)
-        })
-        .inner
-    }
-
-    fn insert_list(&mut self, ui: &mut Ui, inserts: &[Insert], plugins: &[Plugin]) -> usize {
-        let mut index = inserts
-            .iter()
-            .position(|insert| Some(insert.id()) == self.selected.as_deref())
-            .unwrap_or_else(|| {
-                self.selected = inserts.first().map(|insert| insert.id().to_owned());
-                self.band = 0;
-                0
-            });
-        if inserts.is_empty() {
-            ui.label("No inserts");
-        } else {
-            ui.horizontal_wrapped(|ui| {
-                for (i, insert) in inserts.iter().enumerate() {
-                    let kind = match insert.effect() {
-                        InsertEffect::Eq { .. } => "EQ",
-                        InsertEffect::Compressor { .. } => "Compressor",
-                        InsertEffect::Clap(sound) => {
-                            let id = sound.clap_id();
-                            Plugin::name_for(plugins, id).unwrap_or(id)
-                        }
-                    };
-                    if self
-                        .controls
-                        .row(ui, insert.id(), i, i == index, kind, insert.bypassed())
-                        .clicked()
-                    {
-                        index = i;
-                        self.select(insert.id());
-                        self.controls.dropdown.dismiss(ui.ctx());
                     }
-                }
-            });
+                })
+            }
         }
-        index
     }
 
-    fn add_insert_bar(
-        &mut self,
-        ui: &mut Ui,
-        track: &Track,
-        plugins: &[Plugin],
-    ) -> Option<Command> {
-        let menu_width = ui.available_width();
-        ui.horizontal_wrapped(|ui| {
-            let eq = self.button(ui, "Add EQ");
-            let compressor = self.button(ui, "Add compressor");
-            let plugin = self
-                .controls
-                .pick(ui, "Add plugin…", "Add plugin…", |ui, opening| {
-                    ui.set_width(menu_width);
-                    plugin_choices(ui, plugins, opening)
-                });
-            let (kind, plugin) = if let Some(plugin) = plugin {
-                (InsertKind::Clap, Some(plugin.to_owned()))
-            } else if eq {
-                (InsertKind::Eq, None)
-            } else if compressor {
-                (InsertKind::Compressor, None)
-            } else {
-                return None;
-            };
-            Some(Command::InsertAdd {
-                track: track.id().to_owned(),
-                kind,
-                plugin,
-            })
+    fn add_insert(&mut self, ui: &mut Ui, track: &Track, plugins: &[Plugin]) -> Option<Command> {
+        let (kind, plugin) =
+            self.controls
+                .pick(ui, "Add effect…", "+ Add effect", |ui, opening| {
+                    let eq = choice(ui, false, "Add EQ", opening);
+                    let compressor = choice(ui, false, "Add compressor", false);
+                    ui.separator();
+                    super::heading(ui, "Plugins");
+                    plugin_choices(ui, plugins, false)
+                        .map(|id| (InsertKind::Clap, Some(id.to_owned())))
+                        .or_else(|| eq.then_some((InsertKind::Eq, None)))
+                        .or_else(|| compressor.then_some((InsertKind::Compressor, None)))
+                })?;
+        Some(Command::InsertAdd {
+            track: track.id().to_owned(),
+            kind,
+            plugin,
         })
-        .inner
     }
 
-    fn button(&mut self, ui: &mut Ui, label: &str) -> bool {
-        self.controls.button(ui, label)
-    }
-
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "header controls act on a specific insert and use its displayed title"
+    )]
     fn actions(
         &mut self,
         ui: &mut Ui,
         track: &Track,
         insert: &Insert,
         index: usize,
+        title: &str,
+        palette: &Palette,
     ) -> Option<Command> {
         let track_id = || track.id().to_owned();
         let id = || insert.id().to_owned();
+        let on = !insert.bypassed();
+        let bypass = device_chain::power(ui, &mut self.controls, title, on, palette);
         let reorder = self.controls.reorder(
             ui,
             index,
             track.inserts().len(),
             ["Move insert earlier", "Move insert later"],
         );
-        let on = !insert.bypassed();
-        let bypass = self.button(ui, if on { "Bypass" } else { "Enable" });
-        let remove = self.button(ui, "Remove insert");
+        let remove = device_chain::remove(ui, &mut self.controls, "Remove insert");
         reorder
             .map(|position| Command::InsertMove {
                 track: track_id(),
@@ -653,12 +610,13 @@ impl ChainControls {
     ) -> Option<usize> {
         let mut next = None;
         for (enabled, arrow, label, position) in [
-            (index > 0, "↑", labels[0], index),
-            (index + 1 < len, "↓", labels[1], index + 2),
+            (index > 0, "←", labels[0], index),
+            (index + 1 < len, "→", labels[1], index + 2),
         ] {
             let response = ui
                 .add_enabled(enabled, egui::Button::new(arrow))
-                .accessible_name(label);
+                .accessible_name(label)
+                .on_hover_text(label);
             if self.control(ui, &response) {
                 next = Some(position);
             }

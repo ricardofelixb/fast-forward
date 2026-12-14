@@ -24,6 +24,7 @@ mod graphs;
 pub(crate) mod kit;
 pub(crate) mod pill;
 
+pub(crate) mod device_chain;
 pub(crate) mod effects;
 pub(crate) mod return_effects;
 
