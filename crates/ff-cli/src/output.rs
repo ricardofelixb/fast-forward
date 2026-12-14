@@ -189,12 +189,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         write_warnings(&mut data)?;
     }
     match command {
-        "state" => {
-            let revision = data["revision"]
-                .as_u64()
-                .context("missing state revision")?;
-            state(&serde_json::from_value(data)?, revision, json)
-        }
+        "state" if !json => state(&serde_json::from_value(data)?),
         "patch show" => patches::show(data, json),
         "measure" => measured(&serde_json::from_value(data)?, json),
         "spectrum" => spectrum(&serde_json::from_value(data)?, json),
@@ -1076,12 +1071,8 @@ fn status(status: &Status, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
+fn state(project: &Project) -> Result<()> {
     let mut out = io::stdout().lock();
-    if json {
-        project.write_json(out, Some(revision))?;
-        return Ok(());
-    }
     writeln!(out, "{} at {} BPM", project.name(), project.tempo())?;
     if let Some(scale) = project.scale() {
         writeln!(out, "Scale: {scale}")?;
@@ -1407,6 +1398,8 @@ fn list_clips(data: Value) -> Result<()> {
         span: f64,
         loops: u32,
         notes: usize,
+        #[serde(default)]
+        muted: bool,
         file: Option<String>,
         #[serde(default)]
         pitch_cents: i32,
@@ -1470,6 +1463,11 @@ fn list_clips(data: Value) -> Result<()> {
                     },
                 ),
                 fades,
+                if clip.muted {
+                    "muted".into()
+                } else {
+                    String::new()
+                },
             ]
         }),
     )

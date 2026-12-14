@@ -27,10 +27,11 @@ Track IDs follow position (`t1`, `t2`, …). `track move` takes a one-based fina
 @ track move
 @ track remove
 ## Clips and notes
-In the timeline, Shift+click adds or removes clips from the selection. Ctrl+C copies, Ctrl+X cuts, and Ctrl+V pastes at the playhead on the selected track, keeping gaps in time and between tracks. Destination tracks must match the copied clip kinds. Alt+drag a clip body to duplicate it. Ctrl snaps clip drags and automation point edits to beats. Plain C toggles the click.
+In the timeline, Shift+click adds or removes clips from the selection. Ctrl+C copies, Ctrl+X cuts, and Ctrl+V pastes at the playhead on the selected track, keeping gaps in time and between tracks. Destination tracks must match the copied clip kinds. Ctrl+D duplicates a clip after its span; Alt+drag duplicates at the drop point. D toggles mute on selected clips. `clip mute c1 on` disables playback without changing content; use `off` to enable or omit the setting to toggle. `clip list --json` and `state --json` show `muted`. Ctrl snaps clip drags and automation point edits to beats. Plain C toggles the click.
 @ clip add
 @ clip move
 @ clip copy
+@ clip mute
 @ clip length
 @ clip span
 @ clip loop
@@ -48,7 +49,7 @@ Set the song's scale without changing notes or audio. `state --json` includes `s
 @ scale clear
 @ scale check
 @ scale fix
-Use `scale detect c1 --json` for the key and confidence of one clip or track. It reads stored notes or one pass of trimmed audio, not the rendered instrument or mix. Use `scale report --json` for all track and clip IDs in `rows` and `skipped` (kits). `overall` estimates a song key from the played durations without counting track summaries twice. With a song scale set, `match` is `same`, `relative` (same pitch classes, different root), `near` (one changed degree), `clash`, or `unknown` if there is no reliable key. Note rows also count `off_scale` stored notes. Without a song scale, use `overall` to choose one.
+Use `scale detect c1 --json` for the key and confidence of one clip or track. It reads stored notes or one pass of trimmed audio, not the rendered instrument or mix. Track detection excludes muted clips; you can still inspect them by ID. `scale report --json` lists kits and muted clips under `skipped`. `overall` estimates a song key from the played durations without counting track summaries twice. With a song scale set, `match` is `same`, `relative` (same pitch classes, different root), `near` (one changed degree), `clash`, or `unknown` if there is no reliable key. Note rows also count `off_scale` stored notes. Without a song scale, use `overall` to choose one.
 @ scale detect
 @ scale report
 Use `audio scale FILE --json` without a project to estimate a file's major or minor key and tuning offset in cents from A4 = 440 Hz. The reply includes ranked alternatives and a 12-bin chroma histogram starting at C when spectral peaks are found. A `null` root means no reliable key was detected. Confidence measures the lead over keys with different notes, not a probability.
@@ -143,7 +144,7 @@ Use automation when a mix or sound setting should change over the course of the 
 @ automation remove
 @ automation clear
 ## Audio files
-`audio tempo FILE` estimates a file's BPM without editing the song. See [Audio clips and tempo](sound-and-mix.md#audio-clips-and-tempo) to set or clear a clip's source tempo. `clip list --json` and the clip's `audio` object in `state --json` include `source_tempo` only when set. `audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`. Swing works on recorded clips with `audio swing` and on MIDI with `note swing`. Both take `--grid 1/8` or `--grid 1/16` and a 0 to 100 percent amount. Audio swing delays odd steps from the source offset on each pass without changing clip length or pitch. Set `--amount 0` to turn it off. `clip list --json` and the `audio` object in `state --json` include `swing` with `grid` and `amount` when set.
+`audio tempo FILE` estimates a file's BPM without editing the song. See [Audio clips and tempo](sound-and-mix.md#audio-clips-and-tempo) to set or clear a clip's source tempo. `clip list --json` and the clip's `audio` object in `state --json` include `source_tempo` only when set. `audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap or muted neighbor leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`. Swing works on recorded clips with `audio swing` and on MIDI with `note swing`. Both take `--grid 1/8` or `--grid 1/16` and a 0 to 100 percent amount. Audio swing delays odd steps from the source offset on each pass without changing clip length or pitch. Set `--amount 0` to turn it off. `clip list --json` and the `audio` object in `state --json` include `swing` with `grid` and `amount` when set.
 @ audio info
 @ audio tempo
 @ audio import

@@ -179,14 +179,14 @@ fn muted_clips_are_excluded_from_track_analysis_but_can_be_inspected() {
         success(root, &format!("clip mute {clip} on"));
         assert_eq!(reply(root, &format!("scale detect {clip}")), before);
         assert_eq!(
-            reply(root, &format!("scale detect {track}"))["confidence"],
+            reply(root, &format!("scale detect {track}"))["root"],
             Value::Null
         );
     }
     assert!(reply(root, "measure --track t2")["peak_dbfs"].is_null());
     fs::remove_file(root.join("client/medley.wav")).unwrap();
     assert!(reply(root, "measure")["peak_dbfs"].is_null());
-    assert!(reply(root, "scale report")["overall"]["confidence"].is_null());
+    assert!(reply(root, "scale report")["overall"]["root"].is_null());
     assert_eq!(run(root, "scale detect c2").status.code(), Some(1));
 }
 
