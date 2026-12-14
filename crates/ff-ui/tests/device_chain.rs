@@ -40,14 +40,15 @@ fn track_cards_follow_signal_order_and_keep_power_off_the_instrument() {
     ui.run();
     let collapsed = ui.get_by_label("Expand EQ");
     assert!(collapsed.rect().width() < ui.get_by_label("Collapse Compressor").rect().width());
-    collapsed.click();
-    ui.run();
     ui.get_by_label("Bypass EQ").click();
     ui.run();
     assert!(handle.snapshot().tracks()[0].inserts()[0].bypassed());
     ui.get_by_label("Enable EQ").click();
     ui.run();
     assert!(!handle.snapshot().tracks()[0].inserts()[0].bypassed());
+    ui.get_by_label("Expand EQ").click();
+    ui.run();
+    ui.get_by_label("Collapse EQ");
 }
 
 #[test]
