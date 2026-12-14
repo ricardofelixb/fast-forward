@@ -118,17 +118,8 @@ impl Timeline {
                     palette.foreground,
                 );
             }
-            if !automation
-                && let Some(range) = &self.time_range
-                && range.tracks.contains(&track.key())
-            {
-                let body = block.with_min_y(rows.strip_bottom(block));
-                let band = if body.is_positive() { body } else { block };
-                let span = span_rect(view, band, range.start.beats(), range.end.beats());
-                if span.is_positive() {
-                    painter.rect_filled(span, 0, palette.accent.gamma_multiply(0.25));
-                    painter.rect_stroke(span, 0, (2.0, palette.accent), StrokeKind::Inside);
-                }
+            if !automation {
+                self.draw_time_range(&painter, block, rows, track, palette.accent);
             }
             if let Some((lane_index, clip, point)) = hover
                 && lane_index == index
@@ -160,6 +151,30 @@ impl Timeline {
             }
         }
         self.draw_foreground(&painter, pane, rows, ruler, state);
+    }
+
+    fn draw_time_range(
+        &self,
+        painter: &Painter,
+        block: Rect,
+        rows: Rows,
+        track: &Track,
+        accent: Color32,
+    ) {
+        let Some(range) = self
+            .time_range
+            .as_ref()
+            .filter(|range| range.tracks.contains(&track.key()))
+        else {
+            return;
+        };
+        let body = block.with_min_y(rows.strip_bottom(block));
+        let band = if body.is_positive() { body } else { block };
+        let span = span_rect(self.view, band, range.start.beats(), range.end.beats());
+        if span.is_positive() {
+            painter.rect_filled(span, 0, accent.gamma_multiply(0.25));
+            painter.rect_stroke(span, 0, (2.0, accent), StrokeKind::Inside);
+        }
     }
 
     fn draw_clip_selection<'a>(

@@ -7,6 +7,7 @@ use ff_engine::Request;
 use super::{
     ClipAnchor, Clipboard, TimeRange, Timeline,
     audio::{self, FadeEdit, Trim},
+    range,
     view::{ClipPart, Hit, Rows, View, clip_at},
 };
 use crate::keys::TimelineShortcut as Shortcut;
@@ -314,36 +315,46 @@ impl Timeline {
                     start: Ticks::try_from(self.cursor_beat())?,
                 }))
             }
-            Shortcut::SplitClips => {
-                if let Some(range) = self.time_range.clone() {
-                    return Ok(self.split_range(project, &range));
-                }
-                let beat = Ticks::try_from(playhead)?;
-                let tracks = project.tracks();
-                let index = tracks.iter().position(|track| Some(track.id()) == selected);
-                Ok(Self::clip_edits(
-                    self.selected_clips(tracks, index)
-                        .into_iter()
-                        .filter(|(_, clip)| clip.start() < beat && beat < clip.end())
-                        .map(|(_, clip)| Command::ClipSplit {
-                            clip: clip.id().to_owned(),
-                            beat,
-                        }),
-                ))
+            edit if self.time_range.is_some()
+                && matches!(
+                    edit,
+                    Shortcut::SplitClips | Shortcut::Remove | Shortcut::MuteClips | Shortcut::Copy
+                ) =>
+            {
+                Ok(self.range_key(edit, project))
             }
-            Shortcut::Remove if self.time_range.is_some() => {
-                let range = self.time_range.clone();
-                Ok(range.and_then(|range| self.remove_range(project, &range)))
-            }
-            Shortcut::MuteClips if self.time_range.is_some() => {
-                let range = self.time_range.clone();
-                Ok(range.and_then(|range| self.mute_range(project, &range)))
-            }
-            Shortcut::Copy if self.time_range.is_some() => {
-                let range = self.time_range.clone();
-                Ok(range.and_then(|range| self.duplicate_range(project, &range)))
-            }
+            Shortcut::SplitClips => self.split_at_playhead(project.tracks(), selected, playhead),
             edit => self.edit_key(edit, project.tracks(), selected, project.tempo()),
+        }
+    }
+
+    fn split_at_playhead(
+        &self,
+        tracks: &[Arc<Track>],
+        selected: Option<&str>,
+        playhead: f64,
+    ) -> Result<Option<TimelineAction>, ValueError> {
+        let beat = Ticks::try_from(playhead)?;
+        let index = tracks.iter().position(|track| Some(track.id()) == selected);
+        Ok(Self::clip_edits(
+            self.selected_clips(tracks, index)
+                .into_iter()
+                .filter(|(_, clip)| clip.start() < beat && beat < clip.end())
+                .map(|(_, clip)| Command::ClipSplit {
+                    clip: clip.id().to_owned(),
+                    beat,
+                }),
+        ))
+    }
+
+    fn range_key(&mut self, shortcut: Shortcut, project: &Project) -> Option<TimelineAction> {
+        let range = self.time_range.clone()?;
+        match shortcut {
+            Shortcut::SplitClips => range::split_range(self, project, &range),
+            Shortcut::Remove => range::remove_range(project, &range),
+            Shortcut::MuteClips => range::mute_range(project, &range),
+            Shortcut::Copy => range::duplicate_range(project, &range),
+            _ => None,
         }
     }
 

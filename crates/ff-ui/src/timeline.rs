@@ -9,7 +9,6 @@ mod paint;
 mod range;
 pub mod view;
 
-pub(crate) use clip_paint::strip_height;
 pub(crate) use clipboard::Clipboard;
 pub(crate) use input::{AfterCommand, PointAction, TimelineAction};
 pub(crate) use paint::PaintState;
@@ -89,6 +88,12 @@ impl Default for Timeline {
 }
 
 impl Timeline {
+    pub(crate) fn escape(&mut self) {
+        if !self.clear_time_range() {
+            self.leave_automation_mode();
+        }
+    }
+
     pub(crate) fn clear_time_range(&mut self) -> bool {
         self.time_range.take().is_some()
     }
@@ -170,9 +175,10 @@ impl Timeline {
         self.width = pane.width();
     }
 
-    pub(crate) fn rows(&self, height: f32, preferred: f32, strip: f32) -> Rows {
+    pub(crate) fn rows(&self, ui: &egui::Ui, height: f32, preferred: f32) -> Rows {
         let ruler = preferred.min(height / (MIN_LANES + 1) as f32);
-        Rows::new(ruler, (ruler * self.row_scale).min(height - ruler)).with_strip(strip)
+        Rows::new(ruler, (ruler * self.row_scale).min(height - ruler))
+            .with_strip(clip_paint::strip_height(ui))
     }
 
     pub(crate) fn cursor_beat(&self) -> f64 {

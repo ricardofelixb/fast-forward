@@ -760,11 +760,10 @@ impl App {
                 let lanes = timeline_pane.with_max_y(buses.top());
                 let height = lanes.height();
                 self.timeline.layout(lanes, char_width);
-                let strip = timeline::strip_height(ui);
-                let mut rows = self.timeline.rows(height, preferred, strip);
+                let mut rows = self.timeline.rows(ui, height, preferred);
                 let scroll = if self.pane_input_enabled() && ui.rect_contains_pointer(pane) {
                     let scroll = self.timeline.wheel(ui, lanes, rows);
-                    rows = self.timeline.rows(height, preferred, strip);
+                    rows = self.timeline.rows(ui, height, preferred);
                     scroll
                 } else {
                     0.0
@@ -1123,11 +1122,7 @@ impl App {
             Some(Action::Escape) if self.focus == Focus::Mixer => {
                 self.toggle_mixer();
             }
-            Some(Action::Escape) => {
-                if !self.timeline.clear_time_range() {
-                    self.timeline.leave_automation_mode();
-                }
-            }
+            Some(Action::Escape) => self.timeline.escape(),
             None => {}
         }
     }
@@ -2064,42 +2059,7 @@ impl App {
                 )
                 .then_some(generation);
                 if self.execute_with_message(request, None, expected).is_some() {
-                    match after {
-                        AfterCommand::Stay | AfterCommand::KeepRange => {}
-                        AfterCommand::ClearTimeRange => {
-                            self.timeline.clear_time_range();
-                        }
-                        AfterCommand::SelectTimeRange(range) => {
-                            self.timeline.select_time_range(range);
-                        }
-                        AfterCommand::SelectClips { ids, anchor, track } => {
-                            self.timeline.select_clips(ids, anchor);
-                            self.select_track(&track);
-                            self.focus = Focus::Timeline;
-                        }
-                        AfterCommand::Cut(clips) => {
-                            self.message = self.timeline.finish_cut(clips);
-                        }
-                        AfterCommand::Paste(message) => {
-                            self.timeline.clear_time_range();
-                            self.message = message;
-                        }
-                        AfterCommand::FocusRoll => self.open_roll(),
-                        AfterCommand::FollowBar { bar, anchor } => {
-                            self.timeline.follow_bar(bar, anchor);
-                        }
-                        AfterCommand::FollowBreakpoint(beat) => {
-                            self.timeline.follow_automation_cursor(beat);
-                        }
-                        AfterCommand::SelectTrack(track) => {
-                            self.select_track(&track);
-                        }
-                        AfterCommand::FollowClip { anchor, track } => {
-                            self.timeline.follow_clip(anchor);
-                            self.select_track(&track);
-                            self.focus = Focus::Timeline;
-                        }
-                    }
+                    self.apply_after_timeline(after);
                 }
             }
             Ok(Some(TimelineAction::SeekIfStopped(command))) => self.seek_if_stopped(command),
@@ -2160,6 +2120,46 @@ impl App {
             }
             Ok(None) => {}
             Err(error) => self.fail(error.to_string()),
+        }
+    }
+
+    fn apply_after_timeline(&mut self, after: timeline::AfterCommand) {
+        use timeline::AfterCommand;
+        match after {
+            AfterCommand::Stay | AfterCommand::KeepRange => {}
+            AfterCommand::ClearTimeRange => {
+                self.timeline.clear_time_range();
+            }
+            AfterCommand::SelectTimeRange(range) => {
+                self.timeline.select_time_range(range);
+            }
+            AfterCommand::SelectClips { ids, anchor, track } => {
+                self.timeline.select_clips(ids, anchor);
+                self.select_track(&track);
+                self.focus = Focus::Timeline;
+            }
+            AfterCommand::Cut(clips) => {
+                self.message = self.timeline.finish_cut(clips);
+            }
+            AfterCommand::Paste(message) => {
+                self.timeline.clear_time_range();
+                self.message = message;
+            }
+            AfterCommand::FocusRoll => self.open_roll(),
+            AfterCommand::FollowBar { bar, anchor } => {
+                self.timeline.follow_bar(bar, anchor);
+            }
+            AfterCommand::FollowBreakpoint(beat) => {
+                self.timeline.follow_automation_cursor(beat);
+            }
+            AfterCommand::SelectTrack(track) => {
+                self.select_track(&track);
+            }
+            AfterCommand::FollowClip { anchor, track } => {
+                self.timeline.follow_clip(anchor);
+                self.select_track(&track);
+                self.focus = Focus::Timeline;
+            }
         }
     }
 

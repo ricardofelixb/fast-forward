@@ -984,3 +984,78 @@ fn time_range_copy_cut_paste_and_duplicate_preserve_notes_and_track_offsets() {
     assert_eq!(handle.snapshot().tracks(), before.tracks());
     assert_eq!(handle.status().undo_depth, base);
 }
+
+#[test]
+fn beat_snapped_body_drag_supports_backspace_and_paste_at_selection_start() {
+    let handle = session();
+    execute(&handle, "clip add", &["t1", "0", "8"]);
+    execute(&handle, "note add", &["t1", "C4", "0.5", "0.5"]);
+    execute(&handle, "note add", &["t1", "E4", "3", "1"]);
+    execute(&handle, "note add", &["t1", "G4", "6.5", "0.5"]);
+    let before = handle.snapshot();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let y = lane_y(&ui, "t1");
+    let left = bar_cursor(&ui).left();
+    // Zoom in so 1 beat is wide and unambiguous.
+    point(&mut ui, pos2(left, y));
+    ui.event(Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, 12.0),
+        modifiers: Modifiers::CTRL,
+        source: egui::MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+    });
+    ui.step();
+    let bar = bar_cursor(&ui);
+    let beat_w = bar.width() / 4.0;
+    // Ctrl+drag selects beat-snapped [2, 6).
+    let from = pos2(bar.left() + 2.0 * beat_w + 1.0, y);
+    let to = pos2(bar.left() + 6.0 * beat_w + 1.0, y);
+    ui.event(Event::ModifiersChanged(Modifiers::CTRL));
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    ui.step();
+
+    // Copy [2, 6) then Backspace removes only [2, 6) in one undo step.
+    ui.key_press_modifiers(Modifiers::CTRL, Key::C);
+    ui.step();
+    ui.key_press(Key::Backspace);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t1").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].end(), Ticks::try_from(2.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(6.0).unwrap());
+    }
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+
+    // Select [0, 4) and paste the [2, 6) slice at selection start (beat 0) in one undo step.
+    let s_from = pos2(bar.left() + 1.0, y);
+    let s_to = pos2(bar.left() + bar.width() + 1.0, y);
+    begin_drag(&mut ui, s_from, s_to);
+    release(&mut ui, s_to);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::V);
+    ui.step();
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t1").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].start(), Ticks::ZERO);
+        assert_eq!(clips[0].end(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[0].notes().len(), 1);
+        assert_eq!(clips[0].notes()[0].pitch().midi(), 64);
+        assert_eq!(clips[0].notes()[0].start(), Ticks::try_from(1.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[1].end(), Ticks::try_from(8.0).unwrap());
+    }
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+}

@@ -46,7 +46,7 @@ impl Timeline {
         }
         if let Some(time_range) = &self.time_range {
             if matches!(key, ClipboardKey::Cut) {
-                return self.cut_range(project, time_range);
+                return range::cut_range(project, time_range);
             }
             return match range::isolate_range(project, time_range) {
                 Ok(isolated) if !isolated.slices.is_empty() => TimelineAction::Copy(Clipboard(
