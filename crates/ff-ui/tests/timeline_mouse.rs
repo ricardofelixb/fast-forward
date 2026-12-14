@@ -614,6 +614,48 @@ fn clip_copy_pastes_a_snapshot_at_the_playhead_not_the_bar_cursor() {
 }
 
 #[test]
+fn ctrl_e_splits_only_selected_clips_containing_the_playhead_in_one_step() {
+    let handle = session();
+    for _ in 0..3 {
+        execute(&handle, "track add", &[]);
+    }
+    execute(&handle, "clip add", &["t1", "0", "4"]);
+    execute(&handle, "clip add", &["t2", "0", "8"]);
+    execute(&handle, "clip add", &["t3", "0", "8"]);
+    execute(&handle, "clip add", &["t4", "0", "8"]);
+    let mut ui = frame(&handle);
+    let x = bar_cursor(&ui).center().x;
+    let click_lane = |ui: &mut _, lane| {
+        let at = pos2(x, lane_y(ui, lane));
+        click(ui, at, PointerButton::Primary, 1);
+    };
+    click_lane(&mut ui, "t1");
+    ui.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    click_lane(&mut ui, "t2");
+    click_lane(&mut ui, "t3");
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    let before = handle.snapshot();
+    let depth = handle.status().undo_depth;
+    execute(&handle, "seek", &["4"]);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::E);
+    ui.step();
+    let project = handle.snapshot();
+    for (track, count) in [("t1", 1), ("t2", 2), ("t3", 2), ("t4", 1)] {
+        let clips = project.track(track).unwrap().clips();
+        assert_eq!(clips.len(), count, "{track}");
+        if count == 2 {
+            assert_eq!(clips[0].end(), Ticks::BAR);
+            assert_eq!(clips[1].start(), Ticks::BAR);
+        }
+    }
+    assert_eq!(handle.status().undo_depth, depth + 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    assert_eq!(handle.status().undo_depth, depth);
+}
+
+#[test]
 fn shift_selected_clips_keep_timing_and_track_gaps_when_cut_and_pasted() {
     let handle = session();
     for _ in 0..3 {

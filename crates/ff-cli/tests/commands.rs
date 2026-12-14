@@ -672,6 +672,29 @@ fn cli_edits_update_lists_loop_and_render() {
 }
 
 #[test]
+fn clip_split_reports_both_ids_and_can_be_used_in_a_batch() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    edit(dir, &["clip", "add", "t1", "0", "8"]);
+    assert_eq!(
+        edit(dir, &["clip", "split", "c1", "2"]),
+        b"Split clip c1 into c1 and c2.\n"
+    );
+    let result: Value =
+        serde_json::from_slice(&edit(dir, &["clip", "split", "c2", "4", "--json"])).unwrap();
+    assert_eq!(result, serde_json::json!({"left":"c2","right":"c3"}));
+    let input = concat!(
+        "{\"cmd\":\"clip split\",\"args\":{\"clip\":\"c3\",\"beat\":6}}\n",
+        "{\"cmd\":\"clip mute\",\"args\":{\"clip\":\"c4\"}}\n",
+    );
+    let result: Value = serde_json::from_slice(&ok(&["batch"], batch(dir, input))).unwrap();
+    assert_eq!(result["applied"], 2);
+    let project = ff_core::Project::load(&dir.join("song.ffp")).unwrap();
+    assert!(project.clip("c4").unwrap().1.muted());
+}
+
+#[test]
 fn a_batch_saves_once_or_leaves_the_file_untouched() {
     const ADD: &str = "{\"cmd\":\"note add\",\"args\":{\"track\":\"t1\",\"pitch\":\"C4\",\"start\":0,\"length\":1}}\n";
     const KIT: &str = "{\"cmd\":\"kit new\",\"args\":{\"name\":\"beats\"}}\n";
