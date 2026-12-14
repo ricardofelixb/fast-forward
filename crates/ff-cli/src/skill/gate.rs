@@ -342,10 +342,10 @@ sox in.wav out.wav | ff track list
 #[test]
 fn skill_gate_reports_command_errors_at_the_source_line() {
     for (text, line, detail) in [
-        ("Prose\n`ff clip split c1 4`", 2, "unrecognized subcommand"),
+        ("Prose\n`ff clip splice c1 4`", 2, "unrecognized subcommand"),
         ("```sh\nff state --bogus\n```", 2, "unexpected argument"),
         (
-            "Prose\n`fast-forward clip split c1 4`",
+            "Prose\n`fast-forward clip splice c1 4`",
             2,
             "unrecognized subcommand",
         ),
@@ -355,7 +355,7 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
             "unexpected argument",
         ),
         (
-            "> ```sh\n> ff clip split c1 4\n> ```",
+            "> ```sh\n> ff clip splice c1 4\n> ```",
             2,
             "unrecognized subcommand",
         ),
@@ -386,11 +386,11 @@ fn skill_gate_reports_command_errors_at_the_source_line() {
 
 #[test]
 fn skill_gate_checks_wrapped_inline_commands() {
-    let text = "Read `ff track\nlist`, then\n`ff clip\nsplit c1 4`.";
+    let text = "Read `ff track\nlist`, then\n`ff clip\nsplice c1 4`.";
     let error = check_commands("fixture.md", text).unwrap_err();
     let message = format!("{error:#}");
     assert!(
-        message.contains("fixture.md:3: ff clip split c1 4"),
+        message.contains("fixture.md:3: ff clip splice c1 4"),
         "{message}"
     );
     assert!(message.contains("unrecognized subcommand"), "{message}");
