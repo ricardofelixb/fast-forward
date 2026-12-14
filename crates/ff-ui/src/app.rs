@@ -1056,7 +1056,7 @@ impl App {
                 }
             }
             Some(Action::Solo) => {
-                if let Some(track) = track.filter(|_| self.focus == Focus::Tracks) {
+                if let Some(track) = track {
                     self.execute(
                         Command::TrackSolo {
                             track: track.id().to_owned(),
@@ -1067,7 +1067,7 @@ impl App {
                 }
             }
             Some(Action::Pan(delta)) => {
-                if let Some(track) = track.filter(|_| self.focus == Focus::Tracks) {
+                if let Some(track) = track {
                     self.execute(
                         Command::TrackPan {
                             track: track.id().to_owned(),
