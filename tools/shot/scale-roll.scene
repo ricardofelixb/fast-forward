@@ -6,7 +6,6 @@ ff note add t1 F#4 0.5 1 --vel 110
 ff note add t1 D4 2 1.5 --vel 90
 ff note add t1 A4 4 1.5 --vel 127
 ff note add t1 G#4 6 1.5 --vel 100
-key Tab
 key Return
 # The roll opens at F4. Select the F#4 note, then move the cursor off it.
 key Right

@@ -2,6 +2,5 @@
 ff track add Lead
 ff automation set t1 volume 0 0
 ff automation set t1 volume 16 -48
-key Tab
 key e
 key question

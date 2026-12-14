@@ -94,7 +94,6 @@ fn search_edit_and_cycle_plugin_parameter_lanes() {
     execute(&handle, "track add", &[]);
     execute(&handle, "track arm", &["t1"]);
     let mut ui = frame(&handle);
-    key(&mut ui, Key::Tab);
     key(&mut ui, Key::E);
     let instances = ff_clap::fixture_instances().0;
     press(&mut ui, Key::V, Modifiers::SHIFT);
@@ -183,7 +182,6 @@ fn search_includes_insert_parameters_after_the_instrument_and_edits_the_insert()
         &["t1", "clap", "--plugin", "ff.effect"],
     );
     let mut ui = frame(&handle);
-    key(&mut ui, Key::Tab);
     key(&mut ui, Key::E);
     press(&mut ui, Key::V, Modifiers::SHIFT);
     ui.run();
@@ -249,7 +247,7 @@ fn insert_parameter_readout_keeps_precision_and_falls_back_after_clear() {
     execute(&handle, "track plugin", &["t1", "ff.fixture"]);
     execute(&handle, "automation set", &["t1", "param:1", "0", "0.5"]);
     let mut ui = frame(&handle);
-    for keypress in [Key::Tab, Key::E, Key::ArrowRight, Key::ArrowRight] {
+    for keypress in [Key::E, Key::ArrowRight, Key::ArrowRight] {
         key(&mut ui, keypress);
     }
     assert!(readout(&ui, "volume "));
@@ -279,7 +277,6 @@ fn audio_track_search_and_removal_keep_only_the_saved_lane() {
     let mut ui = frame(&handle);
     ui.get_by_label_contains("t2 ").click();
     ui.run();
-    key(&mut ui, Key::Tab);
     key(&mut ui, Key::E);
     key(&mut ui, Key::V);
     assert!(readout(&ui, "Fixture Effect · Feedback 0.5000 [0..0.9]"));
@@ -316,7 +313,6 @@ fn keyboard_selection_and_first_drag_use_the_selected_parameter_range() {
     let handle = session();
     execute(&handle, "track plugin", &["t1", "ff.fixture.gui"]);
     let mut ui = frame(&handle);
-    key(&mut ui, Key::Tab);
     key(&mut ui, Key::E);
     let row = ui.get_by_label_contains("t1 ").rect();
     for (name, id, navigation, expected) in [

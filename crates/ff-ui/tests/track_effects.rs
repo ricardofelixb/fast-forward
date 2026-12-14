@@ -380,6 +380,9 @@ fn compressor_can_be_edited_by_keyboard_and_detector_choices_match_the_cli() {
     assert_eq!(handle.snapshot(), typed);
     ui.run();
 
+    // Committing the threshold releases the panel, so engage it again first.
+    ui.key_press_modifiers(Modifiers::ALT, Key::E);
+    ui.run();
     ui.get_by_label("Detector source").focus();
     ui.run();
     press(&mut ui, Key::Enter);

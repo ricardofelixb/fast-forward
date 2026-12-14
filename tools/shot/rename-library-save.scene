@@ -5,7 +5,6 @@ ff patch export factory:kick
 ff patch export factory:kick "home/Music/Fast Forward/Sounds/drums.json"
 key i
 key Tab
-key Tab
 key alt+s
 wait 0.2
 expect has selection

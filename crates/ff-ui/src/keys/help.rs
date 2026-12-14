@@ -105,7 +105,7 @@ impl Section {
     }
 }
 
-fn sections(char_width: f32) -> [Section; 8] {
+fn sections(char_width: f32) -> [Section; 7] {
     [
         Section::new(
             "General / transport",
@@ -129,19 +129,15 @@ fn sections(char_width: f32) -> [Section; 8] {
             char_width,
         ),
         Section::new(
-            "Tracks",
-            TRACK_KEYS.iter().map(|b| b.2).chain([
-                ("Ctrl+Shift+Up/Down", "Move selected track one slot"),
-                ("Drag header", "Move track to insertion line"),
-            ]),
-            char_width,
-        ),
-        Section::new(
-            "Timeline",
-            TIMELINE_KEYS
+            "Arrangement",
+            TRACK_KEYS
                 .iter()
-                .map(|row| row.2)
-                .chain([HUM_KEY.2])
+                .map(|b| b.2)
+                .chain([
+                    ("Ctrl+Shift+Up/Down", "Move selected track one slot"),
+                    ("Drag header", "Move track to insertion line"),
+                ])
+                .chain(TIMELINE_KEYS.iter().map(|row| row.2))
                 .chain(TIMELINE_POINTER.iter().copied()),
             char_width,
         ),
@@ -190,8 +186,7 @@ fn sections(char_width: f32) -> [Section; 8] {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HelpContext {
-    Tracks,
-    Timeline,
+    Arrangement,
     Automation,
     Roll,
     Mixer,
@@ -225,30 +220,16 @@ impl Help {
     }
 
     fn draw(&mut self, ctx: &Context, char_width: f32, accent: Color32) {
-        let [
-            general,
-            tracks,
-            timeline,
-            automation,
-            roll,
-            mixer,
-            patch,
-            picker,
-        ] = sections(char_width);
+        let [general, arrangement, automation, roll, mixer, patch, picker] = sections(char_width);
         let current = match self.context {
-            HelpContext::Tracks => &tracks,
-            HelpContext::Timeline => &timeline,
+            HelpContext::Arrangement => &arrangement,
             HelpContext::Automation => &automation,
             HelpContext::Roll => &roll,
             HelpContext::Mixer => &mixer,
             HelpContext::Patch => &patch,
         };
-        let left = general.width.max(tracks.width).max(picker.width);
-        let right = roll
-            .width
-            .max(timeline.width)
-            .max(automation.width)
-            .max(mixer.width);
+        let left = general.width.max(picker.width);
+        let right = roll.width.max(arrangement.width).max(automation.width);
         let frame = Frame::window(&ctx.global_style()).inner_margin(Margin::symmetric(12, 8));
         let margin = frame.total_margin().sum();
         let bounds = ctx.content_rect().shrink(12.0);
@@ -295,13 +276,8 @@ impl Help {
                             let right = (ui.available_width() - left - COLUMN_GAP).max(0.0);
                             ui.spacing_mut().item_spacing.x = COLUMN_GAP;
                             ui.horizontal_top(|ui| {
-                                draw_column(ui, left, [&general, &tracks, &patch, &picker], accent);
-                                draw_column(
-                                    ui,
-                                    right,
-                                    [&roll, &timeline, &automation, &mixer],
-                                    accent,
-                                );
+                                draw_column(ui, left, [&general, &mixer, &patch, &picker], accent);
+                                draw_column(ui, right, [&roll, &arrangement, &automation], accent);
                             });
                         } else {
                             draw_column(
@@ -309,8 +285,7 @@ impl Help {
                                 ui.available_width(),
                                 [
                                     &general,
-                                    &tracks,
-                                    &timeline,
+                                    &arrangement,
                                     &automation,
                                     &roll,
                                     &mixer,

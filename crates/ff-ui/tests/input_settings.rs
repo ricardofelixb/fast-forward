@@ -375,7 +375,6 @@ fn hum_follows_the_clicked_or_keyboard_selected_note_track() {
     assert_eq!(hum()["mode"], "off");
 
     execute(&handle, "track input", &["t1", "1"]);
-    press(&mut ui, Key::Tab); // Tracks → Timeline
     ui.key_press(Key::ArrowUp);
     press(&mut ui, Key::H);
     assert_eq!(hum()["track"], "t1");

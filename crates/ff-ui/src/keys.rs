@@ -330,12 +330,6 @@ const TRACK_KEYS: &[Binding] = &[
         Action::Move(-1),
     ),
     Binding(
-        &[Key::Delete],
-        Modifiers::NONE,
-        ("Delete", "Remove track"),
-        Action::Track("track remove"),
-    ),
-    Binding(
         &[Key::M],
         Modifiers::NONE,
         ("M", "Mute / unmute"),
@@ -570,8 +564,8 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
         TimelineBinding(
             Modifiers::NONE,
             &[(Key::Delete, S::Remove), (Key::Backspace, S::Remove)],
-            ("Delete / Backspace", "Remove clip"),
-            &["clip remove"],
+            ("Delete / Backspace", "Remove slice, clip(s), or track"),
+            &["clip remove", "track remove"],
         ),
         TimelineBinding(
             Modifiers::SHIFT,
@@ -803,14 +797,13 @@ const MIXER_KEYS: &[MixerBinding] = {
     ]
 };
 
-fn bindings(include_tracks: bool) -> impl Iterator<Item = &'static Binding> {
-    KEYS.iter()
-        .chain(TRACK_KEYS.iter().filter(move |_| include_tracks))
+fn bindings() -> impl Iterator<Item = &'static Binding> {
+    KEYS.iter().chain(TRACK_KEYS)
 }
 
 /// The registry commands addressed by the key table.
 pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
-    bindings(true)
+    bindings()
         .flat_map(|binding| match binding.3 {
             Action::Run(name, _) | Action::Track(name) | Action::Prompt(name) => [name, ""],
             Action::Toggle(on, off, _) => [on, off],
@@ -850,7 +843,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
 
 fn help_pressed(ctx: &Context) -> bool {
     take_shortcut(ctx, |event| {
-        matches!(bound_action(event, false), Some(Action::Help)).then_some(())
+        matches!(bound_action(event), Some(Action::Help)).then_some(())
     })
     .is_some()
 }
@@ -872,9 +865,7 @@ pub(crate) fn timeline_pressed(ctx: &Context, automation: bool) -> Option<Timeli
         }
         // Import must see the new audio track; leave bare A to the global pass
         // so a preceding colon can open the prompt before that letter is handled.
-        if let Some(Action::Run(name @ "track add", args @ ["--audio"])) =
-            bound_action(event, false)
-        {
+        if let Some(Action::Run(name @ "track add", args @ ["--audio"])) = bound_action(event) {
             return Some(TimelineKey::Run(name, args));
         }
         let Event::Key {
@@ -1060,18 +1051,17 @@ pub(crate) fn mixer_pressed(ctx: &Context) -> Option<MixerKey> {
     })
 }
 
-pub(crate) fn pressed(ctx: &Context, include_tracks: bool) -> Option<Action> {
-    take_shortcut(ctx, |event| bound_action(event, include_tracks))
+pub(crate) fn pressed(ctx: &Context) -> Option<Action> {
+    take_shortcut(ctx, bound_action)
 }
 
 pub(crate) fn history_pressed(ctx: &Context) -> Option<Action> {
     take_shortcut(ctx, |event| {
-        bound_action(event, false)
-            .filter(|action| matches!(action, Action::Run("undo" | "redo", _)))
+        bound_action(event).filter(|action| matches!(action, Action::Run("undo" | "redo", _)))
     })
 }
 
-fn bound_action(event: &Event, include_tracks: bool) -> Option<Action> {
+fn bound_action(event: &Event) -> Option<Action> {
     let (key, mut modifiers) = match event {
         Event::Key {
             key,
@@ -1088,7 +1078,7 @@ fn bound_action(event: &Event, include_tracks: bool) -> Option<Action> {
     if matches!(key, Key::Colon | Key::Questionmark) {
         modifiers.shift = false;
     }
-    bindings(include_tracks)
+    bindings()
         .find(|b| b.0.contains(&key) && modifiers.matches_exact(b.1))
         .map(|b| b.3)
 }

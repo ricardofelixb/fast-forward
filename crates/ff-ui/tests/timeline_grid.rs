@@ -76,8 +76,6 @@ fn zoom(ui: &mut Window, key: Key) {
 fn bar_labels_thin_without_touching_or_overlapping_at_any_zoom() {
     let handle = session();
     let mut ui = frame(&handle);
-    ui.key_press(Key::Tab);
-    ui.step();
     zoom(&mut ui, Key::Equals);
     for stride in [1, 1, 2, 4] {
         let numbers = labels(&ui);
@@ -117,8 +115,6 @@ fn bar_ticks_are_short_and_track_grid_emphasizes_the_labelled_bars() {
     let handle = session();
     execute(&handle, "track add", &[]);
     let mut ui = frame(&handle);
-    ui.key_press(Key::Tab);
-    ui.step();
     zoom(&mut ui, Key::Minus);
     zoom(&mut ui, Key::Minus);
     let time_ruler = ruler(&ui);
@@ -307,8 +303,6 @@ fn beats_get_short_ticks_when_zoomed_in() {
     };
     let no_ticks: [f32; 0] = [];
     assert_eq!(beats(&ui), no_ticks);
-    ui.key_press(Key::Tab);
-    ui.step();
     zoom(&mut ui, Key::Equals);
     let numbers = labels(&ui);
     let left = numbers[0].1.left() - 4.0;

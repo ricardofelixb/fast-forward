@@ -13,7 +13,6 @@ ff audio offset c2 0.075
 ff audio fade c2 --in 1 --out 2
 ff seek 3.5
 key Down
-key Tab
 key ctrl+e
 key ctrl+equal
 key ctrl+equal

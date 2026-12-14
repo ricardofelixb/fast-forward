@@ -14,7 +14,6 @@ ff audio pitch c2 -2 --cents 15
 key Down
 key i
 # Zoom in so the clip title can show the full pitch label.
-key Tab
 key ctrl+equal
 key ctrl+equal
 key ctrl+equal

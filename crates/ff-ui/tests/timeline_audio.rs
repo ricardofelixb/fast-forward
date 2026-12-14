@@ -168,7 +168,6 @@ fn d_disables_and_dims_the_selected_audio_clip_then_restores_it() {
 fn audio_shortcuts_open_gain_prompt_and_refuse_the_roll() {
     let (_dir, handle) = saved_session();
     let mut ui = frame(&handle);
-    press(&mut ui, Modifiers::NONE, Key::Tab);
     press(&mut ui, Modifiers::SHIFT, Key::A);
     assert_eq!(
         handle.snapshot().track("t2").unwrap().kind(),
@@ -342,7 +341,6 @@ fn sidebar_follows_the_audio_selection_and_edits_through_undoable_commands() {
     assert!(ui.query_by_label("Audio clip c2").is_none());
 
     // Move the timeline cursor past both clips before switching back to the audio track.
-    press(&mut ui, Modifiers::NONE, Key::Tab);
     press(&mut ui, Modifiers::NONE, Key::ArrowRight);
     let audio = ui.get_by_label_contains("t2 ").rect().center();
     click(&mut ui, audio);
@@ -389,7 +387,6 @@ fn source_start_steps_stop_before_the_end_of_a_short_file() {
 fn trim_keys_change_start_length_and_source_offset_in_one_undo_step() {
     let (dir, handle) = saved_session();
     let mut ui = frame(&handle);
-    press(&mut ui, Modifiers::NONE, Key::Tab);
     press(&mut ui, Modifiers::SHIFT, Key::A);
     execute(
         &handle,
@@ -415,7 +412,6 @@ fn trim_keys_change_start_length_and_source_offset_in_one_undo_step() {
 fn off_grid_clip_can_extend_left_to_exactly_zero_source_offset() {
     let (dir, handle) = saved_session();
     let mut ui = frame(&handle);
-    press(&mut ui, Modifiers::NONE, Key::Tab);
     press(&mut ui, Modifiers::SHIFT, Key::A);
     execute(&handle, "tempo set", &["120"]);
     execute(
@@ -444,7 +440,6 @@ fn off_grid_clip_can_extend_left_to_exactly_zero_source_offset() {
 fn repeated_trims_round_trip_to_zero_source_offset_at_100_bpm() {
     let (dir, handle) = saved_session();
     let mut ui = frame(&handle);
-    press(&mut ui, Modifiers::NONE, Key::Tab);
     press(&mut ui, Modifiers::SHIFT, Key::A);
     execute(&handle, "tempo set", &["100"]);
     execute(

@@ -146,7 +146,7 @@ fn apply_range_edit(
                 ))
             } else {
                 timeline.select_clips(ids, anchor);
-                Some(TimelineAction::FocusTimeline)
+                Some(TimelineAction::FocusArrangement)
             }
         }
         Shortcut::Remove => remove_request(isolated)

@@ -20,7 +20,6 @@ fn key(ui: &mut Window, key: Key) {
 }
 
 fn enter_mode(ui: &mut Window) -> Rect {
-    key(ui, Key::Tab);
     let color = Palette::default().visuals().text_color();
     let bar = ui
         .output()

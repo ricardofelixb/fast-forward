@@ -11,7 +11,6 @@ ff note add t1 42 2.5 0.25 --vel 72
 ff note add t1 38 3 0.25
 ff note add t1 46 3.5 0.25
 key i
-key Tab
 key Return
 key v
 key Tab

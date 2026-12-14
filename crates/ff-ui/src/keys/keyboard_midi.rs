@@ -160,7 +160,7 @@ impl KeyboardMidi {
 
 fn starts_text_input(event: &Event, patch: bool) -> bool {
     matches!(
-        bound_action(event, true),
+        bound_action(event),
         Some(Action::Prompt("") | Action::Rename)
     ) || patch
         && matches!(event, Event::Key {

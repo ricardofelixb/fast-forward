@@ -245,7 +245,7 @@ home::test_in_temporary_home!(shadowed_picker_rows_keep_separate_selection_and_e
     )
     .unwrap();
     let mut ui = frame(&handle);
-    for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
+    for key in [Key::I, Key::Tab, Key::B] {
         press(&mut ui, key);
     }
     ui.get(row("> * pad project patch —"));
@@ -415,7 +415,7 @@ home::test_in_temporary_home!(picker_and_panel_keep_shadowed_factory_patch_separ
     execute(&handle, "undo", &[]);
     assert_eq!(handle.snapshot().tracks()[0].patch(), Some("factory:init"));
 
-    for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::Y] {
+    for key in [Key::I, Key::Tab, Key::ArrowRight, Key::Y] {
         press(&mut ui, key);
     }
     let project = handle.snapshot();
@@ -612,7 +612,7 @@ home::test_in_temporary_home!(navigation_clamps_and_repeats_without_wrapping {
 home::test_in_temporary_home!(a_click_assigns_the_patch_and_refreshes_the_patch_panel {
     let handle = session();
     let mut ui = frame(&handle);
-    for key in [Key::I, Key::Tab, Key::Tab, Key::B] {
+    for key in [Key::I, Key::Tab, Key::B] {
         press(&mut ui, key);
     }
     ui.get(row("pad factory patch pad")).click();
@@ -675,7 +675,6 @@ home::test_in_temporary_home!(the_picker_blocks_shortcuts_and_clicks_outside {
     let mut ui = frame(&handle);
     let mute = ui.get_by_label("mute t1").rect().center();
     for key in [
-        Key::Tab,
         Key::B,
         Key::ArrowRight,
         Key::A,
@@ -738,7 +737,7 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     press(&mut ui, Key::Enter);
     ui.run();
     let description = ui.get_by_label("Choose instrument").rect();
-    let tracks = ui.get_by_label("Tracks").rect();
+    let tracks = ui.get_by_label("Arrangement").rect();
     let shortcut = ui.get_by_label("B").rect();
     assert!((shortcut.top() - description.top()).abs() < 1.0);
     assert!(shortcut.top() > tracks.bottom() && description.left() > shortcut.right());
@@ -764,7 +763,7 @@ fn b_types_in_the_prompt_and_does_not_open_over_other_overlays() {
     assert!(ui.query_by_label(HINT).is_none());
     press(&mut ui, Key::Escape);
 
-    for key in [Key::I, Key::Tab, Key::Tab, Key::ArrowRight, Key::B] {
+    for key in [Key::I, Key::Tab, Key::ArrowRight, Key::B] {
         press(&mut ui, key);
     }
     ui.get_by_label_contains("y copies it to init-1");

@@ -5,7 +5,6 @@ ff note add t1 C3 1 1.5 --vel 1
 ff note add t1 D#3 3 1.5 --vel 64
 ff note add t1 C4 5 1.5 --vel 127
 ff clip span c1 4
-key Tab
 key Return
 expect has lighter_background
 expect has blue 100

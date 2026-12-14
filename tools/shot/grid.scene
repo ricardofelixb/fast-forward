@@ -10,7 +10,6 @@ ff loop on
 ff seek 24
 # Open the inspector. FF_SHOT_SIZE=1180x720 shows about 78 bars.
 key i
-key Tab
 key ctrl+minus
 key ctrl+minus
 expect has dark_background 300

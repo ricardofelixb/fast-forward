@@ -17,7 +17,6 @@ ff track volume t2 -12
 ff automation set t1 i1.param:Feedback 0 0
 ff automation set t1 i1.param:Feedback 16 0.9
 ff track arm t1
-key Tab
 key ctrl+equal
 key Right
 key Right

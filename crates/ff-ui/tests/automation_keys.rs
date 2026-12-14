@@ -41,7 +41,6 @@ fn navigate_the_envelope_and_return_to_the_bar_cursor() {
         execute(&handle, "automation set", &["t1", "volume", beat, value]);
     }
     let mut ui = frame(&handle);
-    key(&mut ui, Key::Tab);
     key(&mut ui, Key::ArrowRight);
     key(&mut ui, Key::E);
     assert!(has_text(&ui, "volume -4.0 dB"));
@@ -82,7 +81,6 @@ fn near(actual: f64, expected: f64) {
 }
 
 fn enter_mode(ui: &mut Window) {
-    key(ui, Key::Tab);
     key(ui, Key::E);
 }
 

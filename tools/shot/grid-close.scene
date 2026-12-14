@@ -8,7 +8,6 @@ ff clip add t3 24 12
 ff loop set 8 36
 ff seek 24
 key i
-key Tab
 key ctrl+equal
 expect has dark_background 300
 expect has accent

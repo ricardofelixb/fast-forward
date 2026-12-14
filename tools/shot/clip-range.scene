@@ -12,7 +12,6 @@ ff note add t1 D4 14 1.5
 ff render phrase.wav --to 16 --tail 0
 ff track add Bounce --audio
 ff audio import phrase.wav --track t2 --length 16
-key Tab
 key ctrl+equal
 key ctrl+equal
 pointer 430 115

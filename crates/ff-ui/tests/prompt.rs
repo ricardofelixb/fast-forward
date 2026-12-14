@@ -196,8 +196,6 @@ fn rename_shortcut_keeps_only_the_text_typed_after_it() {
 #[test]
 fn timeline_command_prompt_keeps_a_typed_in_the_same_frame() {
     let mut harness = dirty_prompt();
-    harness.key_press(Key::Tab);
-    harness.step();
 
     type_key(&mut harness, Key::Colon, ":");
     type_key(&mut harness, Key::A, "a");
@@ -369,7 +367,7 @@ fn audio_picker_imports_at_the_cursor_on_a_track_added_in_the_same_frame() {
     let handle = saved_import_session(dir.path());
     let picks = Picks::new([(FilePickerRequest::ImportAudio, Some(path))]);
     let mut ui = window_with_picks(handle.clone(), picks.clone());
-    for key in [Key::Tab, Key::ArrowRight, Key::ArrowRight] {
+    for key in [Key::ArrowRight, Key::ArrowRight] {
         ui.key_press(key);
         ui.step();
     }
@@ -404,8 +402,6 @@ fn audio_picker_creates_a_track_when_a_note_track_is_selected() {
     let handle = saved_import_session(dir.path());
     let picks = Picks::new([(FilePickerRequest::ImportAudio, Some(media))]);
     let mut ui = window_with_picks(handle.clone(), picks.clone());
-    ui.key_press(Key::Tab);
-    ui.step();
     type_key(&mut ui, Key::O, "o");
     ui.run_steps(2);
 
@@ -420,8 +416,6 @@ fn audio_picker_cancel_leaves_the_song_unchanged() {
     let depth = handle.status().undo_depth;
     let picks = Picks::new([(FilePickerRequest::ImportAudio, None)]);
     let mut ui = window_with_picks(handle.clone(), picks.clone());
-    ui.key_press(Key::Tab);
-    ui.step();
     type_key(&mut ui, Key::O, "o");
     ui.run_steps(2);
 
@@ -467,6 +461,9 @@ fn clip_pitch_prompt_accepts_signed_cents_but_rejects_a_replaced_project() {
 
     let mut ui = window(handle.clone());
     ui.get_by_label_contains("t1 ").click();
+    ui.step();
+    // The header click clears the clip choice; the cursor picks the clip again.
+    ui.key_press(Key::ArrowLeft);
     ui.step();
     ui.key_press(Key::I);
     ui.step();
@@ -544,6 +541,9 @@ fn clip_swing_prompt_edits_the_grid_and_amount() {
 
     let mut ui = window(handle);
     ui.get_by_label_contains("t1 ").click();
+    ui.step();
+    // The header click clears the clip choice; the cursor picks the clip again.
+    ui.key_press(Key::ArrowLeft);
     ui.step();
     ui.key_press(Key::I);
     ui.step();

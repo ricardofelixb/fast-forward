@@ -61,10 +61,8 @@ pub(super) fn frame_at_scale(
 }
 
 pub(super) fn focus_roll(harness: &mut Harness<'_, Option<App>>) {
-    for key in [Key::Tab, Key::Enter] {
-        harness.key_press(key);
-        harness.step();
-    }
+    harness.key_press(Key::Enter);
+    harness.step();
 }
 
 pub(super) fn notes_painted<'a>(

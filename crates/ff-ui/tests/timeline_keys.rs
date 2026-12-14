@@ -45,8 +45,7 @@ fn press_together(ui: &mut Window, keys: &[Key], modifiers: Modifiers) {
 fn arrangement() -> (SessionHandle, Window) {
     let handle = session();
     execute(&handle, "track add", &[]);
-    let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab, Modifiers::NONE);
+    let ui = frame(&handle);
     (handle, ui)
 }
 
@@ -103,7 +102,6 @@ fn fade_shortcuts_prefill_only_for_audio_clips() {
     );
     execute(&handle, "clip add", &["t1", "0", "4"]);
     let mut ui = frame(&handle);
-    press(&mut ui, Key::Tab, Modifiers::NONE);
     for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
         press(&mut ui, Key::F, modifiers);
         assert!(ui.query(By::new().role(Role::TextInput)).is_none());
@@ -217,7 +215,7 @@ fn delete_queued_with_timeline_enter_cannot_remove_a_track() {
 }
 
 #[test]
-fn timeline_delete_and_backspace_remove_only_clips() {
+fn delete_and_backspace_remove_the_chosen_clip_then_the_track() {
     let (handle, mut ui) = arrangement();
     let base = handle.status().undo_depth;
     ui.key_press(Key::ArrowRight);
@@ -234,15 +232,13 @@ fn timeline_delete_and_backspace_remove_only_clips() {
         press(&mut ui, key, Modifiers::NONE);
         assert_eq!(handle.snapshot().tracks()[0].clips(), []);
         ui.get_by_label("bar 3");
-        press(&mut ui, key, Modifiers::NONE);
-        assert_eq!(handle.snapshot().tracks().len(), 2);
         assert_eq!(handle.status().undo_depth, base + 2);
         press(&mut ui, Key::Z, Modifiers::CTRL);
         ui.get_by_label("bar 3  c1");
     }
     press(&mut ui, Key::Z, Modifiers::CTRL | Modifiers::SHIFT);
     ui.get_by_label("bar 3");
-    press(&mut ui, Key::Tab, Modifiers::NONE);
+    // With no clip at the cursor, Delete falls back to the selected track.
     press(&mut ui, Key::Delete, Modifiers::NONE);
     assert_eq!(handle.snapshot().tracks()[0].name(), "t2");
     assert_eq!(handle.snapshot().tracks()[0].id(), "t1");
@@ -429,7 +425,7 @@ fn shift_l_sets_the_song_loop_to_the_clip_span_with_repeats() {
 }
 
 #[test]
-fn clip_edits_are_inert_without_a_clip_or_timeline_focus() {
+fn clip_edits_are_inert_without_a_clip() {
     let (handle, mut ui) = arrangement();
     let base = handle.status().undo_depth;
     for (key, modifiers) in [
@@ -450,16 +446,4 @@ fn clip_edits_are_inert_without_a_clip_or_timeline_focus() {
     }
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     assert_eq!(handle.status().undo_depth, base);
-
-    press(&mut ui, Key::Enter, Modifiers::NONE);
-    press(&mut ui, Key::Tab, Modifiers::NONE);
-    for key in [Key::D, Key::Comma, Key::Period] {
-        press(&mut ui, key, Modifiers::NONE);
-    }
-    assert_eq!(handle.status().undo_depth, base + 1);
-    assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
-    let project = handle.snapshot();
-    let clip = project.clip("c1").unwrap().1;
-    assert_eq!(clip.loops(), 1);
-    assert!(!clip.muted());
 }

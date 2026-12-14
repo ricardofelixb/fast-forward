@@ -23,8 +23,8 @@ fn options() -> UiOptions {
 }
 
 #[test]
-fn adds_midi_and_audio_tracks_from_tracks_timeline_and_mixer() {
-    for focus_key in [None, Some(Key::Tab), Some(Key::X)] {
+fn adds_midi_and_audio_tracks_from_the_arrangement_and_mixer() {
+    for focus_key in [None, Some(Key::X)] {
         let handle = Session::start_with_options(
             None,
             AudioOptions {
@@ -227,7 +227,7 @@ fn window_close_over_shortcut_help_accepts_discard() {
     assert!(ui.query_by_label("Show all").is_none());
 }
 
-const FIT_ALL_HELP_ROWS: f32 = 1340.0;
+const FIT_ALL_HELP_ROWS: f32 = 1360.0;
 const PLAY_HELP: &str = "Play from playhead / stop";
 const HELP_ROWS: [&str; 41] = [
     "Ctrl+O",
@@ -242,7 +242,7 @@ const HELP_ROWS: [&str; 41] = [
     "Solo / unsolo",
     "Pan left 0.1",
     "Pan right 0.1",
-    "Timeline",
+    "Arrangement",
     "Move bar cursor",
     "Seek to bar cursor",
     "Open note roll (add clip if empty)",
@@ -294,7 +294,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.key_press(Key::Questionmark);
     ui.run_steps(4);
 
-    ui.get_by_label("Tracks");
+    ui.get_by_label("Arrangement");
     assert!(ui.query_by_label("Piano roll").is_none());
     assert!(ui.get_by_label("Show all").is_focused());
     ui.key_press(Key::Enter);
@@ -380,7 +380,7 @@ fn shortcut_help_follows_focus_and_does_not_handle_pane_input() {
         ui.run();
         assert!(ui.query_by_label("Show all").is_none());
     };
-    check(&[Key::Tab], "Timeline", "Automation", Key::Escape);
+    check(&[], "Arrangement", "Automation", Key::Escape);
     check(
         &[Key::E],
         "Automation",
@@ -390,11 +390,16 @@ fn shortcut_help_follows_focus_and_does_not_handle_pane_input() {
     check(
         &[Key::E, Key::Enter],
         "Snap notes to the song scale",
-        "Tracks",
+        "Arrangement",
         Key::Escape,
     );
-    check(&[Key::Tab], "Tracks", "Piano roll", Key::Escape);
-    check(&[Key::X], "Toggle master limiter", "Tracks", Key::Escape);
+    check(&[Key::Tab], "Arrangement", "Piano roll", Key::Escape);
+    check(
+        &[Key::X],
+        "Toggle master limiter",
+        "Arrangement",
+        Key::Escape,
+    );
     check(
         &[Key::I, Key::Tab],
         "Type an exact value",
@@ -430,7 +435,7 @@ fn tab_reaches_the_mixer_only_while_it_is_open() {
         app.get_or_insert_with(|| App::new(ui.ctx(), handle.clone(), options()))
             .show(ui);
     });
-    for key in [Key::X, Key::Tab, Key::Tab, Key::Tab, Key::Escape] {
+    for key in [Key::X, Key::Tab, Key::Tab, Key::Escape] {
         ui.key_press(key);
         ui.step();
     }
@@ -439,7 +444,7 @@ fn tab_reaches_the_mixer_only_while_it_is_open() {
     ui.step();
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
 
-    for key in [Key::Tab, Key::Tab, Key::ArrowUp] {
+    for key in [Key::Tab, Key::ArrowUp] {
         ui.key_press(key);
         ui.step();
     }

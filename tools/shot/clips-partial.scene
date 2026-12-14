@@ -13,7 +13,6 @@ ff note add t1 E4 17 2.5
 ff clip span c1 40
 ff clip add t2 8 12
 ff track arm t1
-key Tab
 key ctrl+equal
 key Right
 expect has blue 300

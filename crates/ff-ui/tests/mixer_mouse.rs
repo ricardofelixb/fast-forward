@@ -175,7 +175,7 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
 
     let room = control(&ui, "Room", 0);
     click(&mut ui, room, 1);
-    for key in [Key::Tab, Key::Tab, Key::Tab, Key::Enter] {
+    for key in [Key::Tab, Key::Tab, Key::Enter] {
         ui.key_press(key);
         ui.step();
     }
