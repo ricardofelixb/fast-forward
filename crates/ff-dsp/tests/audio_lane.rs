@@ -128,7 +128,11 @@ fn split_audio_keeps_the_source_phase_and_outer_fades() {
         let reopened: Project = serde_json::from_value(json!(doc.project())).unwrap();
         let after = playback(&reopened, &pool);
         assert_eq!(before.len(), after.len());
-        assert_eq!(before.iter().zip(&after).position(|(a, b)| a != b), None);
+        let mismatch = before
+            .iter()
+            .zip(&after)
+            .position(|(a, b)| a.map(f32::to_bits) != b.map(f32::to_bits));
+        assert_eq!(mismatch, None);
     }
 }
 
