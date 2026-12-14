@@ -41,6 +41,10 @@ fn lane_y(ui: &Window, track: &str) -> f32 {
         .y
 }
 
+fn strip_y(ui: &Window, track: &str) -> f32 {
+    ui.get_by_label_contains(&format!("{track} ")).rect().top() + 6.0
+}
+
 fn button(ui: &mut Window, pos: Pos2, button: PointerButton, pressed: bool) {
     ui.event(Event::PointerButton {
         pos,
@@ -222,7 +226,7 @@ fn has_outline(ui: &Window, color: Color32, left: f32, right: f32, y: f32) -> bo
 }
 
 #[test]
-fn body_drag_moves_clip_and_notes_without_seeking() {
+fn title_strip_drag_moves_clip_and_notes_without_seeking() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "note add", &["t1", "C4", "1", "1"]);
@@ -230,7 +234,7 @@ fn body_drag_moves_clip_and_notes_without_seeking() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let to = from + vec2(2.0 * bar.width(), 0.0);
     begin_drag(&mut ui, from, to);
     let accent = Palette::default().accent();
@@ -241,7 +245,7 @@ fn body_drag_moves_clip_and_notes_without_seeking() {
         bar.left() + 3.0 * bar.width(),
         from.y
     ));
-    let fill = Palette::default().mix(track_colour("t1"), 0.28);
+    let fill = track_colour("t1");
     assert!(ui.output().shapes.iter().any(|clipped| {
         matches!(&clipped.shape, Shape::Rect(rect) if rect.fill == fill && rect.rect.contains(from))
     }));
@@ -263,14 +267,14 @@ fn body_drag_moves_clip_and_notes_without_seeking() {
 }
 
 #[test]
-fn alt_drag_previews_and_duplicates_the_body_in_one_undo_step() {
+fn alt_drag_previews_and_duplicates_the_title_strip_in_one_undo_step() {
     let handle = session();
     execute(&handle, "clip add", &["t1", "0", "4"]);
     execute(&handle, "note add", &["t1", "C4", "1", "1"]);
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let to = from + vec2(2.0 * bar.width(), 0.0);
     ui.event(Event::ModifiersChanged(Modifiers::ALT));
     begin_drag(&mut ui, from, to);
@@ -324,8 +328,8 @@ fn cross_lane_drag_arms_the_destination_only_after_release() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let x = bar_cursor(&ui).center().x;
-    let from = pos2(x, lane_y(&ui, "t1"));
-    let to = pos2(x, lane_y(&ui, "t2"));
+    let from = pos2(x, strip_y(&ui, "t1"));
+    let to = pos2(x, strip_y(&ui, "t2"));
     begin_drag(&mut ui, from, to);
     assert_eq!(handle.status().armed.as_deref(), Some("t1"));
     release(&mut ui, to);
@@ -346,7 +350,7 @@ fn overlapping_esc_and_return_to_origin_drags_do_not_edit() {
     let base = handle.status().undo_depth;
     let mut ui = frame(&handle);
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, lane_y(&ui, "t1"));
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let overlap = from + vec2(2.0 * bar.width(), 0.0);
     let valid = from + vec2(bar.width(), 0.0);
     let muted = Palette::default().visuals().window_stroke.color;
@@ -400,7 +404,7 @@ fn keyboard_moves_keep_the_clip_selected_after_a_beat_snapped_drag() {
     ui.step();
     ui.step();
     let bar = bar_cursor(&ui);
-    let from = pos2(bar.center().x, y);
+    let from = pos2(bar.center().x, strip_y(&ui, "t1"));
     let to = from + vec2(1.2 * bar.width() / 4.0, 0.0);
     ui.event(Event::ModifiersChanged(Modifiers::CTRL));
     begin_drag(&mut ui, from, to);
@@ -703,4 +707,60 @@ fn shift_selected_clips_keep_timing_and_track_gaps_when_cut_and_pasted() {
     execute(&handle, "undo", &[]);
     assert!(handle.snapshot().clip("c3").is_err());
     assert!(handle.snapshot().clip("c4").is_err());
+}
+
+#[test]
+fn body_drag_selects_time_range_across_tracks_and_esc_clears_it() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "clip add", &["t1", "0", "12"]);
+    execute(&handle, "clip add", &["t2", "0", "12"]);
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = bar_cursor(&ui);
+    let accent = Palette::default().accent();
+    let y1 = lane_y(&ui, "t1");
+    let y2 = lane_y(&ui, "t2");
+    let from = pos2(bar.left() + bar.width() + 2.0, y1);
+    let to = pos2(bar.left() + 2.0 * bar.width() + 2.0, y2);
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+
+    // Dragging the body must not move clips or create undo steps.
+    assert_eq!(handle.status().undo_depth, base);
+    assert_eq!(handle.snapshot().clip("c1").unwrap().1.start(), Ticks::ZERO);
+    assert_eq!(handle.snapshot().clip("c2").unwrap().1.start(), Ticks::ZERO);
+    // Selection overlay appears on both track bodies from bar 2 to bar 3.
+    let left = bar.left() + bar.width();
+    let right = bar.left() + 2.0 * bar.width();
+    assert!(has_outline(&ui, accent, left, right, y1));
+    assert!(has_outline(&ui, accent, left, right, y2));
+
+    // Esc clears the time-range selection.
+    ui.key_press(Key::Escape);
+    ui.step();
+    assert!(!has_outline(&ui, accent, left, right, y1));
+    assert!(!has_outline(&ui, accent, left, right, y2));
+
+    // Clicking title strip clears an active time-range selection and selects the whole clip.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    assert!(has_outline(&ui, accent, left, right, y1));
+    let strip1 = pos2(bar.center().x, strip_y(&ui, "t1"));
+    click(&mut ui, strip1, PointerButton::Primary, 1);
+    assert!(!has_outline(&ui, accent, left, right, y1));
+    ui.get_by_label("bar 1  c1");
+
+    // Clicking body clears an active time-range selection and keeps playhead positioning.
+    begin_drag(&mut ui, from, to);
+    release(&mut ui, to);
+    assert!(has_outline(&ui, accent, left, right, y1));
+    click(
+        &mut ui,
+        pos2(bar.center().x + 2.0 * bar.width(), y1),
+        PointerButton::Primary,
+        1,
+    );
+    assert!(!has_outline(&ui, accent, left, right, y1));
+    assert!((handle.status().transport.position - 8.0).abs() < f64::EPSILON);
 }
