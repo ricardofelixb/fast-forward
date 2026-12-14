@@ -57,7 +57,7 @@ impl EffectsPanel {
                     .inner;
                 ui.allocate_ui_with_layout(vec2(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
                     ui.set_width(right_w);
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.spacing_mut().item_spacing.y = 1.0;
                     self.band_tabs(ui, bands);
                     self.eq_controls(ui, spec, track, insert, palette, bands, graph, generation)
                 })
@@ -73,7 +73,8 @@ impl EffectsPanel {
 
     fn band_tabs(&mut self, ui: &mut Ui, bands: &Bands) {
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
+            let row_gap = ui.spacing().item_spacing.y.min(2.0);
+            ui.spacing_mut().item_spacing = vec2(4.0, row_gap);
             for i in 0..bands.len() {
                 let response = ui.selectable_label(i == self.band, format!("Band {}", i + 1));
                 if self.controls.control(ui, &response) && self.band != i {

@@ -16,4 +16,7 @@ ff track insert eq t1 i1 5 --shape high_pass --frequency-hz 120 --slope 24
 ff track insert add t1 compressor
 key alt+e
 wait 0.5
+# Check the expanded card surfaces and graph background at the default height.
+expect has lighter_background 10000
+expect has dark_background 10000
 expect has accent

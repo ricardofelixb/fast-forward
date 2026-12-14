@@ -220,7 +220,7 @@ impl App {
             audio_clip_view: AudioClipView::default(),
             drawer: Drawer::detail(),
             detail_mode: DetailMode::default(),
-            inactive_detail_height: DrawerHeight::new(232.0),
+            inactive_detail_height: DrawerHeight::new(236.0),
             mixer_panel: Drawer::mixer(),
             mixer: Mixer::default(),
             meter_frame: MeterFrame::default(),
