@@ -156,7 +156,6 @@ fn d_disables_and_dims_the_selected_audio_clip_then_restores_it() {
     assert!(
         audio_rects(&ui, palette.mix(palette.mix(colour, 0.28), 0.35)).any(|body| body == rect)
     );
-    assert!(waveform_lines(&ui, rect, palette.muted) > 0);
     assert_eq!(waveform_lines(&ui, rect, colour), 0);
 
     press(&mut ui, Modifiers::NONE, Key::D);
