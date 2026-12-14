@@ -13,15 +13,13 @@ const STEP: f32 = 24.0;
 pub(crate) struct Drawer {
     pub(crate) open: bool,
     id: &'static str,
-    default_height: f32,
     min_rows: f32,
-    preferred: f32,
-    state_path: Option<PathBuf>,
+    pub(crate) size: DrawerHeight,
     drag: Option<(f32, f32)>, // Starting height and pointer y.
 }
 
 impl Drawer {
-    pub(crate) fn roll() -> Self {
+    pub(crate) fn detail() -> Self {
         Self::new("drawer", 260.0, 8.0)
     }
 
@@ -34,10 +32,8 @@ impl Drawer {
         Self {
             open: false,
             id,
-            default_height,
             min_rows,
-            preferred: default_height,
-            state_path: None,
+            size: DrawerHeight::new(default_height),
             drag: None,
         }
     }
@@ -53,13 +49,9 @@ impl Drawer {
             .map(|state| state.join("fast-forward/drawer-height"))
     }
 
-    pub(crate) fn load_height(&mut self, path: PathBuf) {
-        self.preferred = fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| text.trim().parse::<f32>().ok())
-            .filter(|height| height.is_finite() && *height > 0.0)
-            .unwrap_or(self.default_height);
-        self.state_path = Some(path);
+    pub(crate) fn switch_height(&mut self, inactive: &mut DrawerHeight) {
+        self.cancel_drag();
+        std::mem::swap(&mut self.size, inactive);
     }
 
     pub(crate) fn cancel_drag(&mut self) -> bool {
@@ -133,7 +125,7 @@ impl Drawer {
     }
 
     fn height(&self, ctx: &Context, limits: Rangef) -> f32 {
-        let height = self.drag.map_or(self.preferred, |(height, origin)| {
+        let height = self.drag.map_or(self.size.preferred, |(height, origin)| {
             let y = ctx.input(|input| input.pointer.interact_pos().map_or(origin, |pos| pos.y));
             height + origin - y
         });
@@ -142,8 +134,9 @@ impl Drawer {
 
     pub(crate) fn nudge(&mut self, direction: i8, limits: Rangef) {
         if self.open && self.drag.is_none() {
-            let current = limits.clamp(self.preferred);
-            self.resize(current, limits.clamp(current + f32::from(direction) * STEP));
+            let current = limits.clamp(self.size.preferred);
+            self.size
+                .resize(current, limits.clamp(current + f32::from(direction) * STEP));
         }
     }
 
@@ -182,8 +175,34 @@ impl Drawer {
         } else if response.drag_stopped()
             && let Some((start, _)) = self.drag.take()
         {
-            self.resize(start, height);
+            self.size.resize(start, height);
         }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct DrawerHeight {
+    default: f32,
+    preferred: f32,
+    state_path: Option<PathBuf>,
+}
+
+impl DrawerHeight {
+    pub(crate) fn new(default: f32) -> Self {
+        Self {
+            default,
+            preferred: default,
+            state_path: None,
+        }
+    }
+
+    pub(crate) fn load(&mut self, path: PathBuf) {
+        self.preferred = fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| text.trim().parse::<f32>().ok())
+            .filter(|height| height.is_finite() && *height > 0.0)
+            .unwrap_or(self.default);
+        self.state_path = Some(path);
     }
 
     fn resize(&mut self, current: f32, next: f32) {
