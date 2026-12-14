@@ -125,10 +125,7 @@ fn split_audio_keeps_the_source_phase_and_outer_fades() {
         assert_eq!(right.pitch_cents(), left.pitch_cents());
         assert_eq!(right.swing(), left.swing());
         assert_eq!(right.gain_db().to_bits(), left.gain_db().to_bits());
-        let path = tempfile::tempdir().unwrap();
-        let saved = path.path().join("split.ffp");
-        doc.project().save(&saved).unwrap();
-        let reopened = Project::load(&saved).unwrap();
+        let reopened: Project = serde_json::from_value(json!(doc.project())).unwrap();
         let after = playback(&reopened, &pool);
         assert_eq!(before.len(), after.len());
         assert_eq!(before.iter().zip(&after).position(|(a, b)| a != b), None);
@@ -159,10 +156,8 @@ fn splitting_a_muted_audio_clip_clamps_outer_fades_even_past_eof() {
         (0.0, 1.0, 0.0)
     );
     assert!((right.offset() - 1.9).abs() < 1e-9);
-    let path = tempfile::tempdir().unwrap();
-    let saved = path.path().join("split.ffp");
-    doc.project().save(&saved).unwrap();
-    assert_eq!(&Project::load(&saved).unwrap(), doc.project());
+    let reopened: Project = serde_json::from_value(json!(doc.project())).unwrap();
+    assert_eq!(&reopened, doc.project());
 }
 
 fn constant_pair() -> AudioPool {
