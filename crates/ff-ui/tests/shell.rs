@@ -293,6 +293,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
         "Copy selected notes",
         "Paste at the cursor",
         "Paste clips at the playhead",
+        "Disable / enable selected clips",
         "Duplicate clip after its span",
         "Set loop to clip span",
         "Tracks / bars; Shift pans time",

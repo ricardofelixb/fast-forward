@@ -27,7 +27,7 @@ fn press(ui: &mut Window, key: Key, modifiers: Modifiers) {
     ui.step();
 }
 
-fn press_together(ui: &mut Window, keys: &[Key]) {
+fn press_together(ui: &mut Window, keys: &[Key], modifiers: Modifiers) {
     for &key in keys {
         for pressed in [true, false] {
             ui.input_mut().events.push(egui::Event::Key {
@@ -35,7 +35,7 @@ fn press_together(ui: &mut Window, keys: &[Key]) {
                 physical_key: None,
                 pressed,
                 repeat: false,
-                modifiers: Modifiers::NONE,
+                modifiers,
             });
         }
     }
@@ -208,7 +208,7 @@ fn holding_enter_on_a_clip_focuses_the_roll_without_editing() {
 fn delete_queued_with_timeline_enter_cannot_remove_a_track() {
     let (handle, mut ui) = arrangement();
     execute(&handle, "clip add", &["t1", "0", "4"]);
-    press_together(&mut ui, &[Key::Enter, Key::Delete]);
+    press_together(&mut ui, &[Key::Enter, Key::Delete], Modifiers::NONE);
     let project = handle.snapshot();
     assert_eq!(project.tracks().len(), 2);
     assert!(project.clip("c1").is_ok());
@@ -328,9 +328,9 @@ fn repeated_copies_follow_the_latest_clip_and_use_new_note_ids() {
     execute(&handle, "note add", &["t1", "C4", "0", "1"]);
     execute(&handle, "note add", &["t1", "E4", "2", "1"]);
     let base = handle.status().undo_depth;
-    press(&mut ui, Key::D, Modifiers::NONE);
+    press(&mut ui, Key::D, Modifiers::CTRL);
     ui.get_by_label("bar 2  c2");
-    press_together(&mut ui, &[Key::D, Key::D]);
+    press_together(&mut ui, &[Key::D, Key::D], Modifiers::CTRL);
     ui.get_by_label("bar 4  c4");
     let project = handle.snapshot();
     let clips = project.tracks()[0].clips();
@@ -352,7 +352,7 @@ fn copying_off_grid_repeats_follows_the_first_bar_start_inside_the_copy() {
     let (handle, mut ui) = arrangement();
     execute(&handle, "clip add", &["t1", "0", "5"]);
     execute(&handle, "clip loop", &["c1", "2"]);
-    press(&mut ui, Key::D, Modifiers::NONE);
+    press(&mut ui, Key::D, Modifiers::CTRL);
     let project = handle.snapshot();
     let (_, copy) = project.clip("c2").unwrap();
     assert_eq!(copy.start(), Ticks::try_from(10.0).unwrap());
@@ -438,6 +438,7 @@ fn clip_edits_are_inert_without_a_clip_or_timeline_focus() {
         (Key::ArrowUp, Modifiers::SHIFT),
         (Key::ArrowDown, Modifiers::SHIFT),
         (Key::D, Modifiers::NONE),
+        (Key::D, Modifiers::CTRL),
         (Key::ArrowLeft, Modifiers::ALT),
         (Key::ArrowRight, Modifiers::ALT),
         (Key::Comma, Modifiers::NONE),
@@ -457,5 +458,8 @@ fn clip_edits_are_inert_without_a_clip_or_timeline_focus() {
     }
     assert_eq!(handle.status().undo_depth, base + 1);
     assert_eq!(handle.snapshot().tracks()[0].clips().len(), 1);
-    assert_eq!(handle.snapshot().clip("c1").unwrap().1.loops(), 1);
+    let project = handle.snapshot();
+    let clip = project.clip("c1").unwrap().1;
+    assert_eq!(clip.loops(), 1);
+    assert!(!clip.muted());
 }

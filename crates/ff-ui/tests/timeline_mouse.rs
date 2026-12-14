@@ -630,6 +630,17 @@ fn shift_selected_clips_keep_timing_and_track_gaps_when_cut_and_pasted() {
     click(&mut ui, upper, PointerButton::Primary, 1);
     ui.event(Event::ModifiersChanged(Modifiers::NONE));
     let base = handle.status().undo_depth;
+    ui.key_press(Key::D);
+    ui.step();
+    for id in ["c1", "c2"] {
+        assert!(handle.snapshot().clip(id).unwrap().1.muted());
+    }
+    assert_eq!(handle.status().undo_depth, base + 1);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::Z);
+    ui.step();
+    for id in ["c1", "c2"] {
+        assert!(!handle.snapshot().clip(id).unwrap().1.muted());
+    }
     ui.key_press_modifiers(Modifiers::CTRL, Key::X);
     ui.step();
     assert!(handle.snapshot().clip("c1").is_err());
