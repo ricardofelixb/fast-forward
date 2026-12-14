@@ -75,13 +75,56 @@ fn live_meters_list_silent_strips_in_json_and_text() {
         meters,
         json!({
             "strips": [
-                {"id": "t1", "peak_dbfs": null, "left_dbfs": null, "right_dbfs": null},
-                {"id": "r1", "peak_dbfs": null, "left_dbfs": null, "right_dbfs": null}
+                {
+                    "id": "t1",
+                    "peak_dbfs": null,
+                    "left_dbfs": null,
+                    "right_dbfs": null,
+                    "chain_input": null,
+                    "inserts": []
+                },
+                {
+                    "id": "r1",
+                    "peak_dbfs": null,
+                    "left_dbfs": null,
+                    "right_dbfs": null,
+                    "chain_input": null,
+                    "inserts": []
+                }
             ],
-            "master": {"peak_dbfs": null, "left_dbfs": null, "right_dbfs": null, "reduction_db": 0.0}
+            "master": {
+                "peak_dbfs": null,
+                "left_dbfs": null,
+                "right_dbfs": null,
+                "reduction_db": 0.0,
+                "chain_input": null,
+                "inserts": []
+            }
         })
     );
     assert_cmd_snapshot!("silent_meters", ff(dir, &["meters"]));
+
+    // Adding inserts in --no-audio keeps chain_input null and inserts empty.
+    for args in [
+        &["track", "insert", "add", "t1", "eq"][..],
+        &["return", "effect", "add", "r1", "compressor"],
+        &["master", "effect", "add", "compressor"],
+    ] {
+        let edit = ff(dir, args).output().unwrap();
+        assert!(
+            edit.status.success(),
+            "{}",
+            String::from_utf8_lossy(&edit.stderr)
+        );
+    }
+    let out = ff(dir, &["meters", "--json"]).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let meters_with_inserts: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(meters_with_inserts, meters);
 }
 
 #[test]

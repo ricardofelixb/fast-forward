@@ -12,6 +12,8 @@ use crate::{
     clap_effect::{ClapSlot, PrepareEffect},
     effects::Stereo,
     eq::{EqBand, EqError, EqSettings, Equalizer, frequency_ceiling},
+    eq_tap::EqTapRecorder,
+    meter::{Peak, StageId},
 };
 
 #[derive(Debug, Default)]
@@ -20,7 +22,9 @@ pub(crate) struct InsertChain(Box<[Slot]>);
 #[derive(Debug)]
 struct Slot {
     id: u64,
+    stage_id: StageId,
     bypassed: bool,
+    peak: Peak,
     processor: Processor,
 }
 
@@ -134,6 +138,7 @@ impl InsertChain {
         for (slot, &index) in edit.chain.0.iter_mut().zip(&edit.previous) {
             if let Some(previous) = index.and_then(|index| self.0.get_mut(index)) {
                 slot.processor.carry_state(&mut previous.processor);
+                mem::swap(&mut slot.peak, &mut previous.peak);
                 if slot.bypassed != previous.bypassed
                     && let Processor::Clap(clap) = &mut slot.processor
                 {
@@ -227,6 +232,8 @@ impl InsertChain {
         sources: &[Stereo],
         time: BlockTime,
         automation: AutomationFrame,
+        metered: bool,
+        mut eq_tap: Option<&mut EqTapRecorder>,
     ) -> Result<Stereo, CommandError> {
         for slot in &mut self.0 {
             if !slot.bypassed {
@@ -234,8 +241,37 @@ impl InsertChain {
             } else if let Processor::Clap(clap) = &mut slot.processor {
                 clap.advance_bypassed(time);
             }
+            if metered {
+                slot.peak.add(frame);
+            }
+            if let Some(tap) = eq_tap.as_deref_mut()
+                && matches!(slot.processor, Processor::Eq(_))
+                && tap.matches_insert(slot.id)
+            {
+                tap.push(frame);
+            }
         }
         Ok(frame)
+    }
+
+    pub(crate) fn stage_meters(
+        &mut self,
+    ) -> impl Iterator<Item = (StageId, &mut Peak, Option<f32>)> {
+        self.0.iter_mut().map(|slot| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "compressor meter reduction uses f32"
+            )]
+            let reduction = match &slot.processor {
+                Processor::Compressor { dsp, .. } => Some(if slot.bypassed {
+                    0.0
+                } else {
+                    dsp.reduction_db() as f32
+                }),
+                Processor::Eq(_) | Processor::Clap(_) | Processor::Unavailable => None,
+            };
+            (slot.stage_id, &mut slot.peak, reduction)
+        })
     }
 }
 
@@ -249,7 +285,9 @@ impl Slot {
     ) -> Self {
         Self {
             id: insert_number(insert),
+            stage_id: StageId::from_id(insert.id()),
             bypassed: insert.bypassed(),
+            peak: Peak::default(),
             processor: Processor::compile(project, track, insert, rate, reuse_eq),
         }
     }

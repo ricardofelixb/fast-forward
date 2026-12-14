@@ -11,7 +11,7 @@ use ff_core::{
 };
 
 use crate::{
-    AudioPool, CompiledPatch, Mixer, PrepareEffect, Schedule, TrackMixer,
+    AudioPool, CompiledPatch, LiveTelemetry, Mixer, PrepareEffect, Schedule, TrackMixer,
     audio::AudioLane,
     automation::{
         AutomationFrame, EqLane, ParamLane, cutoff_lane, enabled_eq_lanes, prepare_eq_lanes,
@@ -23,7 +23,6 @@ use crate::{
     inserts::{InsertChain, InsertEdit, insert_number, same_clap_assignment},
     instrument::Instrument,
     master::master_gains,
-    meter::Peak,
     ramp::Ramp,
     returns::{BusSettings, EffectChain, ReturnMixer, active_blocks, return_gains},
     strip::{Sends, automated_gain, base_gain, pan_gains, volume_lane},
@@ -477,7 +476,7 @@ impl Mixer {
     /// Prepares a live mixer with PCM already resampled to the device rate.
     pub fn live_with(project: &Project, rate: u32, pool: &AudioPool) -> Self {
         let mut mixer = Self::at_rate(project, rate, None, crate::Scope::Mix, pool, true);
-        mixer.master_peak = Some(Peak::default());
+        mixer.telemetry = Some(LiveTelemetry::new());
         for (voice, track) in mixer.tracks.iter_mut().flatten().zip(project.tracks()) {
             voice.init_live(project, track);
         }
@@ -850,7 +849,7 @@ impl Mixer {
                 return None;
             }
             Change::MasterEffects(mut chain) => {
-                chain.carry_clap(&mut self.master_effects);
+                chain.carry_state(&mut self.master_effects);
                 mem::swap(&mut chain, &mut self.master_effects);
                 return Some(Retired {
                     _data: Change::MasterEffects(chain),
@@ -892,8 +891,9 @@ impl Mixer {
                 let old = &mut self.returns[previous];
                 match (slot.as_mut(), old.as_mut()) {
                     (Some(next), Some(old)) => {
-                        next.effects.carry_clap(&mut old.effects);
+                        next.effects.carry_state(&mut old.effects);
                         mem::swap(&mut next.peak, &mut old.peak);
+                        mem::swap(&mut next.chain_input, &mut old.chain_input);
                     }
                     _ => *slot = old.take(),
                 }

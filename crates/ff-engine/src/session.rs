@@ -11,7 +11,10 @@ use ff_core::{
     CatalogKind, ClapSound, Command, CommandError, DetectorSource, Document, EditPhase, GestureId,
     InsertEffect, Kind, LIBRARY_PREFIX, Outcome, Pitch, Project, Ticks, Track, TrackKey,
 };
-use ff_dsp::{METER_SLOTS, MeterBank, MeterFrame, MeterReading, StripLevel};
+use ff_dsp::{
+    EqSpectrumTap, LiveSpectrum, METER_SLOTS, MeterBank, MeterFrame, MeterReading, SpectrumReading,
+    StripLevel,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -106,6 +109,7 @@ pub struct Session {
     hum: HumInput,
     engine: EngineInput,
     midi: Option<Ports>,
+    eq_tap: Option<Arc<EqSpectrumTap>>,
     controller: Arc<RwLock<ControllerStatus>>,
     editor_transport: mpsc::SyncSender<()>,
     capture_error: Option<RequestError>,
@@ -162,6 +166,7 @@ pub struct SessionHandle {
     snapshot: Arc<RwLock<Snapshot>>,
     controller: Arc<RwLock<ControllerStatus>>,
     meters: Option<Arc<MeterBank>>,
+    eq_tap: Option<Arc<EqSpectrumTap>>,
 }
 
 impl Session {
@@ -236,7 +241,7 @@ impl Session {
             || Project::new("Untitled"),
             backend,
             true,
-            |project, options, meters, path| {
+            |project, options, meters, eq_tap, path| {
                 let (engine, input) = LiveEngine::new_with_plugins(
                     project,
                     ff_dsp::SAMPLE_RATE,
@@ -244,6 +249,7 @@ impl Session {
                     path,
                     !options.no_audio,
                 );
+                let engine = engine.with_eq_tap(eq_tap);
                 let reason = if options.no_audio {
                     "disabled by --no-audio"
                 } else {
@@ -265,6 +271,7 @@ impl Session {
             &Project,
             AudioOptions,
             Arc<MeterBank>,
+            Arc<EqSpectrumTap>,
             Option<&Path>,
         ) -> Result<(AudioOutput, EngineInput)>,
     ) -> Result<SessionHandle> {
@@ -273,10 +280,12 @@ impl Session {
             .as_deref()
             .map_or_else(|| Ok(untitled()), load)?;
         let meters = Arc::new(MeterBank::default());
+        let eq_tap = Arc::new(EqSpectrumTap::default());
         let (output, mut engine) = open(
             &project,
             audio,
             Arc::clone(&meters),
+            Arc::clone(&eq_tap),
             project_path.as_deref(),
         )?;
         let midi = (!no_midi).then(|| Ports::open(&mut engine));
@@ -285,7 +294,8 @@ impl Session {
         let controller = Arc::new(RwLock::new(ControllerStatus::default()));
         // The CLAP owner must not wait for a session that can be waiting on it.
         let (editor_transport, editor_keys) = mpsc::sync_channel(8);
-        let mut session = Self {
+        let eq_tap = (!audio.no_audio).then_some(eq_tap);
+        let session = Self {
             controller: Arc::clone(&controller),
             editor_transport,
             document: Document::new(project),
@@ -299,6 +309,7 @@ impl Session {
             hum: HumInput::default(),
             engine,
             midi,
+            eq_tap: eq_tap.clone(),
             capture_error: None,
         };
         let snapshot = Arc::new(RwLock::new(session.snapshot()));
@@ -309,56 +320,12 @@ impl Session {
         let owner = thread::Builder::new()
             .name("ff-session".into())
             .spawn(move || {
-                let mut callbacks: Vec<Callback> = Vec::new();
-                let mut meters_active = false;
-                loop {
-                    session.engine.reclaim();
-                    if let Some(midi) = &mut session.midi {
-                        midi.poll();
-                    }
-                    session.poll_recording(&published, &callbacks);
-                    if editor_keys.try_recv().is_ok() {
-                        session.toggle_editor_transport(&published, &callbacks);
-                    }
-                    if let Some(bank) = &published_meters {
-                        session.notify_meter_onset(bank, &mut meters_active, &callbacks);
-                    }
-                    let message = receive.recv_timeout(session.poll_interval());
-                    if session.poll_status(&published) {
-                        session.publish(&published, &callbacks);
-                    }
-                    match message {
-                        Ok(Message::Subscribe(callback)) => callbacks.push(callback),
-                        Ok(Message::Status(reply)) => {
-                            let _sent = reply.send(session.status());
-                        }
-                        Ok(Message::SoundSnapshot(generation, reply)) => {
-                            let _sent = reply.send(session.sound_snapshot(generation));
-                        }
-                        Ok(Message::AttachInput(track, respond)) => {
-                            let reader = session.input.attach(track, session.document.project());
-                            let _sent = respond.send(reader);
-                        }
-                        Ok(Message::AttachMidi(respond)) => {
-                            let _sent = respond.send(session.engine.midi_router());
-                        }
-                        Ok(Message::Execute(request, mode, respond)) => {
-                            let reply =
-                                session.handle_request(request, mode, &published, &callbacks);
-                            let _sent = respond.send(reply);
-                            if session.quit {
-                                break;
-                            }
-                        }
-                        Ok(Message::Shutdown) => {
-                            session.quit = true;
-                            session.publish(&published, &callbacks);
-                            break;
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => (),
-                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                    }
-                }
+                session.run(
+                    &receive,
+                    &editor_keys,
+                    &published,
+                    published_meters.as_deref(),
+                );
             })?;
         Ok(SessionHandle {
             send,
@@ -366,7 +333,66 @@ impl Session {
             snapshot,
             controller,
             meters,
+            eq_tap,
         })
+    }
+
+    fn run(
+        mut self,
+        receive: &mpsc::Receiver<Message>,
+        editor_keys: &mpsc::Receiver<()>,
+        published: &RwLock<Snapshot>,
+        published_meters: Option<&MeterBank>,
+    ) {
+        let mut callbacks: Vec<Callback> = Vec::new();
+        let mut meters_active = false;
+        loop {
+            self.engine.reclaim();
+            if let Some(midi) = &mut self.midi {
+                midi.poll();
+            }
+            self.poll_recording(published, &callbacks);
+            if editor_keys.try_recv().is_ok() {
+                self.toggle_editor_transport(published, &callbacks);
+            }
+            if let Some(bank) = published_meters {
+                self.notify_meter_onset(bank, &mut meters_active, &callbacks);
+            }
+            let message = receive.recv_timeout(self.poll_interval());
+            if self.poll_status(published) {
+                self.publish(published, &callbacks);
+            }
+            match message {
+                Ok(Message::Subscribe(callback)) => callbacks.push(callback),
+                Ok(Message::Status(reply)) => {
+                    let _sent = reply.send(self.status());
+                }
+                Ok(Message::SoundSnapshot(generation, reply)) => {
+                    let _sent = reply.send(self.sound_snapshot(generation));
+                }
+                Ok(Message::AttachInput(track, respond)) => {
+                    let reader = self.input.attach(track, self.document.project());
+                    let _sent = respond.send(reader);
+                }
+                Ok(Message::AttachMidi(respond)) => {
+                    let _sent = respond.send(self.engine.midi_router());
+                }
+                Ok(Message::Execute(request, mode, respond)) => {
+                    let reply = self.handle_request(request, mode, published, &callbacks);
+                    let _sent = respond.send(reply);
+                    if self.quit {
+                        break;
+                    }
+                }
+                Ok(Message::Shutdown) => {
+                    self.quit = true;
+                    self.publish(published, &callbacks);
+                    break;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => (),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
     }
 
     fn poll_interval(&self) -> Duration {
@@ -1156,6 +1182,9 @@ impl Session {
         }
         self.saved_revision = 0;
         self.project_path = Some(file);
+        if let Some(eq_tap) = &self.eq_tap {
+            eq_tap.clear();
+        }
         Ok(json!({"command":"open"}))
     }
 
@@ -1457,6 +1486,8 @@ fn silent_meters(project: &Project) -> MeterReading {
         id: id.to_owned(),
         left: 0.0,
         right: 0.0,
+        chain_input: [0.0; 2],
+        stages: Vec::new(),
     };
     MeterReading {
         strips: meter_ids(project).map(silent).collect(),
@@ -1693,6 +1724,33 @@ impl SessionHandle {
         }
     }
 
+    /// Selects one track EQ insert `(track_id, insert_id)` for live post-EQ spectrum tapping,
+    /// or clears the watch when `None`. No-op in a `--no-audio` session.
+    pub fn watch_eq(&self, target: Option<(&str, &str)>) {
+        if let Some(tap) = &self.eq_tap {
+            tap.set_target(target);
+        }
+    }
+
+    /// Returns the currently watched `(track_id, insert_id)` EQ insert, if any.
+    pub fn watched_eq(&self) -> Option<(String, String)> {
+        self.eq_tap.as_deref().and_then(EqSpectrumTap::target)
+    }
+
+    /// Computes live 31-band post-EQ spectrum levels for the watched EQ using a reusable analyzer.
+    /// Returns `None` in `--no-audio`, when unwatched, or before samples arrive for the watch.
+    pub fn live_eq_spectrum_into(&self, analyzer: &mut LiveSpectrum) -> Option<SpectrumReading> {
+        analyzer.read(self.eq_tap.as_deref()?)
+    }
+
+    /// One-shot convenience read of live 31-band post-EQ spectrum levels for the watched EQ.
+    /// Prefer [`Self::live_eq_spectrum_into`] when polling repeatedly.
+    pub fn live_eq_spectrum(&self) -> Option<SpectrumReading> {
+        self.eq_tap
+            .as_deref()
+            .and_then(EqSpectrumTap::read_spectrum)
+    }
+
     /// Subscribes to the explicitly assigned mono input of one project track.
     /// This control call does not open an input device.
     ///
@@ -1825,10 +1883,11 @@ mod tests {
             || ff_core::Project::new("Untitled"),
             cpal_input(),
             false,
-            |project, options, meters, _| {
+            |project, options, meters, eq_tap, _| {
                 // Advance audition audio by hand instead of racing the silent clock.
                 let (live, input) =
                     LiveEngine::new(project, ff_dsp::SAMPLE_RATE, Arc::clone(&meters));
+                let live = live.with_eq_tap(eq_tap);
                 driven = Some((live, meters));
                 let (output, _) = AudioOutput::open(project, options)?;
                 Ok((output, input))
@@ -1933,9 +1992,10 @@ mod tests {
             || ff_core::Project::new("CLAP assignment"),
             cpal_input(),
             true,
-            |project, options, meters, path| {
+            |project, options, meters, eq_tap, path| {
                 let (engine, input) =
                     LiveEngine::new_with_audio(project, ff_dsp::SAMPLE_RATE, meters, path);
+                let engine = engine.with_eq_tap(eq_tap);
                 Ok((
                     AudioOutput::silent(engine, options.buffer, "test clock")?,
                     input,

@@ -15,7 +15,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use ff_core::{OUTPUT_BUFFER_FRAMES, Project, write_atomic};
-use ff_dsp::MeterBank;
+use ff_dsp::{EqSpectrumTap, MeterBank};
 use serde::{Deserialize, Serialize};
 
 use crate::live::{EngineInput, LiveEngine};
@@ -125,13 +125,14 @@ impl AudioOutput {
     /// # Errors
     /// Returns an error for an invalid buffer size or if the silent thread cannot start.
     pub fn open(project: &Project, options: AudioOptions) -> Result<(Self, EngineInput)> {
-        Self::open_with_audio(project, options, Arc::default(), None)
+        Self::open_with_audio(project, options, Arc::default(), Arc::default(), None)
     }
 
     pub(crate) fn open_with_audio(
         project: &Project,
         options: AudioOptions,
         meters: Arc<MeterBank>,
+        eq_tap: Arc<EqSpectrumTap>,
         path: Option<&Path>,
     ) -> Result<(Self, EngineInput)> {
         validate_buffer(options.buffer)?;
@@ -140,7 +141,9 @@ impl AudioOutput {
         } else {
             let default = cpal::default_host();
             let preferred = default.id();
-            if let Some(opened) = open_host(&default, project, options.buffer, &meters, path) {
+            if let Some(opened) =
+                open_host(&default, project, options.buffer, &meters, &eq_tap, path)
+            {
                 return Ok(opened);
             }
             for id in cpal::available_hosts()
@@ -148,7 +151,8 @@ impl AudioOutput {
                 .filter(|id| *id != preferred)
             {
                 if let Ok(host) = cpal::host_from_id(id)
-                    && let Some(opened) = open_host(&host, project, options.buffer, &meters, path)
+                    && let Some(opened) =
+                        open_host(&host, project, options.buffer, &meters, &eq_tap, path)
                 {
                     return Ok(opened);
                 }
@@ -157,6 +161,7 @@ impl AudioOutput {
         };
         let (engine, input) =
             LiveEngine::new_with_plugins(project, ff_dsp::SAMPLE_RATE, meters, path, false);
+        let engine = engine.with_eq_tap(eq_tap);
         Ok((Self::silent(engine, options.buffer, reason)?, input))
     }
 
@@ -210,6 +215,7 @@ fn open_host(
     project: &Project,
     buffer: u32,
     meters: &Arc<MeterBank>,
+    eq_tap: &Arc<EqSpectrumTap>,
     path: Option<&Path>,
 ) -> Option<(AudioOutput, EngineInput)> {
     let device = host.default_output_device()?;
@@ -222,6 +228,7 @@ fn open_host(
         errors: 0,
     };
     let (engine, input) = LiveEngine::new_with_audio(project, rate, Arc::clone(meters), path);
+    let engine = engine.with_eq_tap(Arc::clone(eq_tap));
     let output = DeviceOutput::start(info, engine, buffer, move |buffer_size, mut callback| {
         let config = cpal::StreamConfig {
             channels: 2,

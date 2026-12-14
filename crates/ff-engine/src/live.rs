@@ -18,8 +18,8 @@ use ff_core::{
     Project, Ticks, Track, TrackKey, TrackKind,
 };
 use ff_dsp::{
-    AudioPool, Audition, LiveChange, MeterBank, Mixer, PreparedHosted, Retired, live_changes,
-    open_lane_fades,
+    AudioPool, Audition, EqSpectrumTap, LiveChange, MeterBank, Mixer, PreparedHosted, Retired,
+    live_changes, open_lane_fades,
 };
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
@@ -133,6 +133,7 @@ pub struct LiveEngine {
     retire: Producer<Returned>,
     playhead: Arc<Playhead>,
     meters: Arc<MeterBank>,
+    eq_tap: Arc<EqSpectrumTap>,
     state: State,
     applied: u64,
     midi: Option<Box<Source>>,
@@ -279,6 +280,7 @@ impl LiveEngine {
                 retire,
                 playhead: Arc::clone(&playhead),
                 meters,
+                eq_tap: Arc::default(),
                 state,
                 applied: 0,
                 midi: None,
@@ -317,9 +319,22 @@ impl LiveEngine {
         )
     }
 
+    /// Replaces the shared live watched-EQ spectrum tap used by the audio callback.
+    #[must_use]
+    pub fn with_eq_tap(mut self, eq_tap: Arc<EqSpectrumTap>) -> Self {
+        self.eq_tap = eq_tap;
+        self
+    }
+
+    /// Returns a handle to this engine's live watched-EQ spectrum tap.
+    pub fn eq_tap(&self) -> Arc<EqSpectrumTap> {
+        Arc::clone(&self.eq_tap)
+    }
+
     /// Fills interleaved stereo audio without allocating, freeing, locking or doing IO.
     pub fn process(&mut self, out: &mut [f32]) {
         self.read_controls();
+        self.state.mixer.sync_eq_tap(&self.eq_tap);
         let (mut stereo, remainder) = out.as_chunks_mut::<2>();
         let frames = stereo.len();
         self.wrap();
@@ -371,6 +386,7 @@ impl LiveEngine {
         }
         remainder.fill(0.0);
         self.state.mixer.publish_meters(&self.meters, frames);
+        self.state.mixer.publish_eq_tap(&self.eq_tap, frames);
         self.playhead.publish(
             &self.state.transport,
             self.applied,
