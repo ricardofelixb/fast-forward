@@ -188,15 +188,7 @@ fn mixer(project: &Project) -> Value {
 fn state(project: &Project, revision: u64) -> Result<Value> {
     let mut json = Vec::new();
     project.write_json(&mut json, Some(revision))?;
-    let mut state: Value = serde_json::from_slice(&json)?;
-    for track in state["tracks"].as_array_mut().into_iter().flatten() {
-        for clip in track["clips"].as_array_mut().into_iter().flatten() {
-            if clip.get("muted").is_none() {
-                clip["muted"] = json!(false);
-            }
-        }
-    }
-    Ok(state)
+    Ok(serde_json::from_slice(&json)?)
 }
 
 fn track_list(project: &Project) -> Value {

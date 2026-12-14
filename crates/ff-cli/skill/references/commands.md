@@ -27,7 +27,7 @@ Track IDs follow position (`t1`, `t2`, …). `track move` takes a one-based fina
 @ track move
 @ track remove
 ## Clips and notes
-In the timeline, Shift+click adds or removes clips from the selection. Ctrl+C copies, Ctrl+X cuts, and Ctrl+V pastes at the playhead on the selected track, keeping gaps in time and between tracks. Destination tracks must match the copied clip kinds. Ctrl+D duplicates a clip after its span; Alt+drag duplicates at the drop point. D toggles mute on selected clips. `clip mute c1 on` disables playback without changing content; use `off` to enable or omit the setting to toggle. `clip list --json` and `state --json` show `muted`. Ctrl snaps clip drags and automation point edits to beats. Plain C toggles the click.
+In the timeline, Shift+click adds or removes clips from the selection. Ctrl+C copies, Ctrl+X cuts, and Ctrl+V pastes at the playhead on the selected track, keeping gaps in time and between tracks. Destination tracks must match the copied clip kinds. Ctrl+D duplicates a clip after its span; Alt+drag duplicates at the drop point. D toggles mute on selected clips. `clip mute c1 on` disables playback without changing content; use `off` to enable or omit the setting to toggle. `clip list --json` shows `muted`; `state --json` adds `"muted": true` only to muted clips. Ctrl snaps clip drags and automation point edits to beats. Plain C toggles the click.
 @ clip add
 @ clip move
 @ clip copy

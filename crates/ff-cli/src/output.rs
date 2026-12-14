@@ -189,7 +189,12 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         write_warnings(&mut data)?;
     }
     match command {
-        "state" if !json => state(&serde_json::from_value(data)?),
+        "state" => {
+            let revision = data["revision"]
+                .as_u64()
+                .context("missing state revision")?;
+            state(&serde_json::from_value(data)?, revision, json)
+        }
         "patch show" => patches::show(data, json),
         "measure" => measured(&serde_json::from_value(data)?, json),
         "spectrum" => spectrum(&serde_json::from_value(data)?, json),
@@ -1071,8 +1076,12 @@ fn status(status: &Status, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn state(project: &Project) -> Result<()> {
+fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
+    if json {
+        project.write_json(out, Some(revision))?;
+        return Ok(());
+    }
     writeln!(out, "{} at {} BPM", project.name(), project.tempo())?;
     if let Some(scale) = project.scale() {
         writeln!(out, "Scale: {scale}")?;

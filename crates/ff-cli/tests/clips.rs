@@ -137,10 +137,8 @@ fn disabling_a_clip_updates_queries_and_silences_track_measurement() {
     run(&mut saved(dir, &["note", "add", "t1", "C4", "0", "2"]));
     let measure = || json_run(&mut saved(dir, &["measure", "--track", "t1"]));
     assert!(measure()["peak_dbfs"].is_number());
-    assert_eq!(
-        json_run(&mut saved(dir, &["state"]))["tracks"][0]["clips"][0]["muted"],
-        false
-    );
+    // State is the saved project format, which omits a clip's default `muted: false`.
+    assert!(json_run(&mut saved(dir, &["state"]))["tracks"][0]["clips"][0]["muted"].is_null());
     run(&mut saved(dir, &["clip", "mute", "c1"]));
     assert_eq!(
         json_run(&mut saved(dir, &["clip", "list"]))["clips"][0]["muted"],

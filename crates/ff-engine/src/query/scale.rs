@@ -79,7 +79,10 @@ pub(super) fn detect(project: &Project, path: Option<&Path>, target: &str) -> Re
         project.pitched_track(track.id())?;
         note_row(project, track, target, &note_bins(clips.iter().copied()))
     } else {
-        let required = target.starts_with('c').then(|| clips[0].audio()).flatten();
+        let required = clips
+            .first()
+            .filter(|clip| clip.id() == target)
+            .and_then(|clip| clip.audio());
         let pool = crate::media::render_pool(
             project,
             path.and_then(Path::parent),
@@ -110,21 +113,17 @@ pub(super) fn report(project: &Project, path: Option<&Path>) -> Result<Value> {
         if project.is_kit_track(track) {
             skipped.extend(
                 std::iter::once(track.id())
-                    .chain(clips.iter().map(|clip| clip.id()))
+                    .chain(clips.iter().map(Clip::id))
                     .map(|target| json!({"target": target, "track": track.id(), "reason": "kit"})),
             );
             continue;
         }
-        let clips: Vec<_> = clips
-            .iter()
-            .filter(|clip| {
-                if clip.muted() {
-                    skipped
-                        .push(json!({"target": clip.id(), "track": track.id(), "reason": "muted"}));
-                }
-                !clip.muted()
-            })
-            .collect();
+        let (muted, clips): (Vec<_>, Vec<_>) = clips.iter().partition(|clip| clip.muted());
+        skipped.extend(
+            muted
+                .iter()
+                .map(|clip| json!({"target": clip.id(), "track": track.id(), "reason": "muted"})),
+        );
         if track.kind() == TrackKind::Notes {
             let bins = note_bins(clips.iter().copied());
             add_weighted(&mut overall, &bins, 60.0 / project.tempo());
