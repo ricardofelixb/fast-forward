@@ -299,6 +299,23 @@ fn switching_detail_tabs_cancels_a_resize_in_progress() {
 }
 
 #[test]
+fn dragging_device_view_taller_grows_the_eq_plot() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = window(&handle);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    let graph = |ui: &Window| ui.get_by_label("EQ band frequencies and gains").rect();
+    let compact = graph(&ui);
+    assert!(compact.height() >= 116.0);
+
+    let edge = drawer_edge(&ui);
+    drag_vertical(&mut ui, edge, -64.0, Modifiers::NONE);
+    let tall = graph(&ui);
+    assert_near(tall.height() - compact.height(), 64.0);
+    assert_near(tall.bottom(), compact.bottom());
+}
+
+#[test]
 fn double_clicking_audio_clip_opens_clip_view_and_live_switching_updates_midi_summary() {
     let (_dir, handle) = saved_audio_session();
     let mut ui = window(&handle);
