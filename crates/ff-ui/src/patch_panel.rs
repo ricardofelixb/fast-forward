@@ -4,8 +4,7 @@ use egui::{
 };
 use ff_core::{
     Block, BlockKind, BlockParam, BlockParamType, Cable, CatalogEntry, CatalogId, CatalogKind,
-    CatalogOrigin, CatalogPayload, Clip, Command, Pad, Patch, Project, Track, TrackKind,
-    factory_copy,
+    CatalogOrigin, CatalogPayload, Clip, Command, Pad, Patch, Project, Track, factory_copy,
 };
 use ff_engine::{Request, SessionHandle};
 use serde_json::Value;
@@ -435,104 +434,104 @@ impl PatchPanel {
         &mut self,
         ui: &mut Ui,
         project: &Project,
-        track: Option<&Track>,
+        track: &Track,
         palette: &Palette,
         focused: bool,
         frame: &Frame<'_>,
     ) -> (bool, Option<Edit>) {
-        let note_track = track.filter(|track| track.kind() == TrackKind::Notes);
-        let sound = note_track.and_then(|track| project.track_sound(track));
-        self.sync(project, track, sound);
+        let sound = project.track_sound(track);
+        self.sync(project, Some(track), sound);
         let stamp = (frame.generation, frame.status.revision);
         if self.stamp.replace(stamp) != Some(stamp) || !ui.is_enabled() {
             self.cancel_drag();
         }
         let is_kit = self.kit_reference.is_some();
-        let mut action = note_track.and_then(|_| kit::toolbar(ui, is_kit, sound.is_some()));
+        let mut action = kit::toolbar(ui, is_kit, sound.is_some());
         let mut selected = false;
         let mut edit = None;
-        ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            let Some(track) = track else {
-                ui.label("No track selected");
-                return;
-            };
-            if track.kind() == TrackKind::Audio {
-                return;
-            }
-            let Some(item) = sound else {
-                edit = track
-                    .clap_id()
-                    .and_then(|id| self.draw_plugin(ui, track, id, frame, focused));
-                return;
-            };
-            if let CatalogPayload::Kit(kit) = item.payload {
-                let previous = self.pad_cursor;
-                let (pad_selected, pad_action) = kit::draw(
-                    ui,
-                    kit,
-                    item.id,
-                    &mut self.pad_cursor,
-                    !self.pad_sound_focused && std::mem::take(&mut self.reveal),
-                );
-                if previous != self.pad_cursor {
-                    self.reset_parameters();
-                } else if pad_selected {
-                    self.pad_sound_focused = false;
-                    self.cancel_drag();
-                }
-                selected = pad_selected;
-                action = action.or(pad_action);
-            }
-            let target = self.target(project, sound);
-            if let CatalogPayload::Kit(kit) = item.payload
-                && let Some(pad) = kit.pads().get(self.pad_cursor)
-            {
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    ui.label("Target patch:");
-                    if target.is_some_and(|target| parameters(target.patch).next().is_some()) {
-                        ui.weak(if focused && self.pad_sound_focused {
-                            "Up/Down: select parameter"
-                        } else {
-                            "Tab: focus sound"
-                        });
+        ScrollArea::both()
+            .min_scrolled_height(0.0)
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                let Some(item) = sound else {
+                    edit = track
+                        .clap_id()
+                        .and_then(|id| self.draw_plugin(ui, track, id, frame, focused));
+                    return;
+                };
+                if let CatalogPayload::Kit(kit) = item.payload {
+                    let previous = self.pad_cursor;
+                    let (pad_selected, pad_action) = kit::draw(
+                        ui,
+                        kit,
+                        item.id,
+                        &mut self.pad_cursor,
+                        !self.pad_sound_focused && std::mem::take(&mut self.reveal),
+                    );
+                    if previous != self.pad_cursor {
+                        self.reset_parameters();
+                    } else if pad_selected {
+                        self.pad_sound_focused = false;
+                        self.cancel_drag();
                     }
-                });
-                if target.is_none() {
-                    let missing = format!("{} (missing)", pad.patch);
-                    ui.add(Label::new(&missing).truncate())
-                        .on_hover_text(missing);
+                    selected = pad_selected;
+                    action = action.or(pad_action);
                 }
-            }
-            if let Some(target) = target {
-                let activity = activity(project, track, frame);
-                let parameter_focus = focused && (!is_kit || self.pad_sound_focused);
-                let id = (target.id.origin.as_str(), target.id.name);
-                let (graph_selected, change) = ui
-                    .push_id(id, |ui| {
-                        self.draw_patch(ui, target, palette, parameter_focus, activity)
-                    })
-                    .inner;
-                if graph_selected && is_kit {
-                    self.pad_sound_focused = true;
-                }
-                selected |= graph_selected;
-                if let Some((block, values)) = change {
-                    edit = self.set_values(project, track, target, frame.generation, block, values);
-                    if self.pending.is_some() {
-                        // A pointer edit queues confirmation after the status line was drawn.
-                        ui.ctx().request_repaint();
+                let target = self.target(project, sound);
+                if let CatalogPayload::Kit(kit) = item.payload
+                    && let Some(pad) = kit.pads().get(self.pad_cursor)
+                {
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label("Target patch:");
+                        if target.is_some_and(|target| parameters(target.patch).next().is_some()) {
+                            ui.weak(if focused && self.pad_sound_focused {
+                                "Up/Down: select parameter"
+                            } else {
+                                "Tab: focus sound"
+                            });
+                        }
+                    });
+                    if target.is_none() {
+                        let missing = format!("{} (missing)", pad.patch);
+                        ui.add(Label::new(&missing).truncate())
+                            .on_hover_text(missing);
                     }
                 }
-            }
-        });
+                if let Some(target) = target {
+                    let activity = activity(project, track, frame);
+                    let parameter_focus = focused && (!is_kit || self.pad_sound_focused);
+                    let id = (target.id.origin.as_str(), target.id.name);
+                    let (graph_selected, change) = ui
+                        .push_id(id, |ui| {
+                            self.draw_patch(ui, target, palette, parameter_focus, activity)
+                        })
+                        .inner;
+                    if graph_selected && is_kit {
+                        self.pad_sound_focused = true;
+                    }
+                    selected |= graph_selected;
+                    if let Some((block, values)) = change {
+                        edit = self.set_values(
+                            project,
+                            track,
+                            target,
+                            frame.generation,
+                            block,
+                            values,
+                        );
+                        if self.pending.is_some() {
+                            // A pointer edit queues confirmation after the status line was drawn.
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                }
+            });
         if !ui.input(|input| input.pointer.button_down(PointerButton::Primary)) {
             self.cancel_drag();
         }
         let edit = edit.or_else(|| {
-            action
-                .zip(note_track)
-                .and_then(|(action, track)| self.kit_key(action, project, track, frame.generation))
+            action.and_then(|action| self.kit_key(action, project, track, frame.generation))
         });
         (selected, edit)
     }

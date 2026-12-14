@@ -37,7 +37,8 @@ fn editor_opens_once_per_action_on_the_selected_live_track() {
     press(&mut ui, Key::I);
     ui.get_by_label("Fixture GUI Synth");
     ui.get_by_label("ff.fixture.gui");
-    ui.get_by_label_contains("Track effects");
+    ui.get_by_label("Collapse CLAP Instrument");
+    assert!(ui.query_by_label_contains("Bypass ").is_none());
     assert!(ui.query_by_label("Routing").is_none());
     assert!(!ui.get_by_label("Open editor").is_focused());
     press(&mut ui, Key::Tab);
@@ -72,7 +73,9 @@ fn editor_opens_once_per_action_on_the_selected_live_track() {
 
     press(&mut ui, Key::Tab);
     press(&mut ui, Key::ArrowUp);
+    ui.get_by_label("Collapse Drum Kit");
     ui.get_by_label("Copy kit");
+    assert!(ui.query_by_label_contains("Bypass ").is_none());
     assert!(ui.query_by_label("Open editor").is_none());
     execute(&handle, "quit", &[]);
 }

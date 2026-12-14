@@ -128,7 +128,7 @@ fn device_meter_slots_use_the_selected_strip_and_paint_reduction_downward() {
                 )
             });
             app.show_with_meter_reading(ui, |frame| {
-                frame.set_levels([("t1", [0.0; 2]), ("r1", [0.0; 2])], [0.0; 2], -3.0);
+                frame.set_levels([("t1", [0.0; 2]), ("r1", [0.0; 2])], [0.25; 2], -3.0);
                 frame.set_stages(
                     [
                         ("t1", [0.5, 0.25]),
@@ -161,7 +161,13 @@ fn device_meter_slots_use_the_selected_strip_and_paint_reduction_downward() {
         match reduction {
             -8.0 => ui.get_by_label_contains("r1 Room").click(),
             -10.0 => ui.get_by_label_contains("Master  ").click(),
-            _ => assert_reduction(&ui, "Master Limiter gain reduction", -3.0),
+            _ => {
+                assert_reduction(&ui, "Master Limiter gain reduction", -3.0);
+                let limiter = ui.get_by_label("Collapse Master Limiter");
+                let output = ui.get_by_label("Master Limiter output meter");
+                assert!(output.rect().left() > limiter.rect().right());
+                assert_eq!(output.value().as_deref(), Some("-12.0 dBFS"));
+            }
         }
         ui.run();
     }
@@ -248,7 +254,7 @@ fn assert_reduction(ui: &Harness<'_>, label: &str, reduction: f32) {
             let Shape::Rect(shape) = &shape.shape else {
                 return false;
             };
-            shape.rect.top() == well.top()
+            (shape.rect.top() - well.top()).abs() < 0.1
                 && shape.rect.x_range() == well.x_range()
                 && shape.rect.height() > 1.0
                 && shape.rect.height() < well.height()

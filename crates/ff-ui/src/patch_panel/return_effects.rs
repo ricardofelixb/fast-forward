@@ -1,4 +1,4 @@
-use egui::{Context, ScrollArea, Ui};
+use egui::{Context, Ui};
 use ff_core::{
     Block, BlockKind, BlockParamType, Command, LIMITER_GAIN, Master, Project, Return, ReturnEffect,
 };
@@ -153,40 +153,30 @@ impl ReturnEffectsPanel {
                     title,
                     width: 224.0,
                     bypassed: effect.bypassed(),
+                    focus: (focus && index == 0) || reveal.as_deref() == Some(effect.id()),
                 },
                 self,
-                |ui, panel| panel.actions(ui, bus, effect, index, title, palette),
+                |ui, panel, collapsed| {
+                    panel.actions(ui, bus, effect, index, title, palette, collapsed)
+                },
                 |ui, panel| {
-                    ui.horizontal_top(|ui| {
-                        if compressor {
-                            chain.reduction(ui, Some(effect.id()), !effect.bypassed(), title);
-                        }
-                        ui.vertical(|ui| {
-                            ScrollArea::vertical()
-                                .auto_shrink(false)
-                                .show(ui, |ui| panel.device(ui, bus, effect, palette, frame))
-                                .inner
-                        })
-                        .inner
+                    let reduction = compressor.then_some((effect.id(), !effect.bypassed(), title));
+                    chain.effect_body(ui, reduction, |ui| {
+                        panel.device(ui, bus, effect, palette, frame)
                     })
-                    .inner
                 },
             );
-            self.controls.control(ui, &toggle);
-            if (focus && index == 0) || reveal.as_deref() == Some(effect.id()) {
-                toggle.request_focus();
-                toggle.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-            }
+            self.controls.card_toggle(&toggle);
             if toggle.clicked() {
                 self.controls.dropdown.dismiss(ui.ctx());
                 self.pills.cancel_drag();
             }
             result = result
-                .or_else(|| action.flatten().map(edit))
-                .or(body.flatten());
+                .or_else(|| action.map(edit))
+                .or_else(|| body.flatten());
             chain.meter(ui, Some((effect.id(), title)));
         }
-        let add = chain.surface(ui, 106.0, |ui| {
+        let add = chain.surface(ui, 126.0, |ui| {
             if effects.is_empty() {
                 if focus {
                     let trigger = Dropdown::trigger_id(ui, ADD);
@@ -197,7 +187,9 @@ impl ReturnEffectsPanel {
             self.add(ui, bus, plugins).map(edit)
         });
         let limiter = if let Bus::Master(master) = bus {
-            self.limiter(ui, chain, master, palette, frame.generation)
+            let edit = self.limiter(ui, chain, master, palette, frame.generation);
+            chain.limiter_output(ui);
+            edit
         } else {
             None
         };
@@ -310,11 +302,10 @@ impl ReturnEffectsPanel {
                 Bus::Return(ret) => format!("return effect set {} {parameter}", ret.id()),
                 Bus::Master(_) => format!("master effect set {parameter}"),
             };
-            let label = param.name.replace('_', " ");
-            let label = label.get(..1).map_or_else(
-                || label.clone(),
-                |first| first.to_ascii_uppercase() + &label[1..],
-            );
+            let mut label = param.name.replace('_', " ");
+            if let Some(first) = label.get_mut(..1) {
+                first.make_ascii_uppercase();
+            }
             let change = self.controls.pill(
                 ui,
                 &mut self.pills,
@@ -349,9 +340,10 @@ impl ReturnEffectsPanel {
                 title: "Master Limiter",
                 width: 206.0,
                 bypassed: !master.limiter,
+                focus: false,
             },
             self,
-            |ui, panel| {
+            |ui, panel, _| {
                 device_chain::power(
                     ui,
                     &mut panel.controls,
@@ -412,13 +404,12 @@ impl ReturnEffectsPanel {
                 .inner
             },
         );
-        self.controls.control(ui, &toggle);
+        self.controls.card_toggle(&toggle);
         if toggle.clicked() {
             self.pills.cancel_drag();
         }
         power
-            .filter(|clicked| *clicked)
-            .map(|_| {
+            .then_some({
                 Edit::ReturnEffect(
                     Command::MasterLimiter {
                         on: Some(!master.limiter),
@@ -427,7 +418,7 @@ impl ReturnEffectsPanel {
                     generation,
                 )
             })
-            .or(body.flatten())
+            .or_else(|| body.flatten())
     }
 
     #[expect(
@@ -442,9 +433,22 @@ impl ReturnEffectsPanel {
         index: usize,
         title: &str,
         palette: &Palette,
+        collapsed: bool,
     ) -> Option<Command> {
         let on = !effect.bypassed();
-        let bypass = device_chain::power(ui, &mut self.controls, title, on, palette);
+        let id = || effect.id().to_owned();
+        let bypass =
+            device_chain::power(ui, &mut self.controls, title, on, palette).then(|| match bus {
+                Bus::Return(ret) => Command::ReturnEffectBypass {
+                    ret: ret.id().into(),
+                    effect: id(),
+                    on,
+                },
+                Bus::Master(_) => Command::MasterEffectBypass { effect: id(), on },
+            });
+        if collapsed {
+            return bypass;
+        }
         let position = self.controls.reorder(
             ui,
             index,
@@ -455,7 +459,6 @@ impl ReturnEffectsPanel {
             ],
         );
         let remove = device_chain::remove(ui, &mut self.controls, &format!("Remove {title}"));
-        let id = || effect.id().to_owned();
         if let Some(position) = position {
             Some(match bus {
                 Bus::Return(ret) => Command::ReturnEffectMove {
@@ -468,15 +471,6 @@ impl ReturnEffectsPanel {
                     position,
                 },
             })
-        } else if bypass {
-            Some(match bus {
-                Bus::Return(ret) => Command::ReturnEffectBypass {
-                    ret: ret.id().into(),
-                    effect: id(),
-                    on,
-                },
-                Bus::Master(_) => Command::MasterEffectBypass { effect: id(), on },
-            })
         } else if remove {
             Some(match bus {
                 Bus::Return(ret) => Command::ReturnEffectRemove {
@@ -486,7 +480,7 @@ impl ReturnEffectsPanel {
                 Bus::Master(_) => Command::MasterEffectRemove { block: id() },
             })
         } else {
-            None
+            bypass
         }
     }
 }

@@ -2813,17 +2813,18 @@ fn draw_device_detail(
                             _ => "Instrument",
                         },
                     );
-                    let (_, _, content) = chain.card(
+                    let (_, (), content) = chain.card(
                         ui,
                         Card {
                             id: "instrument",
                             title,
                             width: 344.0,
                             bypassed: false,
+                            focus: false,
                         },
                         patch_panel,
-                        |_, _| (),
-                        |ui, panel| panel.draw(ui, project, Some(track), palette, focused, frame),
+                        |_, _, _| (),
+                        |ui, panel| panel.draw(ui, project, track, palette, focused, frame),
                     );
                     if let Some((selected, edit)) = content {
                         outcome.focus_detail |= selected || edit.is_some();

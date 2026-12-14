@@ -154,11 +154,11 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
     let room = control(&ui, "Room", 0);
     click(&mut ui, room, 1);
     ui.get_by_label("Return effects");
-    ui.get_by_label("1. Reverb");
+    ui.get_by_label("Collapse Reverb");
 
     let bass = control(&ui, "Bass", 0);
     click(&mut ui, bass, 1);
-    ui.get_by_label_contains("Track effects · 1");
+    ui.get_by_label("Collapse EQ");
     assert!(ui.query_by_label("Return effects").is_none());
 
     let master = control(&ui, "Output", 0);
@@ -170,7 +170,7 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
     click(&mut ui, room, 1);
     let track_header = ui.get_by_label_contains("t2 Bass").rect();
     click(&mut ui, track_header.right_center() + vec2(10.0, 0.0), 1);
-    ui.get_by_label_contains("Track effects · 1");
+    ui.get_by_label("Collapse EQ");
     assert!(ui.query_by_label("Return effects").is_none());
 
     let room = control(&ui, "Room", 0);
@@ -189,7 +189,7 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
     // Shift+Tab switches the unified Detail drawer to Device View for t2.
     ui.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
     ui.step();
-    ui.get_by_label_contains("Track effects · 1");
+    ui.get_by_label("Collapse EQ");
 }
 
 #[test]
@@ -221,13 +221,13 @@ fn return_and_master_rows_stay_pinned_and_open_the_inspector_without_the_mixer()
 
     click(&mut ui, room.center(), 1);
     ui.get_by_label("Return effects");
-    ui.get_by_label("1. Reverb");
+    ui.get_by_label("Collapse Reverb");
     let master = ui
         .get_by_label_contains("Master  -3.0 dB  Limiter off")
         .rect();
     click(&mut ui, master.center(), 1);
     ui.get_by_label("Master effects");
-    ui.get_by_label("1. EQ");
+    ui.get_by_label("Collapse EQ");
     assert!(ui.query_by_label("Mixer").is_none());
 }
 

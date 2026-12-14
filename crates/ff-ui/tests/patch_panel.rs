@@ -78,6 +78,7 @@ home::test_in_temporary_home!(rack_edits_keep_notes_and_use_the_same_panel_for_k
     submit(&mut ui, "my-studio");
     assert_eq!(handle.snapshot().tracks()[0].patch(), Some("my-studio"));
     assert_eq!(handle.status().undo_depth, history + 1);
+    grow_drawer(&mut ui, 16);
     ui.get_by_label("Replace pad").click();
     ui.run_steps(8);
     assert!(ui.query_by_label_contains("drums (factory)").is_none());
@@ -275,7 +276,7 @@ fn panel_lists_the_catalog_and_follows_external_edits_and_track_changes() {
 }
 
 #[test]
-fn a_long_sampler_path_wraps_inside_the_sidebar() {
+fn a_long_sampler_path_wraps_inside_the_instrument_card() {
     let handle = session();
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("samples.ffp");
@@ -300,6 +301,7 @@ fn a_long_sampler_path_wraps_inside_the_sidebar() {
     let mut ui = frame(&handle);
     ui.set_size(vec2(320.0, 760.0));
     press(&mut ui, Key::I);
+    grow_drawer(&mut ui, 16);
     ui.run();
     let (clip, text) = ui
         .output()
@@ -432,7 +434,8 @@ fn empty_audio_track_has_no_clip_or_instrument_controls() {
     press(&mut ui, Key::ArrowDown);
     press(&mut ui, Key::I);
     ui.run();
-    ui.get_by_label_contains("Track effects · 0");
+    ui.get_by_label("Add effect…");
+    assert!(ui.query_by_label("Collapse Instrument").is_none());
     for label in ["Oscillator waveform", "Routing", "New kit"] {
         assert!(ui.query_by_label(label).is_none(), "unexpected {label}");
     }
@@ -454,6 +457,7 @@ fn factory_filter_drag_can_be_cancelled_or_copied_in_one_step() {
     let history = handle.status().undo_depth;
     let mut ui = frame(&handle);
     press(&mut ui, Key::I);
+    grow_drawer(&mut ui, 16);
     ui.run();
     let graph = ui.get_by_label("Filter response").rect();
     let start = graph.center();

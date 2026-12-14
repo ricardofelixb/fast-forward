@@ -4,7 +4,7 @@ mod spectrum;
 
 use std::ops::RangeInclusive;
 
-use egui::{Context, Id, Key, Response, RichText, ScrollArea, Ui};
+use egui::{Context, Id, Key, Response, RichText, Ui};
 use ff_core::{
     Command, CommandSpec, CompressorSettings, DetectorSource, Insert, InsertEffect, InsertKind,
     ParamType, Project, Track,
@@ -72,10 +72,6 @@ impl EffectsPanel {
         self.pills.cancel_drag() || graph.is_some()
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "track chain needs the device strip, track, project, and current frame"
-    )]
     pub(crate) fn draw(
         &mut self,
         ui: &mut Ui,
@@ -131,46 +127,30 @@ impl EffectsPanel {
                     title,
                     width,
                     bypassed: insert.bypassed(),
+                    focus: (focus && index == 0) || reveal.as_deref() == Some(insert.id()),
                 },
                 self,
-                |ui, panel| panel.actions(ui, track, insert, index, title, palette),
+                |ui, panel, collapsed| {
+                    panel.actions(ui, track, insert, index, title, palette, collapsed)
+                },
                 |ui, panel| {
-                    ui.horizontal_top(|ui| {
-                        if compressor {
-                            chain.reduction(ui, Some(insert.id()), !insert.bypassed(), title);
-                        }
-                        ui.vertical(|ui| {
-                            ScrollArea::vertical()
-                                .auto_shrink(false)
-                                .show(ui, |ui| {
-                                    panel.device(ui, project, track, insert, palette, frame)
-                                })
-                                .inner
-                        })
-                        .inner
+                    let reduction = compressor.then_some((insert.id(), !insert.bypassed(), title));
+                    chain.effect_body(ui, reduction, |ui| {
+                        panel.device(ui, project, track, insert, palette, frame)
                     })
-                    .inner
                 },
             );
-            self.controls.control(ui, &toggle);
-            if (focus && index == 0) || reveal.as_deref() == Some(insert.id()) {
-                toggle.request_focus();
-                toggle.scroll_to_me_animation(None, egui::style::ScrollAnimation::none());
-            }
+            self.controls.card_toggle(&toggle);
             if toggle.clicked() {
                 self.cancel_gesture();
                 self.controls.dropdown.dismiss(ui.ctx());
             }
             edit = edit
-                .or_else(|| {
-                    action
-                        .flatten()
-                        .map(|command| Edit::Insert(command, frame.generation))
-                })
-                .or(body.flatten());
+                .or_else(|| action.map(|command| Edit::Insert(command, frame.generation)))
+                .or_else(|| body.flatten());
             chain.meter(ui, Some((insert.id(), title)));
         }
-        let add = chain.surface(ui, 106.0, |ui| {
+        let add = chain.surface(ui, 126.0, |ui| {
             if focus && inserts.is_empty() {
                 let trigger = Dropdown::trigger_id(ui, "Add effect…");
                 ui.memory_mut(|memory| memory.request_focus(trigger));
@@ -262,29 +242,37 @@ impl EffectsPanel {
         index: usize,
         title: &str,
         palette: &Palette,
+        collapsed: bool,
     ) -> Option<Command> {
         let track_id = || track.id().to_owned();
         let id = || insert.id().to_owned();
         let on = !insert.bypassed();
-        let bypass = device_chain::power(ui, &mut self.controls, title, on, palette);
+        let bypass = device_chain::power(ui, &mut self.controls, title, on, palette).then(|| {
+            Command::InsertBypass {
+                track: track_id(),
+                insert: id(),
+                on,
+            }
+        });
+        if collapsed {
+            return bypass;
+        }
         let reorder = self.controls.reorder(
             ui,
             index,
             track.inserts().len(),
-            ["Move insert earlier", "Move insert later"],
+            [
+                &format!("Move {title} earlier"),
+                &format!("Move {title} later"),
+            ],
         );
-        let remove = device_chain::remove(ui, &mut self.controls, "Remove insert");
-        reorder
-            .map(|position| Command::InsertMove {
-                track: track_id(),
-                insert: id(),
-                position,
-            })
+        let remove = device_chain::remove(ui, &mut self.controls, &format!("Remove {title}"));
+        bypass
             .or_else(|| {
-                bypass.then(|| Command::InsertBypass {
+                reorder.map(|position| Command::InsertMove {
                     track: track_id(),
                     insert: id(),
-                    on,
+                    position,
                 })
             })
             .or_else(|| {
@@ -383,8 +371,8 @@ impl EffectsPanel {
         ];
         let mut values = [None; 5];
         let mut prompt = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 12.0;
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
             for (i, (name, label, current, default, scale)) in params.into_iter().enumerate() {
                 let prefix = format!("track insert compressor {track} {insert} --{name}");
                 let reset_cmd = changed(current, default)
@@ -615,9 +603,14 @@ impl ChainControls {
         active
     }
 
-    pub(super) fn control(&mut self, ui: &Ui, response: &Response) -> bool {
+    pub(super) fn card_toggle(&mut self, response: &Response) {
         self.ids.push(response.id);
-        self.engaged |= response.clicked() || response.drag_started();
+        self.engaged |= response.clicked();
+    }
+
+    pub(super) fn control(&mut self, ui: &Ui, response: &Response) -> bool {
+        self.card_toggle(response);
+        self.engaged |= response.drag_started();
         show_focus(ui, response);
         if response.gained_focus() && !ui.clip_rect().contains_rect(response.rect) {
             response.scroll_to_me(None);

@@ -189,7 +189,8 @@ fn shift_tab_opens_detail_drawer_and_toggles_between_clip_and_device_views() {
     // Shift+Tab switches to Device View.
     press(&mut ui, Modifiers::SHIFT, Key::Tab);
     ui.get_by_label("Oscillator waveform");
-    ui.get_by_label_contains("Track effects · 0");
+    ui.get_by_label("Collapse Instrument");
+    ui.get_by_label("Add effect…");
     assert!(ui.query_by_label("MIDI clip c1").is_none());
 
     // Shift+Tab switches back to Clip View.

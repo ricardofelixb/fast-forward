@@ -1,8 +1,8 @@
 //! Shared horizontal device surfaces for tracks, returns, and master.
 
 use egui::{
-    Button, Frame, Id, Response, RichText, ScrollArea, Sense, Stroke, Ui, WidgetInfo,
-    accesskit::Role, vec2,
+    Align, Button, Frame, Id, Layout, Rect, Response, RichText, ScrollArea, Sense, Stroke, Ui,
+    WidgetInfo, accesskit::Role, vec2,
 };
 use ff_dsp::{METER_FLOOR_DBFS, MeterFrame};
 
@@ -17,6 +17,7 @@ use crate::{
 #[derive(Clone, Copy)]
 pub(crate) struct Chain<'a> {
     height: f32,
+    width: f32,
     palette: &'a Palette,
     meters: &'a MeterFrame,
     strip: &'a str,
@@ -31,6 +32,7 @@ impl<'a> Chain<'a> {
         draw: impl FnOnce(&mut Ui, Self) -> R,
     ) -> R {
         let height = (ui.available_height() - 12.0).max(1.0);
+        let width = (ui.available_width() - 12.0).max(196.0);
         ScrollArea::horizontal()
             .id_salt(owner)
             .auto_shrink(false)
@@ -42,6 +44,7 @@ impl<'a> Chain<'a> {
                             ui,
                             Self {
                                 height,
+                                width,
                                 palette,
                                 meters,
                                 strip: owner.1,
@@ -60,9 +63,9 @@ impl<'a> Chain<'a> {
         ui: &mut Ui,
         card: Card<'_>,
         state: &mut S,
-        actions: impl FnOnce(&mut Ui, &mut S) -> A,
+        actions: impl FnOnce(&mut Ui, &mut S, bool) -> A,
         body: impl FnOnce(&mut Ui, &mut S) -> B,
-    ) -> (Response, Option<A>, Option<B>) {
+    ) -> (Response, A, Option<B>) {
         let id = collapse_id(ui, card.id);
         let collapsed = ui.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
         let ink = if card.bypassed {
@@ -70,14 +73,42 @@ impl<'a> Chain<'a> {
         } else {
             self.palette.foreground
         };
+        let compact_width = 24.0;
+        let expanded_width = card.width.min(self.width);
+        let width = if collapsed {
+            compact_width
+        } else {
+            expanded_width
+        };
+        let origin = ui.next_widget_position();
         let (toggle, action, content) = ui
             .push_id(card.id, |ui| {
-                self.surface(ui, if collapsed { 24.0 } else { card.width }, |ui| {
+                self.surface(ui, width, |ui| {
+                    let caption = if collapsed {
+                        "▸".into()
+                    } else {
+                        format!("▾ {}", card.title)
+                    };
+                    let verb = if collapsed { "Expand" } else { "Collapse" };
+                    let header = if collapsed {
+                        Layout::top_down(Align::Min)
+                    } else {
+                        Layout::left_to_right(Align::Center)
+                    };
+                    let (toggle, action) = ui
+                        .allocate_ui_with_layout(vec2(width, 0.0), header, |ui| {
+                            ui.spacing_mut().item_spacing.x = 3.0;
+                            let toggle = ui
+                                .add(
+                                    Button::new(RichText::new(caption).monospace().color(ink))
+                                        .truncate(),
+                                )
+                                .accessible_name(format!("{verb} {}", card.title))
+                                .on_hover_text(card.title);
+                            (toggle, actions(ui, state, collapsed))
+                        })
+                        .inner;
                     if collapsed {
-                        let toggle = ui
-                            .button(RichText::new("▸").monospace().color(ink))
-                            .accessible_name(format!("Expand {}", card.title))
-                            .on_hover_text(card.title);
                         let galley = ui.painter().layout_no_wrap(
                             card.title.to_owned(),
                             egui::FontId::monospace(12.0),
@@ -85,47 +116,72 @@ impl<'a> Chain<'a> {
                         );
                         let origin = egui::pos2(
                             toggle.rect.center().x + galley.size().y / 2.0,
-                            toggle.rect.bottom() + 6.0,
+                            ui.cursor().top() + 3.0,
                         );
                         let painter = ui.painter().with_clip_rect(ui.available_rect_before_wrap());
                         painter.add(
                             egui::epaint::TextShape::new(origin, galley, ink)
                                 .with_angle(std::f32::consts::FRAC_PI_2),
                         );
-                        (toggle, None, None)
+                        (toggle, action, None)
                     } else {
-                        let (toggle, action) = ui
-                            .horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 3.0;
-                                let toggle = ui
-                                    .add(
-                                        Button::new(
-                                            RichText::new(format!("▾ {}", card.title))
-                                                .monospace()
-                                                .color(ink),
-                                        )
-                                        .truncate(),
-                                    )
-                                    .accessible_name(format!("Collapse {}", card.title));
-                                (toggle, actions(ui, state))
-                            })
-                            .inner;
                         ui.separator();
                         if card.bypassed {
                             ui.multiply_opacity(0.62);
                         }
                         let content = body(ui, state);
-                        (toggle, Some(action), Some(content))
+                        (toggle, action, Some(content))
                     }
                 })
             })
             .inner;
         show_focus(ui, &toggle);
+        if card.focus {
+            toggle.request_focus();
+        }
+        if card.focus || toggle.gained_focus() || (toggle.clicked() && collapsed) {
+            let width = if toggle.clicked() && collapsed {
+                expanded_width
+            } else {
+                width
+            };
+            let rect = Rect::from_min_size(origin, vec2(width + 12.0, self.height));
+            let clip = ui.clip_rect();
+            if rect.left() < clip.left() || rect.right() > clip.right() {
+                ui.scroll_to_rect_animation(
+                    rect,
+                    Some(Align::Min),
+                    egui::style::ScrollAnimation::none(),
+                );
+            }
+        }
         if toggle.clicked() {
             ui.data_mut(|data| data.insert_temp(id, !collapsed));
             ui.ctx().request_repaint();
         }
         (toggle, action, content)
+    }
+
+    pub(super) fn effect_body<R>(
+        self,
+        ui: &mut Ui,
+        reduction: Option<(&str, bool, &str)>,
+        body: impl FnOnce(&mut Ui) -> R,
+    ) -> R {
+        ui.horizontal_top(|ui| {
+            if let Some((id, on, title)) = reduction {
+                self.reduction(ui, Some(id), on, title);
+            }
+            ui.vertical(|ui| {
+                ScrollArea::vertical()
+                    .min_scrolled_height(0.0)
+                    .auto_shrink(false)
+                    .show(ui, body)
+                    .inner
+            })
+            .inner
+        })
+        .inner
     }
 
     pub(crate) fn meter(self, ui: &mut Ui, stage: Option<(&str, &str)>) {
@@ -139,9 +195,21 @@ impl<'a> Chain<'a> {
                 format!("{title} output meter"),
             ),
         };
+        self.stereo(ui, sample, &label);
+    }
+
+    pub(super) fn limiter_output(self, ui: &mut Ui) {
+        self.stereo(
+            ui,
+            self.meters.level(self.strip),
+            "Master Limiter output meter",
+        );
+    }
+
+    fn stereo(self, ui: &mut Ui, sample: [f32; 2], label: &str) {
         let meter = StereoMeter::new(sample, None);
         let response = meter.draw(ui, vec2(10.0, self.height), true, self.palette);
-        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, label));
         ui.ctx()
             .accesskit_node_builder(response.id, |node| node.set_value(meter.peak_label()));
         if ui.is_rect_visible(response.rect)
@@ -172,7 +240,7 @@ impl<'a> Chain<'a> {
         let label = format!("{title} gain reduction");
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));
         ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_value(format!("{:.1} dB", reading.unwrap_or(0.0)))
+            node.set_value(format!("{:.1} dB", reading.unwrap_or(0.0)));
         });
         response.on_hover_text(label);
     }
@@ -184,7 +252,7 @@ impl<'a> Chain<'a> {
                 .stroke(Stroke::new(1.0, self.palette.selection))
                 .inner_margin(5)
                 .show(ui, |ui| {
-                    ui.set_width(width);
+                    ui.set_width(width.min(self.width));
                     ui.set_height((self.height - 12.0).max(1.0));
                     draw(ui)
                 })
@@ -194,11 +262,13 @@ impl<'a> Chain<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct Card<'a> {
     pub(crate) id: &'a str,
     pub(crate) title: &'a str,
     pub(crate) width: f32,
     pub(crate) bypassed: bool,
+    pub(crate) focus: bool,
 }
 
 pub(super) fn collapsed(ui: &Ui, id: &str) -> bool {
