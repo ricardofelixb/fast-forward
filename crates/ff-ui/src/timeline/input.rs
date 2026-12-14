@@ -41,6 +41,14 @@ pub(crate) enum PointAction {
 
 pub(crate) enum AfterCommand {
     Stay,
+    KeepRange,
+    ClearTimeRange,
+    SelectTimeRange(TimeRange),
+    SelectClips {
+        ids: BTreeSet<String>,
+        anchor: ClipAnchor,
+        track: String,
+    },
     Cut(Clipboard),
     Paste(String),
     FocusRoll,
@@ -307,6 +315,9 @@ impl Timeline {
                 }))
             }
             Shortcut::SplitClips => {
+                if let Some(range) = self.time_range.clone() {
+                    return Ok(self.split_range(project, &range));
+                }
                 let beat = Ticks::try_from(playhead)?;
                 let tracks = project.tracks();
                 let index = tracks.iter().position(|track| Some(track.id()) == selected);
@@ -319,6 +330,18 @@ impl Timeline {
                             beat,
                         }),
                 ))
+            }
+            Shortcut::Remove if self.time_range.is_some() => {
+                let range = self.time_range.clone();
+                Ok(range.and_then(|range| self.remove_range(project, &range)))
+            }
+            Shortcut::MuteClips if self.time_range.is_some() => {
+                let range = self.time_range.clone();
+                Ok(range.and_then(|range| self.mute_range(project, &range)))
+            }
+            Shortcut::Copy if self.time_range.is_some() => {
+                let range = self.time_range.clone();
+                Ok(range.and_then(|range| self.duplicate_range(project, &range)))
             }
             edit => self.edit_key(edit, project.tracks(), selected, project.tempo()),
         }

@@ -2053,15 +2053,37 @@ impl App {
         use timeline::{AfterCommand, PointAction, TimelineAction};
         match result {
             Ok(Some(TimelineAction::Run(request, after))) => {
-                let expected = matches!(after, AfterCommand::Cut(_) | AfterCommand::Paste(_))
-                    .then_some(generation);
+                let expected = matches!(
+                    after,
+                    AfterCommand::Cut(_)
+                        | AfterCommand::Paste(_)
+                        | AfterCommand::KeepRange
+                        | AfterCommand::ClearTimeRange
+                        | AfterCommand::SelectTimeRange(_)
+                        | AfterCommand::SelectClips { .. }
+                )
+                .then_some(generation);
                 if self.execute_with_message(request, None, expected).is_some() {
                     match after {
-                        AfterCommand::Stay => {}
+                        AfterCommand::Stay | AfterCommand::KeepRange => {}
+                        AfterCommand::ClearTimeRange => {
+                            self.timeline.clear_time_range();
+                        }
+                        AfterCommand::SelectTimeRange(range) => {
+                            self.timeline.select_time_range(range);
+                        }
+                        AfterCommand::SelectClips { ids, anchor, track } => {
+                            self.timeline.select_clips(ids, anchor);
+                            self.select_track(&track);
+                            self.focus = Focus::Timeline;
+                        }
                         AfterCommand::Cut(clips) => {
                             self.message = self.timeline.finish_cut(clips);
                         }
-                        AfterCommand::Paste(message) => self.message = message,
+                        AfterCommand::Paste(message) => {
+                            self.timeline.clear_time_range();
+                            self.message = message;
+                        }
                         AfterCommand::FocusRoll => self.open_roll(),
                         AfterCommand::FollowBar { bar, anchor } => {
                             self.timeline.follow_bar(bar, anchor);

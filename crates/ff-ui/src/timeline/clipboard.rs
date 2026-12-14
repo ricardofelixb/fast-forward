@@ -1,11 +1,11 @@
 use ff_core::{Clip, Command, Project, Ticks};
 use ff_engine::Request;
 
-use super::{AfterCommand, Timeline, TimelineAction};
+use super::{AfterCommand, Timeline, TimelineAction, range};
 use crate::keys::ClipboardKey;
 
 #[derive(Debug, Default)]
-pub(crate) struct Clipboard(Vec<(usize, Clip)>);
+pub(crate) struct Clipboard(pub(super) Vec<(usize, Clip)>);
 
 impl Timeline {
     pub(crate) fn clear_clipboard(&mut self) {
@@ -44,6 +44,22 @@ impl Timeline {
                 Err(message) => TimelineAction::Refused(message),
             };
         }
+        if let Some(time_range) = &self.time_range {
+            if matches!(key, ClipboardKey::Cut) {
+                return self.cut_range(project, time_range);
+            }
+            return match range::isolate_range(project, time_range) {
+                Ok(isolated) if !isolated.slices.is_empty() => TimelineAction::Copy(Clipboard(
+                    isolated
+                        .slices
+                        .into_iter()
+                        .map(|(lane, _, clip)| (lane, clip))
+                        .collect(),
+                )),
+                Ok(_) => TimelineAction::Refused("Select a clip first.".into()),
+                Err(error) => TimelineAction::Refused(error.message().to_owned()),
+            };
+        }
         let clips: Vec<_> = self
             .selected_clips(project.tracks(), selected)
             .into_iter()
@@ -76,11 +92,25 @@ impl Timeline {
             .map(|(_, clip)| clip.start())
             .min()
             .ok_or("Nothing to paste.")?;
-        let target = selected.ok_or("Select a track first.")?;
+        let target = self
+            .time_range
+            .as_ref()
+            .and_then(|range| {
+                project
+                    .tracks()
+                    .iter()
+                    .position(|track| range.tracks.contains(&track.key()))
+            })
+            .or(selected)
+            .ok_or("Select a track first.")?;
         // Round the playhead once so all clips keep their exact tick offsets.
-        let playhead = Ticks::try_from(playhead).map_err(|error| error.to_string())?;
-        let mut commands = Vec::with_capacity(clips.len());
-        for (line, (lane, clip)) in clips.iter().enumerate() {
+        let paste_at = match &self.time_range {
+            Some(range) => range.start,
+            None => Ticks::try_from(playhead).map_err(|error| error.to_string())?,
+        };
+        let mut planned = Vec::with_capacity(clips.len());
+        let mut kinds_match = true;
+        for (lane, clip) in clips {
             let track = project
                 .tracks()
                 .get(target + (lane - first_lane))
@@ -88,19 +118,40 @@ impl Timeline {
             let start = clip
                 .start()
                 .checked_sub(first_beat)
-                .and_then(|offset| playhead.checked_add(offset))
+                .and_then(|offset| paste_at.checked_add(offset))
                 .map_err(|error| error.to_string())?;
-            commands.push((
-                line + 1,
-                Command::ClipCopy {
-                    clip: clip.id().to_owned(),
-                    start,
-                    track: Some(track.id().to_owned()),
-                    snapshot: Some(Box::new(clip.clone())),
-                },
-            ));
+            let end = start
+                .checked_add(clip.span())
+                .map_err(|error| error.to_string())?;
+            if track.kind() != range::clip_kind(clip) {
+                kinds_match = false;
+            }
+            planned.push((track, start, end, clip));
         }
-        Ok(Request::Batch(commands))
+        let mut commands = if kinds_match {
+            let targets: Vec<_> = planned
+                .iter()
+                .map(|(track, start, end, _)| (track.key(), *start, *end))
+                .collect();
+            range::clear_targets(project, &targets).map_err(|error| error.message().to_owned())?
+        } else {
+            Vec::new()
+        };
+        for (track, start, _, clip) in planned {
+            commands.push(Command::ClipCopy {
+                clip: clip.id().to_owned(),
+                start,
+                track: Some(track.id().to_owned()),
+                snapshot: Some(Box::new(clip.clone())),
+            });
+        }
+        Ok(Request::Batch(
+            commands
+                .into_iter()
+                .enumerate()
+                .map(|(line, command)| (line + 1, command))
+                .collect(),
+        ))
     }
 }
 

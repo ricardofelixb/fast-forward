@@ -6,6 +6,7 @@ mod clip_paint;
 mod clipboard;
 mod input;
 mod paint;
+mod range;
 pub mod view;
 
 pub(crate) use clip_paint::strip_height;
@@ -90,6 +91,19 @@ impl Default for Timeline {
 impl Timeline {
     pub(crate) fn clear_time_range(&mut self) -> bool {
         self.time_range.take().is_some()
+    }
+
+    pub(crate) fn select_time_range(&mut self, range: TimeRange) {
+        self.clip_selection = None;
+        self.clip_anchor = None;
+        self.time_range = Some(range);
+    }
+
+    pub(crate) fn select_clips(&mut self, ids: BTreeSet<String>, anchor: ClipAnchor) {
+        self.bar = View::bar_of(anchor.start.beats());
+        self.time_range = None;
+        self.clip_selection = Some(ids);
+        self.clip_anchor = Some(anchor);
     }
     pub(crate) fn in_automation_mode(&self) -> bool {
         self.automation_cursor.is_some()
