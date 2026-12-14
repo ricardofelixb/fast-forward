@@ -113,6 +113,51 @@ fn the_walk_repeats_and_cuts_notes_in_every_pass() {
 }
 
 #[test]
+fn muted_clips_keep_their_notes_but_do_not_play_any_pass() {
+    let mut doc = phrase();
+    edit(&mut doc, "clip loop", &["c1", "2"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "C4", "1", "1"]).unwrap();
+    edit(&mut doc, "clip add", &["t1", "8", "4"]).unwrap();
+    edit(&mut doc, "note add", &["t1", "E4", "8", "1"]).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    doc.project().save(&path).unwrap();
+    let old: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(old["tracks"][0]["clips"][0].get("muted").is_none());
+    let mut doc = Document::new(Project::load(&path).unwrap());
+    let current = |doc: &Document| {
+        let track = doc.project().track("t1").expect("fixture track exists");
+        track.sounding(Cursor::default()).map(|note| note.start)
+    };
+    assert_eq!(current(&doc), Some(beat(1.0)));
+
+    edit(&mut doc, "clip mute", &["c1", "on"]).unwrap();
+    assert_eq!(current(&doc), Some(beat(8.0)));
+    let track = doc.project().track("t1").unwrap();
+    assert_eq!(
+        track
+            .sounding(track.seek(|start| start < beat(2.0)))
+            .unwrap()
+            .start,
+        beat(8.0)
+    );
+    assert_eq!(track.sounding_note("n1", 1).unwrap().start, beat(5.0));
+    edit(&mut doc, "note set", &["n1", "--start", "2"]).unwrap();
+    doc.project().save(&path).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(saved["tracks"][0]["clips"][0]["muted"], true);
+    let mut reopened = Document::new(Project::load(&path).unwrap());
+    assert_eq!(current(&reopened), Some(beat(8.0)));
+    edit(&mut reopened, "clip mute", &["c1"]).unwrap();
+    assert_eq!(current(&reopened), Some(beat(2.0)));
+    reopened.undo().unwrap();
+    assert_eq!(current(&reopened), Some(beat(8.0)));
+    edit(&mut reopened, "clip mute", &["c1", "off"]).unwrap();
+    assert_eq!(current(&reopened), Some(beat(2.0)));
+}
+
+#[test]
 fn a_partial_last_pass_plays_only_the_notes_that_fit() {
     let mut doc = phrase();
     edit(&mut doc, "note add", &["t1", "C4", "1", "2"]).unwrap();
