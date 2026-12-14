@@ -17,5 +17,7 @@ key Tab
 key ctrl+e
 key ctrl+equal
 key ctrl+equal
+key Right
+key i
 expect has selection
 expect has accent

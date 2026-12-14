@@ -36,7 +36,7 @@ pub(super) fn draw(
                 draw_waveform(
                     ui,
                     audio,
-                    clip.length().beats() * audio.source_seconds_per_beat(tempo),
+                    clip.first_pass_length().beats() * audio.source_seconds_per_beat(tempo),
                     track,
                     palette,
                     frame,
