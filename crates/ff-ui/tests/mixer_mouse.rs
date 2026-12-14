@@ -175,17 +175,21 @@ fn clicking_any_mixer_strip_opens_its_inspector() {
 
     let room = control(&ui, "Room", 0);
     click(&mut ui, room, 1);
-    for key in [Key::Tab, Key::Tab, Key::Enter] {
+    for key in [Key::Tab, Key::Enter] {
         ui.key_press(key);
         ui.step();
     }
     ui.get_by_label("Mixer");
     assert!(ui.query_by_label("Return effects").is_none());
-    ui.get_by_label_contains("Track effects · 1");
+    ui.get_by_label("MIDI clip c1");
     // Enter now acts on the piano roll rather than the arrangement.
     ui.key_press(Key::Enter);
     ui.step();
     assert_eq!(handle.snapshot().clip("c1").unwrap().1.notes().len(), 1);
+    // Shift+Tab switches the unified Detail drawer to Device View for t2.
+    ui.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    ui.step();
+    ui.get_by_label_contains("Track effects · 1");
 }
 
 #[test]

@@ -19,7 +19,7 @@ pub(crate) enum TimelineAction {
     Prompt(String, Option<String>),
     SearchParams(String),
     Refused(String),
-    FocusRoll,
+    FocusClip,
     FocusArrangement,
     Point {
         track: String,
@@ -36,8 +36,7 @@ pub(crate) enum PointAction {
     Seek(Command),
     Add(Ticks),
     EditAutomation(Result<Command, &'static str>),
-    AudioClip(String),
-    FocusRoll,
+    FocusClip,
 }
 
 pub(crate) enum AfterCommand {
@@ -52,7 +51,7 @@ pub(crate) enum AfterCommand {
     },
     Cut(Clipboard),
     Paste(String),
-    FocusRoll,
+    FocusClip,
     FollowBar {
         bar: u64,
         anchor: Option<ClipAnchor>,
@@ -499,10 +498,10 @@ impl Timeline {
         clip: Option<&Clip>,
     ) -> Result<Option<TimelineAction>, ValueError> {
         if track.kind() == TrackKind::Audio {
-            return Ok(clip.map(audio_roll_refused));
+            return Ok(clip.map(|_| TimelineAction::FocusClip));
         }
         if clip.is_some() {
-            return Ok(Some(TimelineAction::FocusRoll));
+            return Ok(Some(TimelineAction::FocusClip));
         }
         Ok(Some(TimelineAction::Run(
             Command::ClipAdd {
@@ -511,7 +510,7 @@ impl Timeline {
                 length: Ticks::BAR,
             }
             .into(),
-            AfterCommand::FocusRoll,
+            AfterCommand::FocusClip,
         )))
     }
 
@@ -770,12 +769,8 @@ impl Timeline {
                 });
                 let next = if !double {
                     PointAction::Seek(seek(self.bar)?)
-                } else if let Some(clip) = clip {
-                    if clip.audio().is_some() {
-                        PointAction::AudioClip(clip.id().to_owned())
-                    } else {
-                        PointAction::FocusRoll
-                    }
+                } else if clip.is_some() {
+                    PointAction::FocusClip
                 } else if tracks[index].kind() == TrackKind::Audio {
                     PointAction::Stay
                 } else {
@@ -858,10 +853,6 @@ fn first_copy_bar(clip: &Clip) -> u64 {
     } else {
         bar
     }
-}
-
-fn audio_roll_refused(clip: &Clip) -> TimelineAction {
-    TimelineAction::Refused(format!("{} is an audio clip.", clip.id()))
 }
 
 fn offset_by_bars(ticks: Ticks, step: i8) -> Result<Ticks, ValueError> {

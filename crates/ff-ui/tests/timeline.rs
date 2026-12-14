@@ -99,7 +99,9 @@ fn tab_skips_the_closed_roll_and_global_keys_still_work() {
 
     press(&mut ui, Key::I);
     press(&mut ui, Key::Tab);
-    assert!(outlined_pane(&ui).left() > header.right() + 100.0);
+    let detail = outlined_pane(&ui);
+    assert!(detail.top() > header.bottom());
+    assert!((detail.right() - arrangement.right()).abs() < 20.0);
     press(&mut ui, Key::Tab);
     assert_eq!(outlined_pane(&ui).left(), arrangement.left());
 }

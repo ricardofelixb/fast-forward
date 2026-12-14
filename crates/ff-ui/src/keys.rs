@@ -250,7 +250,7 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::I],
         Modifiers::NONE,
-        ("I", "Show / hide track inspector"),
+        ("I", "Toggle detail view (Device)"),
         Action::PatchPanel,
     ),
     Binding(
@@ -292,13 +292,13 @@ const KEYS: &[Binding] = &[
     Binding(
         &[Key::ArrowUp],
         Modifiers::ALT,
-        ("Alt+Up", "Grow mixer or piano roll"),
+        ("Alt+Up", "Grow detail or mixer drawer"),
         Action::ResizeDrawer(1),
     ),
     Binding(
         &[Key::ArrowDown],
         Modifiers::ALT,
-        ("Alt+Down", "Shrink mixer or piano roll"),
+        ("Alt+Down", "Shrink detail or mixer drawer"),
         Action::ResizeDrawer(-1),
     ),
     Binding(
@@ -461,7 +461,7 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
         TimelineBinding(
             Modifiers::NONE,
             &[(Key::Enter, S::Enter)],
-            ("Enter", "Open note roll (add clip if empty)"),
+            ("Enter", "Open clip view (add if empty)"),
             &["clip add"],
         ),
         TimelineBinding(

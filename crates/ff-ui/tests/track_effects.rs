@@ -356,7 +356,28 @@ fn compressor_can_be_edited_by_keyboard_and_detector_choices_match_the_cli() {
     let handle = session();
     execute(&handle, "track add", &["Audio", "--audio"]);
     execute(&handle, "track insert add", &["t1", "compressor"]);
-    let mut ui = frame(&handle);
+    let mut app = None;
+    let parse_line = |line: &str| -> anyhow::Result<ff_engine::Request> {
+        let words: Vec<_> = line.split_whitespace().collect();
+        let spec = ff_core::registry()
+            .iter()
+            .filter(|spec| words.starts_with(&spec.name.split_whitespace().collect::<Vec<_>>()))
+            .max_by_key(|spec| spec.name.len())
+            .ok_or_else(|| anyhow::anyhow!("not a command"))?;
+        let count = spec.name.split_whitespace().count();
+        Ok(ff_core::Command::parse_text(spec.name, &words[count..])?.into())
+    };
+    let h = handle.clone();
+    let mut ui = Harness::builder()
+        .with_size(vec2(940.0, 760.0))
+        .build_ui(move |ui| {
+            let options = ff_ui::UiOptions {
+                parse_line,
+                controller: None,
+            };
+            app.get_or_insert_with(|| ff_ui::App::new(ui.ctx(), h.clone(), options))
+                .show(ui);
+        });
     ui.key_press_modifiers(Modifiers::ALT, Key::E);
     ui.run();
     assert!(ui.get_by_label_contains("Track effects").is_focused());
@@ -365,6 +386,8 @@ fn compressor_can_be_edited_by_keyboard_and_detector_choices_match_the_cli() {
     let depth = handle.status().undo_depth;
     ui.get_by_label("Threshold").focus();
     ui.run();
+    // Pressing Enter on a focused value pill opens the command prompt for exact entry.
+    press(&mut ui, Key::Enter);
     ui.event(Event::Text("-27.5".into()));
     ui.step();
     assert_eq!(handle.status().undo_depth, depth);
@@ -402,8 +425,9 @@ fn compressor_can_be_edited_by_keyboard_and_detector_choices_match_the_cli() {
     assert_eq!(handle.status().undo_depth, depth + 2);
 
     ui.run();
+    // Vertical drag on the Ratio value pill previews locally and commits once on release.
     let from = ui.get_by_label("Ratio").rect().center();
-    let end = from + vec2(36.0, 0.0);
+    let end = from + vec2(0.0, -36.0);
     pointer(&mut ui, from, true);
     for pos in [from.lerp(end, 0.5), end] {
         ui.event(Event::PointerMoved(pos));

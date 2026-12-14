@@ -229,7 +229,7 @@ fn window_close_over_shortcut_help_accepts_discard() {
 
 const FIT_ALL_HELP_ROWS: f32 = 1360.0;
 const PLAY_HELP: &str = "Play from playhead / stop";
-const HELP_ROWS: [&str; 41] = [
+const HELP_ROWS: [&str; 42] = [
     "Ctrl+O",
     "Open song",
     "Ctrl+S",
@@ -245,13 +245,14 @@ const HELP_ROWS: [&str; 41] = [
     "Arrangement",
     "Move bar cursor",
     "Seek to bar cursor",
-    "Open note roll (add clip if empty)",
+    "Open clip view (add if empty)",
     "Pick audio to import at bar cursor",
     "Set audio clip gain",
     "Set audio clip fades",
     "Set incoming crossfade",
     "Trim audio clip start by one bar",
-    "Resize roll/mixer or drag edge",
+    "Switch Clip / Device view",
+    "Resize detail/mixer or edge",
     "Ctrl+C",
     "Copy selected notes",
     "Paste at the cursor",
@@ -400,8 +401,9 @@ fn shortcut_help_follows_focus_and_does_not_handle_pane_input() {
         "Arrangement",
         Key::Escape,
     );
+    // Close Mixer (Esc), close Clip View (I), open Device View (I), focus Detail (Tab).
     check(
-        &[Key::I, Key::Tab],
+        &[Key::Escape, Key::I, Key::I, Key::Tab],
         "Type an exact value",
         "Toggle master limiter",
         Key::Escape,

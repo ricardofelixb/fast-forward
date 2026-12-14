@@ -8,8 +8,9 @@ use std::{
 
 use anyhow::Result;
 use egui::{
-    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, Rangef, RawInput,
-    Rect, RichText, ScrollArea, Sense, Theme, Ui, Vec2, ViewportBuilder, ViewportCommand,
+    Align, Context, Event, FontFamily, FontId, Frame, Key, Label, Layout, Panel, PointerButton,
+    Rangef, RawInput, Rect, RichText, ScrollArea, Sense, Stroke, Theme, Ui, Vec2, ViewportBuilder,
+    ViewportCommand,
 };
 use ff_core::{Command, Project, Ticks, Track, TrackKey, TrackKind};
 use ff_dsp::MeterFrame;
@@ -31,7 +32,9 @@ use crate::{
     param_catalog::{self, ParamSearch},
     patch_panel::{
         self, PatchPanel,
+        audio::AudioClipView,
         effects::EffectsPanel,
+        pill::PillReset,
         return_effects::{Bus, ReturnEffectsPanel},
     },
     patch_picker::{self, PatchPicker},
@@ -84,9 +87,15 @@ pub fn run(handle: SessionHandle, options: UiOptions) -> Result<()> {
 enum Focus {
     #[default]
     Arrangement,
-    Roll,
+    Detail,
     Mixer,
-    Patch,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum DetailMode {
+    #[default]
+    Clip,
+    Device,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +159,9 @@ pub struct App {
     keyboard_midi: KeyboardMidi,
     sound_form: Option<patch_panel::Form>,
     roll: Roll,
+    audio_clip_view: AudioClipView,
     drawer: Drawer,
+    detail_mode: DetailMode,
     mixer_panel: Drawer,
     mixer: Mixer,
     meter_frame: MeterFrame,
@@ -165,6 +176,8 @@ pub struct App {
     patch_panel: PatchPanel,
     effects_panel: EffectsPanel,
     return_effects: ReturnEffectsPanel,
+    pending_pill_reset: Option<PillReset>,
+    suppress_pill_click: bool,
     patch_picker: Option<PatchPicker>,
     plugins: PluginCatalog,
     confirm_library_save: Option<patch_panel::LibrarySave>,
@@ -197,7 +210,9 @@ impl App {
             keyboard_midi: KeyboardMidi::default(),
             sound_form: None,
             roll: Roll::default(),
+            audio_clip_view: AudioClipView::default(),
             drawer: Drawer::roll(),
+            detail_mode: DetailMode::default(),
             mixer_panel: Drawer::mixer(),
             mixer: Mixer::default(),
             meter_frame: MeterFrame::default(),
@@ -212,6 +227,8 @@ impl App {
             patch_panel: PatchPanel::default(),
             effects_panel: EffectsPanel::default(),
             return_effects: ReturnEffectsPanel::default(),
+            pending_pill_reset: None,
+            suppress_pill_click: false,
             patch_picker: None,
             plugins: PluginCatalog::default(),
             confirm_library_save: None,
@@ -370,6 +387,7 @@ impl App {
     }
 
     fn draw(&mut self, ui: &mut Ui, read: impl FnOnce(&SessionHandle, &mut MeterFrame)) {
+        self.suppress_pill_click = false;
         let ctx = ui.ctx().clone();
         if let Some(motion) = &mut self.motion {
             motion.frame(ctx.input(|input| input.time));
@@ -537,15 +555,7 @@ impl App {
         let armed = status.armed.as_deref();
         let selected = self.selected_index(project, armed);
         let track = selected.map(|index| &project.tracks()[index]);
-        self.draw_inspector(
-            ui,
-            project,
-            status,
-            generation,
-            track.map(AsRef::as_ref),
-            char_width,
-        );
-        let (mixer_limits, roll_limits) = self.drawer_limits(ui.ctx(), ui.available_height());
+        let (mixer_limits, detail_limits) = self.drawer_limits(ui.ctx(), ui.available_height());
         if self.mixer_panel.open {
             let enabled = self.pane_input_enabled();
             let selected = self.selected_strip(project, armed);
@@ -566,7 +576,8 @@ impl App {
                 });
             if let Some(id) = input.selected {
                 self.select_strip(project, &id);
-                self.patch_panel.visible = true;
+                self.detail_mode = DetailMode::Device;
+                self.drawer.open = true;
                 self.focus = Focus::Mixer;
                 for command in input.commands {
                     self.execute(command.into());
@@ -575,10 +586,20 @@ impl App {
             }
         }
         if self.drawer.open {
-            let target = track
-                .filter(|track| track.kind() == TrackKind::Notes)
-                .map(|track| self.roll_target(track, project));
-            self.draw_roll(ui, status, target, roll_limits);
+            self.draw_detail(
+                ui,
+                project,
+                status,
+                generation,
+                track,
+                char_width,
+                detail_limits,
+            );
+        } else {
+            self.patch_panel.cancel_drag();
+            self.effects_panel.hide(ui.ctx());
+            self.return_effects.hide(ui.ctx());
+            self.audio_clip_view.cancel_drag();
         }
         self.arrangement(ui, project, status, generation, track_width, char_width);
     }
@@ -588,103 +609,179 @@ impl App {
             .limits(&self.drawer, ctx, height.max(0.0), self.size + 6.0)
     }
 
-    fn draw_inspector(
+    fn detail_device_open(&self) -> bool {
+        self.drawer.open && self.detail_mode == DetailMode::Device
+    }
+
+    fn detail_device_focused(&self) -> bool {
+        self.focus == Focus::Detail && self.detail_device_open()
+    }
+
+    fn close_detail(&mut self) {
+        self.drawer.close();
+        self.patch_panel.cancel_drag();
+        self.roll.cancel_drag();
+        self.audio_clip_view.cancel_drag();
+        if self.focus == Focus::Detail {
+            self.focus = Focus::Arrangement;
+        }
+    }
+
+    fn toggle_detail_mode(&mut self, project: &Project) {
+        if self.drawer.open {
+            self.detail_mode = match self.detail_mode {
+                DetailMode::Clip => DetailMode::Device,
+                DetailMode::Device => DetailMode::Clip,
+            };
+        } else {
+            self.drawer.open = true;
+        }
+        self.patch_panel.cancel_drag();
+        self.roll.cancel_drag();
+        self.audio_clip_view.cancel_drag();
+        if self.detail_device_focused() && self.inspected_bus(project).is_none() {
+            self.patch_panel.enter();
+        }
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "detail drawer dispatches clip and device views with current frame state"
+    )]
+    fn draw_detail(
         &mut self,
         ui: &mut Ui,
         project: &Project,
         status: &Status,
         generation: u64,
-        track: Option<&Track>,
+        track: Option<&Arc<Track>>,
         char_width: f32,
+        limits: Rangef,
     ) {
-        if !self.patch_panel.visible {
-            self.patch_panel.cancel_drag();
-            self.effects_panel.hide(ui.ctx());
-            self.return_effects.hide(ui.ctx());
-            return;
-        }
         let enabled = self.pane_input_enabled();
-        let width = (char_width * patch_panel::WIDTH_CHARS + 16.0).min(ui.available_width());
-        let peak = track.map_or(0.0, |track| {
+        let track_ref = track.map(AsRef::as_ref);
+        let peak = track_ref.map_or(0.0, |track| {
             let [left, right] = self.meter_frame.level(track.id());
             left.max(right)
         });
-        let response = Panel::right("patch")
-            .resizable(false)
-            .exact_size(width)
-            .show(ui, |ui| {
-                if !enabled {
-                    ui.disable();
+        let mode = self.detail_mode;
+        let focused = self.focus == Focus::Detail;
+        let roll_track_key = track
+            .filter(|track| track.kind() == TrackKind::Notes)
+            .map(|track| track.key());
+        let bus = self.inspected_bus(project);
+        let roll_target = track
+            .filter(|track| track.kind() == TrackKind::Notes)
+            .map(|track| self.roll_target(track, project));
+        let cursor_beat = self.timeline.cursor_beat();
+        let audio_clip = track_ref
+            .filter(|track| track.kind() == TrackKind::Audio)
+            .and_then(|track| self.timeline.chosen_clip(track));
+        let frame = patch_panel::Frame {
+            status,
+            handle: &self.handle,
+            plugins: &self.plugins,
+            audio_clip,
+            generation,
+            peak,
+            motion: self.motion.is_some(),
+        };
+        let palette = &self.palette;
+        let patch_panel = &mut self.patch_panel;
+        let effects_panel = &mut self.effects_panel;
+        let return_effects = &mut self.return_effects;
+        let audio_clip_view = &mut self.audio_clip_view;
+        let roll = &mut self.roll;
+        let mut outcome = DetailOutcome::default();
+        self.drawer.show(ui, palette, enabled, limits, |ui| {
+            let body_rect = ui.available_rect_before_wrap();
+            match mode {
+                DetailMode::Clip => {
+                    patch_panel.cancel_drag();
+                    effects_panel.hide(ui.ctx());
+                    return_effects.hide(ui.ctx());
+                    draw_clip_detail(
+                        ui,
+                        body_rect,
+                        project.tempo(),
+                        status,
+                        generation,
+                        char_width,
+                        enabled,
+                        focused,
+                        bus,
+                        track_ref,
+                        roll_target,
+                        cursor_beat,
+                        palette,
+                        &frame,
+                        audio_clip_view,
+                        roll,
+                        &mut outcome,
+                    );
                 }
-                let frame = patch_panel::Frame {
-                    status,
-                    handle: &self.handle,
-                    plugins: &self.plugins,
-                    audio_clip: track
-                        .filter(|track| track.kind() == TrackKind::Audio)
-                        .and_then(|track| self.timeline.chosen_clip(track)),
-                    generation,
-                    peak,
-                    motion: self.motion.is_some(),
-                };
-                if let Some(bus) = self.inspected_bus(project) {
-                    self.patch_panel.cancel_drag();
-                    self.effects_panel.hide(ui.ctx());
-                    let effect = self.return_effects.draw(ui, bus, &self.palette, &frame);
-                    return (effect, (false, None));
+                DetailMode::Device => {
+                    roll.cancel_drag();
+                    audio_clip_view.cancel_drag();
+                    draw_device_detail(
+                        ui,
+                        project,
+                        char_width,
+                        enabled,
+                        focused,
+                        bus,
+                        track_ref,
+                        palette,
+                        &frame,
+                        patch_panel,
+                        effects_panel,
+                        return_effects,
+                        &mut outcome,
+                    );
                 }
-                self.return_effects.hide(ui.ctx());
-                let effect = self
-                    .effects_panel
-                    .draw(ui, project, track, &self.palette, &frame);
-                let patch = self.patch_panel.draw(
-                    ui,
-                    project,
-                    track,
-                    &self.palette,
-                    self.focus == Focus::Patch,
-                    &frame,
-                );
-                (effect, patch)
-            });
-        let (effect, (selected, edit)) = response.inner;
-        if let Some(edit) = effect {
-            self.apply_patch_edit(edit);
-            ui.ctx().request_repaint();
-        }
-        if selected || edit.is_some() {
-            self.focus = Focus::Patch;
-            ui.ctx().request_repaint();
-        }
-        if let Some(edit) = edit {
-            self.apply_patch_edit(edit);
-        }
+            }
+            if focused || outcome.focus_detail {
+                piano_roll::outline(ui, body_rect, palette);
+            }
+        });
+
+        self.apply_detail_outcome(ui, project, roll_track_key, outcome);
     }
 
-    fn draw_roll(
+    fn apply_detail_outcome(
         &mut self,
-        ui: &mut Ui,
-        status: &Status,
-        target: Option<piano_roll::Target<'_>>,
-        limits: Rangef,
+        ui: &Ui,
+        project: &Project,
+        roll_track_key: Option<TrackKey>,
+        outcome: DetailOutcome,
     ) {
-        let mut roll_focused = self.focus == Focus::Roll;
-        let enabled = self.pane_input_enabled();
-        let edit = self.drawer.show(ui, &self.palette, enabled, limits, |ui| {
-            self.roll.show(
-                ui,
-                target,
-                status,
-                &self.palette,
-                enabled,
-                &mut roll_focused,
-            )
-        });
-        if roll_focused {
-            self.focus = Focus::Roll;
+        if let Some(next) = outcome.switch_mode {
+            if self.detail_mode != next {
+                self.detail_mode = next;
+                self.patch_panel.cancel_drag();
+                self.roll.cancel_drag();
+                self.audio_clip_view.cancel_drag();
+                if next == DetailMode::Device && self.inspected_bus(project).is_none() {
+                    self.patch_panel.enter();
+                }
+            }
+            self.focus = Focus::Detail;
+            ui.ctx().request_repaint();
         }
-        if !matches!(edit, Ok(None)) {
-            self.apply_roll(target.map(|target| target.track.key()), edit, None);
+        if outcome.focus_detail && self.focus != Focus::Detail {
+            self.focus = Focus::Detail;
+            ui.ctx().request_repaint();
+        }
+        if let Some(edit) = outcome.effect_edit {
+            self.apply_patch_edit(edit);
+            ui.ctx().request_repaint();
+        }
+        if let Some(edit) = outcome.patch_edit {
+            self.apply_patch_edit(edit);
+            ui.ctx().request_repaint();
+        }
+        if !matches!(outcome.roll_edit, Ok(None)) {
+            self.apply_roll(roll_track_key, outcome.roll_edit, None);
             ui.ctx().request_repaint();
         }
     }
@@ -723,7 +820,8 @@ impl App {
             }
             Some(track_list::Click::SelectBus(bus)) if self.pane_input_enabled() => {
                 self.select_strip(project, bus.id());
-                self.patch_panel.visible = true;
+                self.detail_mode = DetailMode::Device;
+                self.drawer.open = true;
                 self.timeline.clear_selection();
                 self.focus = Focus::Arrangement;
             }
@@ -1002,14 +1100,16 @@ impl App {
     ) {
         let editor = self.pane_input_enabled();
         self.keyboard_midi
-            .input(ctx, &self.handle, editor, self.focus == Focus::Patch);
+            .input(ctx, &self.handle, editor, self.detail_device_focused());
         if self.modal_or_drag_input(ctx, project, generation) || self.effects_input(ctx, project) {
             return;
         }
-        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
+        if ctx.input_mut(|input| input.consume_key(egui::Modifiers::SHIFT, Key::Tab)) {
+            self.toggle_detail_mode(project);
+        } else if ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, Key::Tab)) {
             self.next_pane(project, status.armed.as_deref());
         }
-        if self.focus == Focus::Patch
+        if self.detail_device_focused()
             && self.inspected_bus(project).is_none()
             && self.patch_keys(ctx)
         {
@@ -1095,25 +1195,26 @@ impl App {
             Some(Action::File(action)) => self.file_action(ctx, action),
             Some(Action::Help) => self.open_help(),
             Some(Action::PatchPanel) => {
-                self.patch_panel.visible = !self.patch_panel.visible;
-                if !self.patch_panel.visible && self.focus == Focus::Patch {
-                    self.focus = Focus::Arrangement;
+                if self.drawer.open {
+                    self.close_detail();
+                } else {
+                    self.detail_mode = DetailMode::Device;
+                    self.drawer.open = true;
                 }
             }
             Some(Action::TrackEffects) => self.focus_effects(project),
             Some(Action::Mixer) => self.toggle_mixer(),
             Some(Action::PatchPicker) => self.open_patch_picker(project, status.armed.as_deref()),
             Some(Action::ResizeDrawer(direction)) => {
-                let (mixer, roll) = self.drawer_limits(ctx, body_height);
+                let (mixer, detail) = self.drawer_limits(ctx, body_height);
                 if self.focus == Focus::Mixer || !self.drawer.open {
                     self.mixer_panel.nudge(direction, mixer);
                 } else {
-                    self.drawer.nudge(direction, roll);
+                    self.drawer.nudge(direction, detail);
                 }
             }
-            Some(Action::Escape) if self.focus == Focus::Roll => {
-                self.drawer.close();
-                self.focus = Focus::Arrangement;
+            Some(Action::Escape) if self.focus == Focus::Detail => {
+                self.close_detail();
             }
             Some(Action::Escape) if self.focus == Focus::Mixer => {
                 self.toggle_mixer();
@@ -1131,7 +1232,7 @@ impl App {
     }
 
     fn effects_input(&mut self, ctx: &Context, project: &Project) -> bool {
-        if !self.patch_panel.visible {
+        if !self.detail_device_open() {
             return false;
         }
         let active = if self.inspected_bus(project).is_some() {
@@ -1149,7 +1250,8 @@ impl App {
     }
 
     fn focus_effects(&mut self, project: &Project) {
-        self.patch_panel.visible = true;
+        self.detail_mode = DetailMode::Device;
+        self.drawer.open = true;
         if self.inspected_bus(project).is_some() {
             self.return_effects.focus();
         } else {
@@ -1162,9 +1264,9 @@ impl App {
         let context = match self.focus {
             Focus::Arrangement if self.timeline.in_automation_mode() => HelpContext::Automation,
             Focus::Arrangement => HelpContext::Arrangement,
-            Focus::Roll => HelpContext::Roll,
+            Focus::Detail if self.detail_mode == DetailMode::Device => HelpContext::Patch,
+            Focus::Detail => HelpContext::Roll,
             Focus::Mixer => HelpContext::Mixer,
-            Focus::Patch => HelpContext::Patch,
         };
         self.info_panel = Some(InfoPanel::Help(keys::Help::new(context)));
     }
@@ -1190,7 +1292,11 @@ impl App {
 
     fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, generation: u64) -> bool {
         let escape = ctx.input(|input| input.key_pressed(Key::Escape));
-        if escape && (self.timeline.cancel_drag() || self.patch_panel.cancel_drag()) {
+        if escape
+            && (self.timeline.cancel_drag()
+                || self.patch_panel.cancel_drag()
+                || self.audio_clip_view.cancel_drag())
+        {
             return true;
         }
         if self.info_panel.is_some() {
@@ -1199,10 +1305,14 @@ impl App {
         if self.pending_pick.is_some() || self.param_search.is_some() {
             return true;
         }
+        if self.prompt.active && self.check_pending_pill_reset(ctx) {
+            return true;
+        }
         if self.prompt.active || self.confirm_leave.is_some() || self.overlay.is_some() {
             self.overlay_input(ctx);
             return true;
         }
+        self.pending_pill_reset = None;
         if self.confirm_library_save.is_some() {
             match keys::patch_answer(ctx) {
                 Some(true) => self.answer_library_save(true),
@@ -1242,6 +1352,78 @@ impl App {
         false
     }
 
+    fn check_pending_pill_reset(&mut self, ctx: &Context) -> bool {
+        enum ResetAction {
+            Keep,
+            Cancel,
+            Reset,
+        }
+        let Some(reset) = self.pending_pill_reset.as_mut() else {
+            return false;
+        };
+        let now = ctx.time();
+        let (max_delay, max_dist) = ctx.options(|options| {
+            (
+                options.input_options.max_double_click_delay,
+                options.input_options.max_click_dist,
+            )
+        });
+        if now - reset.time >= max_delay {
+            self.pending_pill_reset = None;
+            return false;
+        }
+        let action = ctx.input(|input| {
+            let mut action = ResetAction::Keep;
+            for event in &input.events {
+                match event {
+                    Event::Text(_) | Event::Key { pressed: true, .. } => {
+                        return ResetAction::Cancel;
+                    }
+                    Event::PointerButton {
+                        pos,
+                        button,
+                        pressed,
+                        ..
+                    } => {
+                        if *button != PointerButton::Primary {
+                            return ResetAction::Cancel;
+                        }
+                        let inside =
+                            reset.rect.contains(*pos) && pos.distance(reset.pos) < max_dist;
+                        if !inside {
+                            return ResetAction::Cancel;
+                        }
+                        if *pressed {
+                            reset.second_down = true;
+                        } else if reset.second_down {
+                            action = ResetAction::Reset;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            action
+        });
+        match action {
+            ResetAction::Keep => false,
+            ResetAction::Cancel => {
+                self.pending_pill_reset = None;
+                false
+            }
+            ResetAction::Reset => {
+                let reset = self.pending_pill_reset.take().expect("pending pill reset");
+                self.prompt.active = false;
+                self.sound_form = None;
+                self.suppress_pill_click = true;
+                ctx.memory_mut(egui::Memory::stop_text_input);
+                if let Some(command) = reset.command {
+                    self.execute_with_message(command.into(), None, reset.generation);
+                }
+                true
+            }
+        }
+    }
+
     fn toggle_mixer(&mut self) {
         if self.mixer_panel.open {
             self.mixer_panel.close();
@@ -1257,7 +1439,7 @@ impl App {
     }
 
     fn next_pane(&mut self, project: &Project, armed: Option<&str>) {
-        if self.focus == Focus::Patch
+        if self.detail_device_focused()
             && self.inspected_bus(project).is_none()
             && let Some(index) = self.selected_index(project, armed)
             && self
@@ -1267,14 +1449,11 @@ impl App {
             return;
         }
         self.focus = match self.focus {
-            Focus::Arrangement if self.drawer.open => Focus::Roll,
-            Focus::Arrangement | Focus::Roll if self.mixer_panel.open => Focus::Mixer,
-            Focus::Arrangement | Focus::Roll | Focus::Mixer if self.patch_panel.visible => {
-                Focus::Patch
-            }
-            Focus::Arrangement | Focus::Roll | Focus::Mixer | Focus::Patch => Focus::Arrangement,
+            Focus::Arrangement if self.drawer.open => Focus::Detail,
+            Focus::Arrangement | Focus::Detail if self.mixer_panel.open => Focus::Mixer,
+            Focus::Arrangement | Focus::Detail | Focus::Mixer => Focus::Arrangement,
         };
-        if self.focus == Focus::Patch && self.inspected_bus(project).is_none() {
+        if self.detail_device_focused() && self.inspected_bus(project).is_none() {
             self.patch_panel.enter();
         }
     }
@@ -1332,13 +1511,32 @@ impl App {
                     {
                         break;
                     }
-                    if self.focus == Focus::Roll {
-                        self.roll_keys(ctx, armed.as_deref());
+                    if self.focus == Focus::Detail && self.detail_mode == DetailMode::Clip {
+                        let project = self.handle.snapshot();
+                        let is_audio = self
+                            .selected_index(&project, armed.as_deref())
+                            .is_some_and(|i| project.tracks()[i].kind() == TrackKind::Audio);
+                        if !is_audio {
+                            self.roll_keys(ctx, armed.as_deref());
+                        }
                         break;
                     }
                 }
             }
-            Focus::Roll => self.roll_keys(ctx, armed),
+            Focus::Detail if self.detail_mode == DetailMode::Clip => {
+                let project = self.handle.snapshot();
+                if self.inspected_bus(&project).is_none() {
+                    let is_audio = self
+                        .selected_index(&project, armed)
+                        .is_some_and(|i| project.tracks()[i].kind() == TrackKind::Audio);
+                    if is_audio {
+                        self.audio_clip_view.zoom_keys(ctx);
+                    } else {
+                        self.roll_keys(ctx, armed);
+                    }
+                }
+            }
+            Focus::Detail => {}
             Focus::Mixer => {
                 while let Some(key) = keys::mixer_pressed(ctx) {
                     let project = self.handle.snapshot();
@@ -1353,7 +1551,6 @@ impl App {
                     }
                 }
             }
-            Focus::Patch => {}
         }
     }
 
@@ -1398,7 +1595,8 @@ impl App {
                     if self.handle.snapshot().note_track(&track).is_ok()
                         && self.select_track(&track)
                     {
-                        self.patch_panel.visible = true;
+                        self.detail_mode = DetailMode::Device;
+                        self.drawer.open = true;
                     }
                 }
                 UiRequest::Key(key) => inject_key(input, key),
@@ -1578,8 +1776,13 @@ impl App {
                 prefix,
                 value,
                 generation,
+                reset,
             } => {
+                if self.suppress_pill_click {
+                    return false;
+                }
                 self.error = false;
+                self.pending_pill_reset = reset;
                 self.prompt.open(&prefix, value.as_deref(), generation);
                 true
             }
@@ -1888,6 +2091,8 @@ impl App {
         self.timeline.cancel_drag();
         self.mixer.cancel_drag();
         self.patch_panel.cancel_drag();
+        self.audio_clip_view.cancel_drag();
+        self.pending_pill_reset = None;
         self.patch_panel.pending = None;
         self.timeline.params = param_catalog::ParamCatalog::default();
         let search = self.param_search.take().is_some();
@@ -1930,10 +2135,6 @@ impl App {
 
     fn select_audio_track(&mut self, track: TrackKey) {
         self.strip_override = Some(StripSelection::Track(track));
-        self.drawer.close();
-        if self.focus == Focus::Roll {
-            self.focus = Focus::Arrangement;
-        }
     }
 
     fn select_added_audio(&mut self, id: Option<&str>) {
@@ -2083,7 +2284,7 @@ impl App {
                 generation,
             ),
             Ok(Some(TimelineAction::Refused(message))) => self.fail(message),
-            Ok(Some(TimelineAction::FocusRoll)) => self.open_roll(),
+            Ok(Some(TimelineAction::FocusClip)) => self.open_clip_view(),
             Ok(Some(TimelineAction::FocusArrangement)) => self.focus = Focus::Arrangement,
             Ok(Some(TimelineAction::Point { track, next })) => {
                 self.focus = Focus::Arrangement;
@@ -2107,8 +2308,7 @@ impl App {
                         self.execute(command.into());
                     }
                     PointAction::EditAutomation(Err(message)) => self.fail(message.into()),
-                    PointAction::AudioClip(id) => self.fail(format!("{id} is an audio clip.")),
-                    PointAction::FocusRoll => self.open_roll(),
+                    PointAction::FocusClip => self.open_clip_view(),
                 }
             }
             Ok(None) => {}
@@ -2137,7 +2337,7 @@ impl App {
                 self.timeline.clear_time_range();
                 self.message = message;
             }
-            AfterCommand::FocusRoll => self.open_roll(),
+            AfterCommand::FocusClip => self.open_clip_view(),
             AfterCommand::FollowBar { bar, anchor } => {
                 self.timeline.follow_bar(bar, anchor);
             }
@@ -2161,10 +2361,13 @@ impl App {
         }
     }
 
-    fn open_roll(&mut self) {
-        self.strip_override = None;
+    fn open_clip_view(&mut self) {
+        if matches!(self.strip_override, Some(StripSelection::Bus(_))) {
+            self.strip_override = None;
+        }
+        self.detail_mode = DetailMode::Clip;
         self.drawer.open = true;
-        self.focus = Focus::Roll;
+        self.focus = Focus::Detail;
     }
 
     fn roll_target<'a>(
@@ -2407,6 +2610,278 @@ fn inject_key(input: &mut RawInput, key: UiKey) {
             modifiers: egui::Modifiers::NONE,
         });
     }
+}
+
+struct DetailOutcome {
+    switch_mode: Option<DetailMode>,
+    focus_detail: bool,
+    patch_edit: Option<patch_panel::Edit>,
+    effect_edit: Option<patch_panel::Edit>,
+    roll_edit: piano_roll::EditResult,
+}
+
+impl Default for DetailOutcome {
+    fn default() -> Self {
+        Self {
+            switch_mode: None,
+            focus_detail: false,
+            patch_edit: None,
+            effect_edit: None,
+            roll_edit: Ok(None),
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "clip detail dispatches bus message, audio clip view, and piano roll + summary"
+)]
+fn draw_clip_detail(
+    ui: &mut Ui,
+    body_rect: Rect,
+    tempo: f64,
+    status: &Status,
+    generation: u64,
+    char_width: f32,
+    enabled: bool,
+    focused: bool,
+    bus: Option<Bus<'_>>,
+    track: Option<&Track>,
+    roll_target: Option<piano_roll::Target<'_>>,
+    cursor_beat: f64,
+    palette: &Palette,
+    frame: &patch_panel::Frame<'_>,
+    audio_clip_view: &mut AudioClipView,
+    roll: &mut Roll,
+    outcome: &mut DetailOutcome,
+) {
+    if let Some(bus) = bus {
+        if !enabled {
+            ui.disable();
+        }
+        outcome.switch_mode = detail_tabs(ui, DetailMode::Clip, Some(bus.id()), palette);
+        ui.separator();
+        ui.centered_and_justified(|ui| {
+            ui.label(
+                RichText::new("No clips on bus — press Shift+Tab for Device View")
+                    .color(palette.muted),
+            );
+        });
+    } else if let Some(audio_track) = track.filter(|track| track.kind() == TrackKind::Audio) {
+        if !enabled {
+            ui.disable();
+        }
+        let left_w = (char_width * 30.0)
+            .clamp(190.0, 270.0)
+            .min(body_rect.width() * 0.45);
+        let (left_rect, right_rect) = body_rect.split_left_right_at_x(body_rect.left() + left_w);
+        let mut left_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(left_rect)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        outcome.switch_mode = detail_tabs(&mut left_ui, DetailMode::Clip, None, palette);
+        left_ui.separator();
+        outcome.patch_edit = audio_clip_view.draw_controls(&mut left_ui, tempo, palette, frame);
+        outcome.focus_detail |= outcome.patch_edit.is_some();
+        ui.painter().vline(
+            left_rect.right(),
+            body_rect.y_range(),
+            Stroke::new(1.0, palette.selection),
+        );
+        let wave_rect = Rect::from_min_max(
+            egui::pos2(right_rect.left() + 1.0, right_rect.top()),
+            right_rect.max,
+        );
+        let mut right_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(wave_rect)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        if audio_clip_view.draw_waveform_pane(&mut right_ui, tempo, audio_track, palette, frame) {
+            outcome.focus_detail = true;
+        }
+    } else {
+        let roll_rect = if body_rect.width() >= 420.0 {
+            let left_w = (char_width * 22.0)
+                .clamp(142.0, 184.0)
+                .min(body_rect.width() * 0.28);
+            let (left_rect, right_rect) =
+                body_rect.split_left_right_at_x(body_rect.left() + left_w);
+            let mut left_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(left_rect)
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            if !enabled {
+                left_ui.disable();
+            }
+            outcome.switch_mode = detail_tabs(&mut left_ui, DetailMode::Clip, None, palette);
+            left_ui.separator();
+            outcome.patch_edit = audio_clip_view.draw_midi_summary(
+                &mut left_ui,
+                roll_target.and_then(|t| t.clip),
+                cursor_beat,
+                palette,
+                generation,
+            );
+            outcome.focus_detail |= outcome.patch_edit.is_some();
+            ui.painter().vline(
+                left_rect.right(),
+                body_rect.y_range(),
+                Stroke::new(1.0, palette.selection),
+            );
+            Rect::from_min_max(
+                egui::pos2(right_rect.left() + 1.0, right_rect.top()),
+                right_rect.max,
+            )
+        } else {
+            body_rect
+        };
+        let mut roll_ui = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(roll_rect)
+                .layout(Layout::top_down(Align::Min)),
+        );
+        let mut roll_focused = focused;
+        outcome.roll_edit = roll.show(
+            &mut roll_ui,
+            roll_target,
+            status,
+            palette,
+            enabled,
+            &mut roll_focused,
+        );
+        outcome.focus_detail |= roll_focused;
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "device detail lays out bus effects or side-by-side instrument and track effects"
+)]
+fn draw_device_detail(
+    ui: &mut Ui,
+    project: &Project,
+    char_width: f32,
+    enabled: bool,
+    focused: bool,
+    bus: Option<Bus<'_>>,
+    track: Option<&Track>,
+    palette: &Palette,
+    frame: &patch_panel::Frame<'_>,
+    patch_panel: &mut PatchPanel,
+    effects_panel: &mut EffectsPanel,
+    return_effects: &mut ReturnEffectsPanel,
+    outcome: &mut DetailOutcome,
+) {
+    if !enabled {
+        ui.disable();
+    }
+    let context_label = bus.map(Bus::id).or_else(|| track.map(Track::id));
+    outcome.switch_mode = detail_tabs(ui, DetailMode::Device, context_label, palette);
+    ui.separator();
+    let content_rect = ui.available_rect_before_wrap();
+    if let Some(bus) = bus {
+        patch_panel.cancel_drag();
+        effects_panel.hide(ui.ctx());
+        outcome.effect_edit = return_effects.draw(ui, bus, palette, frame);
+    } else if track.is_some_and(|track| track.kind() == TrackKind::Audio) {
+        return_effects.hide(ui.ctx());
+        patch_panel.cancel_drag();
+        outcome.effect_edit = effects_panel.draw(ui, project, track, palette, frame);
+    } else {
+        return_effects.hide(ui.ctx());
+        if content_rect.width() >= 520.0 {
+            let effects_w = if effects_panel.is_open() {
+                (content_rect.width() * 0.48).clamp(320.0, 460.0)
+            } else {
+                (char_width * 28.0).clamp(180.0, 220.0)
+            };
+            let split_x = (content_rect.right() - effects_w).max(content_rect.left() + 180.0);
+            let (left_rect, right_rect) = content_rect.split_left_right_at_x(split_x);
+            let mut left_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(left_rect)
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            let (selected, edit) =
+                patch_panel.draw(&mut left_ui, project, track, palette, focused, frame);
+            outcome.focus_detail |= selected || edit.is_some();
+            outcome.patch_edit = edit;
+            ui.painter().vline(
+                left_rect.right(),
+                content_rect.y_range(),
+                Stroke::new(1.0, palette.selection),
+            );
+            let fx_rect = Rect::from_min_max(
+                egui::pos2(right_rect.left() + 1.0, right_rect.top()),
+                right_rect.max,
+            );
+            let mut right_ui = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(fx_rect)
+                    .layout(Layout::top_down(Align::Min)),
+            );
+            outcome.effect_edit = effects_panel.draw(&mut right_ui, project, track, palette, frame);
+        } else if effects_panel.is_open() {
+            outcome.effect_edit = effects_panel.draw(ui, project, track, palette, frame);
+        } else {
+            outcome.effect_edit = effects_panel.draw(ui, project, track, palette, frame);
+            ui.separator();
+            let (selected, edit) = patch_panel.draw(ui, project, track, palette, focused, frame);
+            outcome.focus_detail |= selected || edit.is_some();
+            outcome.patch_edit = edit;
+        }
+    }
+}
+
+fn detail_tabs(
+    ui: &mut Ui,
+    active: DetailMode,
+    context: Option<&str>,
+    palette: &Palette,
+) -> Option<DetailMode> {
+    let mut clicked = None;
+    Frame::NONE
+        .inner_margin(egui::Margin::symmetric(4, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (mode, label) in [(DetailMode::Clip, "Clip"), (DetailMode::Device, "Device")] {
+                    let selected = active == mode;
+                    let text = if selected {
+                        RichText::new(label).strong().color(palette.accent())
+                    } else {
+                        RichText::new(label).color(palette.dark_foreground)
+                    };
+                    let response = ui.selectable_label(selected, text);
+                    if selected {
+                        ui.painter().hline(
+                            response.rect.x_range(),
+                            response.rect.bottom(),
+                            Stroke::new(2.0, palette.accent()),
+                        );
+                    }
+                    if response.clicked() {
+                        clicked = Some(mode);
+                    }
+                }
+                if let Some(ctx_label) = context
+                    && ui.available_width() > 60.0
+                {
+                    ui.label(
+                        RichText::new(format!("· {ctx_label}")).color(palette.dark_foreground),
+                    );
+                }
+                if ui.available_width() > 70.0 {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new("Shift+Tab").small().color(palette.muted));
+                    });
+                }
+            });
+        });
+    clicked
 }
 
 impl eframe::App for App {

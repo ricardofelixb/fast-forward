@@ -305,9 +305,6 @@ impl Roll {
             }
             paint::draw(ui, layout, editor, target, status, palette);
         }
-        if *focused {
-            outline(ui, rect, palette);
-        }
         edit
     }
 }

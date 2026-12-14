@@ -465,9 +465,9 @@ fn clip_pitch_prompt_accepts_signed_cents_but_rejects_a_replaced_project() {
     // The header click clears the clip choice; the cursor picks the clip again.
     ui.key_press(Key::ArrowLeft);
     ui.step();
-    ui.key_press(Key::I);
+    ui.key_press(Key::Enter);
     ui.step();
-    ui.get_by_label("-2 st +15 c").click();
+    ui.get_by_label("-2 st").click();
     ui.run_steps(2);
     ui.get(
         By::new()
@@ -495,7 +495,7 @@ fn clip_pitch_prompt_accepts_signed_cents_but_rejects_a_replaced_project() {
 
     ui.key_press(Key::Escape);
     ui.step();
-    ui.get_by_label("-1 st -30 c").click();
+    ui.get_by_label("-1 st").click();
     ui.run_steps(2);
     ui.get(
         By::new()
@@ -506,7 +506,8 @@ fn clip_pitch_prompt_accepts_signed_cents_but_rejects_a_replaced_project() {
     ui.step();
     ui.key_press(Key::Enter);
     ui.step();
-    ui.get_by_label("-1 st -25 c");
+    ui.get_by_label("-1 st");
+    ui.get_by_label("-25 c");
     assert_eq!(
         handle
             .snapshot()
@@ -539,15 +540,25 @@ fn clip_swing_prompt_edits_the_grid_and_amount() {
             .unwrap();
     }
 
-    let mut ui = window(handle);
+    let mut ui = window(handle.clone());
     ui.get_by_label_contains("t1 ").click();
     ui.step();
     // The header click clears the clip choice; the cursor picks the clip again.
     ui.key_press(Key::ArrowLeft);
     ui.step();
-    ui.key_press(Key::I);
+    ui.key_press(Key::Enter);
     ui.step();
-    ui.get_by_label("Off").click();
+    let swing_pos = ui.get_by_label("Swing").rect().center();
+    ui.event(Event::PointerMoved(swing_pos));
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos: swing_pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    }
     ui.run_steps(2);
     ui.get(
         By::new()
@@ -558,10 +569,43 @@ fn clip_swing_prompt_edits_the_grid_and_amount() {
     ui.step();
     ui.key_press(Key::Enter);
     ui.step();
-    ui.get_by_label("1/8 · 65%");
-    ui.get_by_label("Decrease swing").click();
+    ui.get_by_label("1/8");
+    ui.get_by_label("65%");
+    // Drag Swing pill downward to reduce swing amount in one undo step.
+    let from = ui.get_by_label("65%").rect().center();
+    let to = from + egui::vec2(0.0, 8.0);
+    ui.event(Event::PointerMoved(from));
+    ui.event(Event::PointerButton {
+        pos: from,
+        button: egui::PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::NONE,
+    });
+    ui.step();
+    ui.event(Event::PointerMoved(to));
+    ui.step();
+    ui.event(Event::PointerButton {
+        pos: to,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::NONE,
+    });
     ui.run_steps(2);
-    ui.get_by_label("1/8 · 55%");
+    assert_eq!(
+        handle
+            .snapshot()
+            .clip("c1")
+            .unwrap()
+            .1
+            .audio()
+            .unwrap()
+            .swing()
+            .unwrap()
+            .amount
+            .to_bits(),
+        55.0_f64.to_bits()
+    );
+    ui.get_by_label("55%");
 }
 
 #[test]

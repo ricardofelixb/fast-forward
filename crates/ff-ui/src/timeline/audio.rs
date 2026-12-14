@@ -100,19 +100,6 @@ pub(crate) fn step_gain(clip: &Clip, step: i8) -> Option<Command> {
     })
 }
 
-pub(crate) fn step_offset(clip: &Clip, delta: f64) -> Option<Command> {
-    let audio = clip.audio()?;
-    let seconds = (audio.offset() + delta).max(0.0);
-    // A forward step can land just below the file end due to floating-point residue.
-    let margin = if delta > 0.0 {
-        SOURCE_ROUNDOFF_SECONDS
-    } else {
-        0.0
-    };
-    (audio.seconds() - seconds > margin && (seconds - audio.offset()).abs() > 0.0)
-        .then(|| offset(clip, seconds))
-}
-
 fn offset(clip: &Clip, seconds: f64) -> Command {
     Command::AudioOffset {
         clip: clip.id().to_owned(),

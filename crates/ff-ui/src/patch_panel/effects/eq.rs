@@ -1,15 +1,22 @@
-use egui::{Align2, CursorIcon, FontId, Rect, Sense, Shape, Ui, pos2, vec2};
+use egui::{Align, Align2, CursorIcon, FontId, Layout, Rect, Sense, Shape, Ui, pos2, vec2};
 use ff_core::{Command, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape};
 use ff_dsp::{SAMPLE_RATE, eq::EqSettings};
 
-use super::{EffectsPanel, bounds, changed, effect_spec};
+use super::{EffectsPanel, PillEdit, bounds, changed, effect_spec};
 use crate::{
     Palette,
-    patch_panel::graphs::{Drag, canvas, fraction},
+    patch_panel::{
+        Edit,
+        graphs::{Drag, canvas, fraction},
+        pill::PillScale,
+    },
     settings::choice,
 };
 
 type Bands = [EqBand; EQ_BAND_COUNT as usize];
+const FLAT_FREQUENCIES: [f64; EQ_BAND_COUNT as usize] = [
+    80.0, 160.0, 320.0, 640.0, 1_280.0, 2_560.0, 5_120.0, 10_000.0,
+];
 const SHAPES: [(EqShape, &str); 5] = [
     (EqShape::LowShelf, "Low shelf"),
     (EqShape::Peak, "Peak"),
@@ -26,10 +33,45 @@ impl EffectsPanel {
         insert: &str,
         palette: &Palette,
         bands: &Bands,
-    ) -> Option<Command> {
+        generation: u64,
+    ) -> Option<Edit> {
         let spec = effect_spec("track insert eq");
-        let graph = self.plot(ui, palette, bands);
+        let wide = ui.available_width() >= 340.0;
+        if wide {
+            let total_w = ui.available_width();
+            let left_w = (total_w * 0.48).clamp(170.0, 260.0);
+            let right_w = (total_w - left_w - 8.0).max(160.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let graph = ui
+                    .allocate_ui_with_layout(
+                        vec2(left_w, 0.0),
+                        Layout::top_down(Align::Min),
+                        |ui| {
+                            ui.set_width(left_w);
+                            self.plot(ui, palette, bands)
+                        },
+                    )
+                    .inner;
+                ui.allocate_ui_with_layout(vec2(right_w, 0.0), Layout::top_down(Align::Min), |ui| {
+                    ui.set_width(right_w);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    self.band_tabs(ui, bands);
+                    self.eq_controls(ui, spec, track, insert, palette, bands, graph, generation)
+                })
+                .inner
+            })
+            .inner
+        } else {
+            let graph = self.plot(ui, palette, bands);
+            self.band_tabs(ui, bands);
+            self.eq_controls(ui, spec, track, insert, palette, bands, graph, generation)
+        }
+    }
+
+    fn band_tabs(&mut self, ui: &mut Ui, bands: &Bands) {
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
             for i in 0..bands.len() {
                 let response = ui.selectable_label(i == self.band, format!("Band {}", i + 1));
                 if self.controls.control(ui, &response) && self.band != i {
@@ -39,10 +81,29 @@ impl EffectsPanel {
                 }
             }
         });
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "EQ band controls combine band state, graph preview, spec, and session generation"
+    )]
+    fn eq_controls(
+        &mut self,
+        ui: &mut Ui,
+        spec: &ff_core::CommandSpec,
+        track: &str,
+        insert: &str,
+        palette: &Palette,
+        bands: &Bands,
+        graph: Option<(EqBand, bool)>,
+        generation: u64,
+    ) -> Option<Edit> {
         let stored = bands[self.band];
         let preview = graph.map_or(stored, |(band, _)| band);
         let current = stored.kind.shape();
         let (_, label) = SHAPES.into_iter().find(|(shape, _)| *shape == current)?;
+        let band_num = u8::try_from(self.band + 1).expect("EQ has eight bands");
+        let default_freq = FLAT_FREQUENCIES[self.band];
         ui.push_id(self.band, |ui| {
             let shape = self.controls.pick(ui, "Band shape", label, |ui, opening| {
                 SHAPES.into_iter().find_map(|(shape, label)| {
@@ -50,21 +111,42 @@ impl EffectsPanel {
                     (choice(ui, selected, label, opening && selected) && !selected).then_some(shape)
                 })
             });
-            let mut frequency_hz = self.number(
+            let mut prompt_edit: Option<Edit> = None;
+            let mut freq_edit = self.eq_pill(
                 ui,
                 spec,
-                "frequency-hz",
-                "Frequency",
-                preview.frequency_hz,
-                1.0,
+                (track, insert, band_num, generation),
+                ("frequency-hz", "Frequency"),
+                (preview.frequency_hz, stored.frequency_hz, default_freq),
+                PillScale::log(220.0, 1.0, 0.1),
+                palette,
+                &mut prompt_edit,
             );
-            let mut gain_db = if current.is_pass() {
-                None
-            } else {
-                self.number(ui, spec, "gain-db", "Gain", preview.gain_db, 0.1)
-            };
+            let mut gain_edit = (!current.is_pass())
+                .then(|| {
+                    self.eq_pill(
+                        ui,
+                        spec,
+                        (track, insert, band_num, generation),
+                        ("gain-db", "Gain"),
+                        (preview.gain_db, stored.gain_db, 0.0),
+                        PillScale::linear(0.5, 0.1),
+                        palette,
+                        &mut prompt_edit,
+                    )
+                })
+                .flatten();
             let q = match stored.kind {
-                EqBandKind::Peak { q } => self.number(ui, spec, "q", "Q", q, 0.05),
+                EqBandKind::Peak { q } => self.eq_pill(
+                    ui,
+                    spec,
+                    (track, insert, band_num, generation),
+                    ("q", "Q"),
+                    (q, q, 1.0),
+                    PillScale::log(180.0, 0.05, 0.01),
+                    palette,
+                    &mut prompt_edit,
+                ),
                 _ => None,
             };
             let slope_db = stored.kind.slope().and_then(|current| {
@@ -82,24 +164,81 @@ impl EffectsPanel {
                 )
             });
             if let Some((band, true)) = graph {
-                frequency_hz = changed(stored.frequency_hz, band.frequency_hz);
-                gain_db = changed(stored.gain_db, band.gain_db);
+                freq_edit = changed(stored.frequency_hz, band.frequency_hz);
+                gain_edit = changed(stored.gain_db, band.gain_db);
             }
-            (shape.is_some()
+            let commit = (shape.is_some()
                 || slope_db.is_some()
-                || [frequency_hz, gain_db, q].iter().any(Option::is_some))
-            .then(|| Command::InsertEq {
-                track: track.to_owned(),
-                insert: insert.to_owned(),
-                band: u8::try_from(self.band + 1).expect("EQ has eight bands"),
-                shape,
-                frequency_hz,
-                gain_db,
-                q,
-                slope_db,
-            })
+                || [freq_edit, gain_edit, q].iter().any(Option::is_some))
+            .then(|| {
+                Edit::Insert(
+                    Command::InsertEq {
+                        track: track.to_owned(),
+                        insert: insert.to_owned(),
+                        band: band_num,
+                        shape,
+                        frequency_hz: freq_edit,
+                        gain_db: gain_edit,
+                        q,
+                        slope_db,
+                    },
+                    generation,
+                )
+            });
+            commit.or(prompt_edit)
         })
         .inner
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "shared EQ parameter pill helper handles prompt capture and default reset command"
+    )]
+    fn eq_pill(
+        &mut self,
+        ui: &mut Ui,
+        spec: &ff_core::CommandSpec,
+        target: (&str, &str, u8, u64),
+        names: (&str, &str),
+        values: (f64, f64, f64),
+        scale: PillScale,
+        palette: &Palette,
+        prompt_edit: &mut Option<Edit>,
+    ) -> Option<f64> {
+        let (track, insert, band, generation) = target;
+        let (name, label) = names;
+        let (shown, stored, default) = values;
+        let reset = changed(stored, default).map(|val| Command::InsertEq {
+            track: track.to_owned(),
+            insert: insert.to_owned(),
+            band,
+            shape: None,
+            frequency_hz: (name == "frequency-hz").then_some(val),
+            gain_db: (name == "gain-db").then_some(val),
+            q: (name == "q").then_some(val),
+            slope_db: None,
+        });
+        match self.pill(
+            ui,
+            spec,
+            name,
+            label,
+            shown,
+            scale,
+            palette,
+            format!("track insert eq {track} {insert} {band} --{name}"),
+            reset,
+            generation,
+        ) {
+            PillEdit::Value(v) => Some(v),
+            PillEdit::Prompt(edit) => {
+                if prompt_edit.is_none() {
+                    *prompt_edit = Some(*edit);
+                }
+                None
+            }
+            PillEdit::None => None,
+        }
     }
 
     fn plot(&mut self, ui: &mut Ui, palette: &Palette, bands: &Bands) -> Option<(EqBand, bool)> {
@@ -108,7 +247,7 @@ impl EffectsPanel {
         let (db, _) = bounds(spec, "gain-db");
         let graph = canvas(
             ui,
-            140.0,
+            116.0,
             Sense::hover(),
             "EQ band frequencies and gains",
             palette,
