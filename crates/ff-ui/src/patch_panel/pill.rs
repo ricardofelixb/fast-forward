@@ -10,7 +10,7 @@ use ff_core::Command;
 
 use crate::{Palette, theme::show_focus};
 
-/// Scrubbing response curve for a [`ValuePill`].
+/// Scrubbing response curve for a value pill drawn by [`PillState::show`].
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum PillScale {
     /// Linear scrubbing: dragging `px_per_step` vertically moves by `step` (or `fine_step` with Shift).
