@@ -10,7 +10,7 @@ use ff_engine::{SessionHandle, Status, live::TransportStatus};
 use super::{
     Selection, Timeline,
     automation::EnvelopePaint,
-    clip_paint::ClipPainter,
+    clip_paint::{ClipPainter, ClipStyle},
     view::{Hit, Rows, View},
 };
 use crate::{Palette, motion::Motion, plugin_catalog::Plugin};
@@ -78,8 +78,13 @@ impl Timeline {
             let clips = track.clips();
             let first = clips.partition_point(|clip| clip.end().beats() <= view.first_beat);
             let colour = palette.track_colour(track.id());
-            let clip_painter =
-                ClipPainter::new(&painter, &font, view, block, colour, state, automation);
+            let style = if automation {
+                ClipStyle::Automation
+            } else {
+                ClipStyle::Normal
+            };
+            let clip_painter = ClipPainter::new(&painter, &font, view, block, colour, state, style);
+            let mut muted_painter = None;
             for (offset, clip) in clips[first..].iter().enumerate() {
                 if clip.start().beats() >= last_beat {
                     break;
@@ -88,6 +93,21 @@ impl Timeline {
                     .preview
                     .filter(|preview| preview.lane == index && preview.start == clip.start())
                     .and_then(|preview| preview.fade);
+                let clip_painter = if clip.muted() && !automation {
+                    muted_painter.get_or_insert_with(|| {
+                        ClipPainter::new(
+                            &painter,
+                            &font,
+                            view,
+                            block,
+                            colour,
+                            state,
+                            ClipStyle::Muted,
+                        )
+                    })
+                } else {
+                    &clip_painter
+                };
                 clip_painter.draw(track, first + offset, clip, fade);
                 if !automation {
                     draw_fade_handles(ui, &painter, view, block, clip, palette.on(colour));

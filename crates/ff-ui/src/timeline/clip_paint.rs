@@ -14,6 +14,13 @@ use super::{
     view::{FadeSide, View},
 };
 
+#[derive(Clone, Copy)]
+pub(super) enum ClipStyle {
+    Normal,
+    Automation,
+    Muted,
+}
+
 pub(super) struct ClipPainter<'a> {
     painter: &'a Painter,
     font: &'a FontId,
@@ -23,7 +30,7 @@ pub(super) struct ClipPainter<'a> {
     strips: [Color32; 2],
     bodies: [Color32; 2],
     label_colour: Color32,
-    dimmed: bool,
+    style: ClipStyle,
     state: PaintState<'a>,
 }
 
@@ -35,18 +42,15 @@ impl<'a> ClipPainter<'a> {
         block: Rect,
         colour: Color32,
         state: PaintState<'a>,
-        dimmed: bool,
+        style: ClipStyle,
     ) -> Self {
         let palette = state.palette;
         let strip_height = painter
             .fonts_mut(|fonts| fonts.row_height(font))
             .round_to_pixels(painter.pixels_per_point());
-        let fill = |colour| {
-            if dimmed {
-                palette.mix(colour, 0.35)
-            } else {
-                colour
-            }
+        let fill = |colour| match style {
+            ClipStyle::Normal => colour,
+            ClipStyle::Automation | ClipStyle::Muted => palette.mix(colour, 0.35),
         };
         Self {
             painter,
@@ -56,12 +60,12 @@ impl<'a> ClipPainter<'a> {
             strip_bottom: block.top() + strip_height,
             strips: [colour, palette.mix(colour, 0.55)].map(fill),
             bodies: [palette.mix(colour, 0.28), palette.mix(colour, 0.16)].map(fill),
-            label_colour: if dimmed {
-                palette.muted
-            } else {
-                palette.on(colour)
+            label_colour: match style {
+                ClipStyle::Normal => palette.on(colour),
+                ClipStyle::Automation => palette.muted,
+                ClipStyle::Muted => palette.on(fill(colour)),
             },
-            dimmed,
+            style,
             state,
         }
     }
@@ -78,10 +82,9 @@ impl<'a> ClipPainter<'a> {
             let first = pass == 0;
             let last = pass + 1 == clip.loops();
             let pass = usize::from(!first);
-            let ink = if self.dimmed {
-                self.state.palette.muted
-            } else {
-                self.strips[pass]
+            let ink = match self.style {
+                ClipStyle::Normal => self.strips[pass],
+                ClipStyle::Automation | ClipStyle::Muted => self.state.palette.muted,
             };
             if missing {
                 self.draw_missing(rect, visible == 0);
@@ -155,7 +158,7 @@ impl<'a> ClipPainter<'a> {
                     },
                 );
                 let mut padding = [4.0; 2];
-                if !self.dimmed {
+                if !matches!(self.style, ClipStyle::Automation) {
                     for (side, handle) in self.view.fade_handles(clip, self.block) {
                         if strip.contains_rect(handle) {
                             padding[usize::from(side == FadeSide::Out)] = 10.0;
@@ -231,10 +234,9 @@ impl<'a> ClipPainter<'a> {
     }
 
     fn draw_missing(&self, rect: Rect, first_visible: bool) {
-        let ink = if self.dimmed {
-            self.state.palette.muted
-        } else {
-            self.state.palette.red
+        let ink = match self.style {
+            ClipStyle::Normal => self.state.palette.red,
+            ClipStyle::Automation | ClipStyle::Muted => self.state.palette.muted,
         };
         let painter = self.painter.with_clip_rect(rect);
         hatch(&painter, rect, ink);
