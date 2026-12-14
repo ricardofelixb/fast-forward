@@ -173,10 +173,15 @@ impl<'a> Chain<'a> {
                 self.reduction(ui, Some(id), on, title);
             }
             ui.vertical(|ui| {
+                let height = ui.available_height();
                 ScrollArea::vertical()
                     .min_scrolled_height(0.0)
                     .auto_shrink(false)
-                    .show(ui, body)
+                    .show(ui, |ui| {
+                        // The scroll area otherwise offers infinite height to its contents.
+                        ui.set_max_height(height);
+                        body(ui)
+                    })
                     .inner
             })
             .inner
