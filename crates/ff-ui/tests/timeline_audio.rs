@@ -774,6 +774,159 @@ fn audio_clip_paste_refuses_note_tracks_and_preserves_audio_settings() {
     assert_eq!(handle.status().undo_depth, base + 1);
 }
 
+#[test]
+fn audio_time_range_split_delete_mute_copy_cut_paste_and_duplicate() {
+    let (dir, handle) = saved_session();
+    execute(
+        &handle,
+        "audio import",
+        &[wav_fixture(&dir, 64_000).to_str().unwrap(), "--length", "12"],
+    );
+    execute(&handle, "track add", &["destination", "--audio"]);
+    execute(&handle, "audio offset", &["c1", "0.1"]);
+    execute(&handle, "audio gain", &["c1", "-3"]);
+    execute(&handle, "audio fade", &["c1", "--in", "1", "--out", "1"]);
+    execute(&handle, "audio pitch", &["c1", "2", "--cents", "15"]);
+    execute(
+        &handle,
+        "audio swing",
+        &["c1", "--grid", "1/16", "--amount", "50"],
+    );
+    let before = handle.snapshot();
+    let base = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let body = audio_rect(&ui);
+    // Clip spans [0, 12) = 3 bars. Drag across the middle bar [4, 8).
+    let bar_w = body.width() / 3.0;
+    let from = pos2(body.left() + bar_w + 2.0, body.center().y);
+    let to = pos2(body.left() + 2.0 * bar_w + 2.0, body.center().y);
+    let drag_range = |ui: &mut Window| {
+        for event in [
+            Event::PointerMoved(from),
+            Event::PointerButton {
+                pos: from,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: Modifiers::NONE,
+            },
+            Event::PointerMoved(to),
+        ] {
+            ui.event(event);
+            ui.step();
+        }
+        ui.event(Event::PointerButton {
+            pos: to,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    };
+    let assert_slice_audio = |clip: &ff_core::Clip| {
+        let audio = clip.audio().expect("audio slice");
+        assert_eq!(clip.span(), Ticks::try_from(4.0).unwrap());
+        // At default 120 BPM, 4 beats = 2.0 source seconds -> offset = 0.1 + 2.0 = 2.1.
+        assert!((audio.offset() - 2.1).abs() < 1e-9, "offset {}", audio.offset());
+        assert!((audio.fade_in()).abs() < f64::EPSILON);
+        assert!((audio.fade_out()).abs() < f64::EPSILON);
+        assert_eq!(audio.source_tempo(), Some(120.0));
+        assert_eq!(audio.pitch_cents(), 215);
+        assert_eq!(audio.swing().unwrap().amount, 50.0);
+        assert!((audio.gain_db() - (-3.0)).abs() < f64::EPSILON);
+    };
+
+    // Ctrl+C copies the slice without mutating the project, then Ctrl+V pastes on t3.
+    drag_range(&mut ui);
+    press(&mut ui, Modifiers::CTRL, Key::C);
+    assert_eq!(handle.status().undo_depth, base);
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    press(&mut ui, Modifiers::NONE, Key::Escape);
+    let t3_y = ui.get_by_label_contains("t3 ").rect().center().y;
+    click(&mut ui, pos2(body.right() + bar_w * 0.5, t3_y));
+    press(&mut ui, Modifiers::CTRL, Key::V);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let pasted = &project.track("t3").unwrap().clips()[0];
+        assert_eq!(pasted.start(), Ticks::try_from(12.0).unwrap());
+        assert_slice_audio(pasted);
+    }
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.status().undo_depth, base);
+
+    // Ctrl+E splits both edges in one undo step.
+    drag_range(&mut ui);
+    press(&mut ui, Modifiers::CTRL, Key::E);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t2").unwrap().clips();
+        assert_eq!(clips.len(), 3);
+        assert!((clips[0].audio().unwrap().fade_in() - 1.0).abs() < f64::EPSILON);
+        assert_slice_audio(&clips[1]);
+        assert!((clips[2].audio().unwrap().fade_out() - 1.0).abs() < f64::EPSILON);
+    }
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+
+    // D isolates and mutes only the slice in one undo step.
+    drag_range(&mut ui);
+    press(&mut ui, Modifiers::NONE, Key::D);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t2").unwrap().clips();
+        assert_eq!(clips.len(), 3);
+        assert!(!clips[0].muted());
+        assert!(clips[1].muted());
+        assert!(!clips[2].muted());
+    }
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+
+    // Delete removes only the slice in one undo step.
+    drag_range(&mut ui);
+    press(&mut ui, Modifiers::NONE, Key::Delete);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t2").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].end(), Ticks::try_from(4.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(8.0).unwrap());
+    }
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+
+    // Ctrl+X cuts the slice in one undo step, then Ctrl+V pastes it on t3.
+    drag_range(&mut ui);
+    press(&mut ui, Modifiers::CTRL, Key::X);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    assert_eq!(handle.snapshot().track("t2").unwrap().clips().len(), 2);
+    click(&mut ui, pos2(body.right() + bar_w * 0.5, t3_y));
+    press(&mut ui, Modifiers::CTRL, Key::V);
+    assert_slice_audio(&handle.snapshot().track("t3").unwrap().clips()[0]);
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+
+    // Ctrl+D duplicates the slice immediately after selection end in one undo step.
+    drag_range(&mut ui);
+    press(&mut ui, Modifiers::CTRL, Key::D);
+    assert_eq!(handle.status().undo_depth, base + 1);
+    {
+        let project = handle.snapshot();
+        let clips = project.track("t2").unwrap().clips();
+        assert_eq!(clips.len(), 2);
+        assert_eq!(clips[0].end(), Ticks::try_from(8.0).unwrap());
+        assert_eq!(clips[1].start(), Ticks::try_from(8.0).unwrap());
+        assert_slice_audio(&clips[1]);
+    }
+    press(&mut ui, Modifiers::CTRL, Key::Z);
+    assert_eq!(handle.snapshot().tracks(), before.tracks());
+    assert_eq!(handle.status().undo_depth, base);
+}
+
 fn assert_audio_span(handle: &SessionHandle, start: f64, length: f64, offset: f64) {
     let project = handle.snapshot();
     let (_, clip) = project.clip("c1").expect("imported clip");
