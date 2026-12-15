@@ -1,4 +1,4 @@
-use egui::{Align, Align2, CursorIcon, FontId, Layout, Rect, Sense, Shape, Ui, pos2, vec2};
+use egui::{Align, Align2, Button, CursorIcon, FontId, Layout, Rect, Sense, Shape, Ui, pos2, vec2};
 use ff_core::{Command, EQ_BAND_COUNT, EqBand, EqBandKind, EqShape};
 use ff_dsp::{SAMPLE_RATE, eq::EqSettings};
 
@@ -40,8 +40,8 @@ impl EffectsPanel {
         let wide = ui.available_width() >= 340.0;
         if wide {
             let total_w = ui.available_width();
-            let left_w = (total_w * 0.48).clamp(170.0, 260.0);
-            let right_w = (total_w - left_w - 8.0).max(160.0);
+            let right_w = (total_w * 0.46).clamp(156.0, 200.0);
+            let left_w = total_w - right_w - 8.0;
             let height = ui.available_height().max(MIN_PLOT_HEIGHT);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
@@ -73,10 +73,15 @@ impl EffectsPanel {
 
     fn band_tabs(&mut self, ui: &mut Ui, bands: &Bands) {
         ui.horizontal_wrapped(|ui| {
-            let row_gap = ui.spacing().item_spacing.y.min(2.0);
-            ui.spacing_mut().item_spacing = vec2(4.0, row_gap);
+            ui.spacing_mut().item_spacing = vec2(2.0, 1.0);
             for i in 0..bands.len() {
-                let response = ui.selectable_label(i == self.band, format!("Band {}", i + 1));
+                let number = i + 1;
+                let response = ui
+                    .add(
+                        Button::selectable(i == self.band, number.to_string())
+                            .min_size(vec2(17.0, 0.0)),
+                    )
+                    .accessible_name(format!("Band {number}"));
                 if self.controls.control(ui, &response) && self.band != i {
                     self.band = i;
                     self.cancel_gesture();

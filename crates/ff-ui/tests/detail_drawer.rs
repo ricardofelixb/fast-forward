@@ -304,6 +304,7 @@ fn default_device_view_fits_a_wide_eq_and_one_row_of_band_buttons() {
     execute(&handle, "track insert add", &["t1", "eq"]);
     let mut ui = window(&handle);
     press(&mut ui, Modifiers::NONE, Key::I);
+    ui.set_size(vec2(1100.0, 600.0)).run();
     let graph = ui.get_by_label("EQ band frequencies and gains").rect();
     assert!(graph.width() >= 350.0, "EQ canvas: {graph:?}");
     let first = ui.get_by_label("Band 1").rect();
@@ -316,8 +317,14 @@ fn default_device_view_fits_a_wide_eq_and_one_row_of_band_buttons() {
     }
     ui.get_by_label("Band 2").click();
     ui.run();
-    for label in ["Band shape", "160 Hz", "+0.0 dB", "1.00"] {
-        let control = ui.get_by_label(label).rect();
+    for label in ["Band shape", "Frequency", "Gain", "Q"] {
+        let control = ui
+            .get(By::new().label(label).role(if label == "Band shape" {
+                Role::ComboBox
+            } else {
+                Role::Slider
+            }))
+            .rect();
         assert!(control.top() >= first.bottom() && control.bottom() <= graph.bottom());
     }
 }

@@ -116,7 +116,7 @@ impl EffectsPanel {
             };
             let compressor = matches!(insert.effect(), InsertEffect::Compressor { .. });
             let width = if matches!(insert.effect(), InsertEffect::Eq { .. }) {
-                360.0
+                580.0
             } else {
                 224.0
             };
