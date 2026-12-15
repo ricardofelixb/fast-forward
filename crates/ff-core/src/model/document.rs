@@ -347,6 +347,14 @@ pub struct Document {
     last_gesture: Option<GestureId>,
     undo: VecDeque<Project>,
     redo: Vec<Project>,
+    comparison: Option<Comparison>,
+}
+
+#[derive(Debug)]
+struct Comparison {
+    original: Project,
+    undo: VecDeque<Project>,
+    redo: Vec<Project>,
 }
 
 /// The two validation points of a staged document edit.
@@ -374,6 +382,7 @@ impl Document {
             last_gesture: None,
             undo: VecDeque::new(),
             redo: Vec::new(),
+            comparison: None,
         }
     }
 
@@ -395,6 +404,69 @@ impl Document {
     /// Returns the number of steps available to undo and redo, respectively.
     pub fn history_depths(&self) -> (usize, usize) {
         (self.undo.len(), self.redo.len())
+    }
+
+    /// Bookmarks the current project and suspends its history until the comparison closes.
+    pub fn begin_comparison(&mut self) {
+        if self.comparison.is_none() {
+            self.comparison = Some(Comparison {
+                original: self.project.clone(),
+                undo: mem::take(&mut self.undo),
+                redo: mem::take(&mut self.redo),
+            });
+            self.last_gesture = None;
+        }
+    }
+
+    /// Returns the immutable original of an open comparison.
+    pub fn comparison_base(&self) -> Option<&Project> {
+        self.comparison.as_ref().map(|ab| &ab.original)
+    }
+
+    /// Restores pre-comparison history, keeping B as one edit or restoring A.
+    /// Returns true only if B was kept and differs from A.
+    pub fn finish_comparison(&mut self, keep: bool) -> bool {
+        let Some(ab) = self.comparison.take() else {
+            return false;
+        };
+        self.undo = ab.undo;
+        self.redo = ab.redo;
+        self.last_gesture = None;
+        let changed = self.project != ab.original;
+        if keep && changed {
+            self.push_undo(ab.original);
+            self.redo.clear();
+        } else if !keep {
+            self.project = ab.original;
+            self.revision += u64::from(changed);
+        }
+        keep && changed
+    }
+
+    /// Commits edits made in a live plugin editor as one new sound revision per target.
+    ///
+    /// # Errors
+    /// Leaves the document untouched if preparation fails.
+    pub fn edit_clap_states(
+        &mut self,
+        edits: impl IntoIterator<Item = (ClapTargetKey, ClapSound, Arc<[u8]>)>,
+        prepare: impl FnOnce(&Project) -> Result<(), CommandError>,
+    ) -> Result<bool, CommandError> {
+        let mut staged = self.project.clone();
+        let mut changed = false;
+        for (key, source, bytes) in edits {
+            if staged.clap_sound_for_key(&key).is_some_and(|sound| {
+                sound.same_assignment(&source) && sound.state() != Some(&bytes)
+            }) && let Some(id) = staged.clap_id_for_key(&key).map(str::to_owned)
+            {
+                changed |= staged.revise_clap_target(&id, bytes);
+            }
+        }
+        if changed {
+            prepare(&staged)?;
+            self.commit_edit(staged, None);
+        }
+        Ok(changed)
     }
 
     /// Validates and applies one edit, incrementing the revision on success.
@@ -603,14 +675,18 @@ impl Document {
         self.next_insert = staged.next_id.insert;
         let before = mem::replace(&mut self.project, staged);
         if gesture.is_none() || self.last_gesture != gesture {
-            if self.undo.len() == 500 {
-                self.undo.pop_front();
-            }
-            self.undo.push_back(before);
+            self.push_undo(before);
         }
         self.last_gesture = gesture;
         self.redo.clear();
         self.revision += 1;
+    }
+
+    fn push_undo(&mut self, project: Project) {
+        if self.undo.len() == 500 {
+            self.undo.pop_front();
+        }
+        self.undo.push_back(project);
     }
 }
 
@@ -1405,6 +1481,11 @@ impl Project {
             | Command::Overview { .. }
             | Command::Undo
             | Command::Redo
+            | Command::AbStart { .. }
+            | Command::AbSwitch { .. }
+            | Command::AbKeep
+            | Command::AbDiscard
+            | Command::AbStatus
             | Command::Save { .. }
             | Command::Open { .. }
             | Command::Quit { .. }

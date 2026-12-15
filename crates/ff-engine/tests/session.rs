@@ -1,7 +1,12 @@
 //! The session owns the document and publishes coherent snapshots.
 #![forbid(unsafe_code)]
 
-use std::{path::Path, sync::mpsc};
+use std::{
+    path::Path,
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Outcome, Patch, Project, Ticks};
@@ -48,8 +53,123 @@ fn test_sessions_and_older_status_replies_have_no_controller() {
             .remove("controller")
             .is_some()
     );
+    assert_eq!(
+        reply.as_object_mut().unwrap().remove("ab"),
+        Some(Value::Null)
+    );
     let older: Status = serde_json::from_value(reply).unwrap();
     assert_eq!(older.controller, ControllerStatus::default());
+    assert_eq!(older.ab, None);
+}
+
+#[test]
+fn ab_keep_groups_batches_and_edits_without_replacing_a() {
+    let session = silent_session();
+    let other = session.clone();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("track add", &["lead"]);
+    let a = session.snapshot();
+    assert_eq!(run("status", &[])["ab"], Value::Null);
+    run("ab start", &["More space"]);
+    assert_eq!(
+        run("status", &[])["ab"],
+        json!({"title":"More space","side":"b"})
+    );
+    assert_eq!(session.status().undo_depth, 0);
+    other
+        .execute(Request::Batch(vec![
+            (
+                1,
+                Command::parse_text("track volume", &["t1", "-6"]).unwrap(),
+            ),
+            (2, Command::parse_text("track pan", &["t1", "0.5"]).unwrap()),
+        ]))
+        .result
+        .unwrap();
+    let b = session.snapshot();
+    run("play", &[]);
+    run("ab switch", &[]);
+    assert_eq!(other.snapshot(), a);
+    assert_eq!(
+        run("ab status", &[]),
+        json!({"active":true,"title":"More space","side":"a"})
+    );
+    assert!(session.status().transport.playing);
+    run("ab switch", &["b"]);
+    assert_eq!(other.snapshot(), b);
+    run("ab switch", &["a"]);
+    other
+        .execute(request("track add", &["bass"]))
+        .result
+        .unwrap();
+    let refined = session.snapshot();
+    assert_eq!(refined.tracks()[0], b.tracks()[0]);
+    assert_eq!(run("ab status", &[])["side"], "b");
+    run("ab start", &["More space and bass"]);
+    run("ab switch", &["a"]);
+    assert_eq!(session.snapshot(), a);
+    run("ab start", &[]);
+    assert_eq!(session.snapshot(), refined);
+    assert_eq!(run("ab status", &[])["title"], "More space and bass");
+    run("undo", &[]);
+    run("undo", &[]);
+    assert_eq!(session.snapshot(), a);
+    assert_eq!(
+        session
+            .execute(Command::Undo.into())
+            .result
+            .unwrap_err()
+            .code,
+        "nothing_to_undo"
+    );
+    run("redo", &[]);
+    run("redo", &[]);
+    run("ab switch", &["a"]);
+    run("ab keep", &[]);
+    assert_eq!(session.snapshot(), refined);
+    assert_eq!(
+        run("ab status", &[]),
+        json!({"active":false,"title":null,"side":null})
+    );
+    assert_eq!(session.status().undo_depth, 2);
+    run("undo", &[]);
+    assert_eq!(session.snapshot(), a);
+    run("undo", &[]);
+    assert_eq!(session.snapshot().tracks(), []);
+    assert!(session.status().transport.playing);
+}
+
+#[test]
+fn recording_from_a_lands_in_b_and_auditioning_a_finishes_the_take() {
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("track add", &["lead"]);
+    run("ab start", &["Take"]);
+    run("ab switch", &["a"]);
+    run("record", &[]);
+    assert_eq!(run("ab status", &[])["side"], "b");
+    let mut midi = session.midi_router().unwrap();
+    midi.handle(&[0x90, 60, 100]);
+    let initial = session.status().transport.position;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if session.status().transport.position > initial + 0.02 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(
+        session.status().transport.position > initial + 0.02,
+        "recording playhead did not advance"
+    );
+    run("ab switch", &["a"]);
+    assert!(session.status().transport.playing);
+    assert!(!session.status().recording);
+    let no_notes: [&ff_core::Note; 0] = [];
+    assert_eq!(session.snapshot().tracks()[0].notes(), no_notes);
+    run("ab switch", &["b"]);
+    assert_eq!(session.snapshot().tracks()[0].notes()[0].pitch().midi(), 60);
+    assert_eq!(session.status().undo_depth, 1);
 }
 
 #[test]

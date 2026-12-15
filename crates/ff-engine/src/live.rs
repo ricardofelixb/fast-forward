@@ -844,6 +844,7 @@ impl Plugins {
         &mut self,
         before: &Project,
         after: &Project,
+        restore: bool,
     ) -> Result<(), (ClapTargetKey, CommandError)> {
         let mut loaded = Vec::new();
         for (_, id, sound) in after.clap_targets() {
@@ -851,7 +852,7 @@ impl Plugins {
             let Some(state) = self.states.get_mut(&key) else {
                 continue;
             };
-            if state.holds(sound) {
+            if state.holds(sound) && !restore {
                 continue;
             }
             let (Some(old), Some(bytes)) = (before.clap_sound_for_key(&key), sound.state()) else {
@@ -898,6 +899,14 @@ impl Plugins {
         }
         Ok(())
     }
+}
+
+fn assignment_timeout() -> CommandError {
+    CommandError::new(
+        "clap_state",
+        "CLAP assignment update timed out.",
+        "Check the live audio output and retry.",
+    )
 }
 
 fn snapshot_state(
@@ -1226,17 +1235,21 @@ impl EngineInput {
                 load_state(track.id(), &hosted.state_handle(), bytes)?;
             }
         }
-        self.load_live_revisions(before, after)
+        self.load_live_revisions(before, after, false)
     }
 
     pub(crate) fn load_live_revisions(
         &mut self,
         before: &Project,
         after: &Project,
+        restore: bool,
     ) -> Result<(), CommandError> {
+        if restore && self.hosts_plugins() && !self.wait_for_plugin_assignments() {
+            return Err(assignment_timeout());
+        }
         if let Some(plugins) = &mut self.plugins {
             plugins
-                .load_revisions(before, after)
+                .load_revisions(before, after, restore)
                 .map_err(|(_, error)| error)?;
         }
         Ok(())
@@ -1313,7 +1326,7 @@ impl EngineInput {
             plugins.states.retain(|key, _| retained(key));
             // Session edits validate before committing. Direct input updates reach
             // the owner here, still off the audio thread.
-            if let Err((key, error)) = plugins.load_revisions(&before.project, project) {
+            if let Err((key, error)) = plugins.load_revisions(&before.project, project, false) {
                 plugins.errors.insert(key, error);
             }
         }
@@ -1612,11 +1625,7 @@ impl EngineInput {
             return Ok(Vec::new());
         }
         if !self.wait_for_plugin_assignments() {
-            return Err(CommandError::new(
-                "clap_state",
-                "CLAP assignment update timed out.",
-                "Check the live audio output and retry.",
-            ));
+            return Err(assignment_timeout());
         }
         selected
             .into_iter()
@@ -1673,7 +1682,7 @@ impl EngineInput {
         Ok(())
     }
 
-    pub(crate) fn record_applied_param(
+    pub(crate) fn record_applied_state(
         &mut self,
         capture: &PluginCapture,
         sound: &ClapSound,

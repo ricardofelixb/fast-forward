@@ -80,6 +80,30 @@ fn batch(dir: &Path, input: &str) -> Output {
 }
 
 #[test]
+fn all_ab_commands_refuse_disk_mode() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    project(dir);
+    let file = dir.join("song.ffp");
+    let original = fs::read(&file).unwrap();
+    for ab in [
+        &["start", "Mix"][..],
+        &["switch", "a"],
+        &["keep"],
+        &["discard"],
+        &["status"],
+    ] {
+        let args = [&["-p", "song.ffp", "ab"][..], ab, &["--json"]].concat();
+        let output = fast_forward(dir, &args).output().unwrap();
+        assert!(!output.status.success(), "{args:?}");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "ab_live_only");
+        assert_eq!(error["error"]["hint"], "Drop -p to use it live.");
+    }
+    assert_eq!(fs::read(file).unwrap(), original);
+}
+
+#[test]
 fn generate_lists_available_models_without_a_runtime_or_song() {
     let temp = tempdir().unwrap();
     let dir = temp.path();

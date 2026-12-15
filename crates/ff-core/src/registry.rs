@@ -47,6 +47,11 @@ impl CommandSpec {
             self.name,
             "undo"
                 | "redo"
+                | "ab start"
+                | "ab switch"
+                | "ab keep"
+                | "ab discard"
+                | "ab status"
                 | "save"
                 | "open"
                 | "quit"
@@ -187,6 +192,27 @@ pub enum ParamType {
     },
     /// A file path.
     FilePath,
+}
+
+/// Which project version a live comparison is auditioning.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AbSide {
+    /// The bookmarked project.
+    A,
+    /// The working project.
+    B,
+}
+
+impl AbSide {
+    /// Returns the other side of the comparison.
+    #[must_use]
+    pub fn other(self) -> Self {
+        match self {
+            Self::A => Self::B,
+            Self::B => Self::A,
+        }
+    }
 }
 
 /// A state edit prepared by the CLAP host before it enters document history.
@@ -1006,6 +1032,13 @@ commands! {
     Batch => "batch", Edit, "Apply edits from JSON lines on stdin as one step", "fast-forward batch";
     Undo => "undo", Session, "Undo the last edit", "fast-forward undo";
     Redo => "redo", Session, "Redo the last undone edit", "fast-forward redo";
+    AbStart { title: Option<String> => param("title", Text, false, None, Positional, "Comparison title; required for a new comparison") }
+        => "ab start", Session, "Bookmark the original mix or resume editing B", "fast-forward ab start Drums";
+    AbSwitch { side: Option<AbSide> => param("side", ParamType::OneOf { values: &["a", "b"] }, false, None, Positional, "Side to hear; omit to toggle") }
+        => "ab switch", Session, "Audition A or B without stopping playback", "fast-forward ab switch a";
+    AbKeep => "ab keep", Session, "Keep B as one undo step", "fast-forward ab keep";
+    AbDiscard => "ab discard", Session, "Discard B and restore the original mix", "fast-forward ab discard";
+    AbStatus => "ab status", Session, "Show the live comparison and its active side", "fast-forward ab status --json";
     Save { file: Option<String> => param("file", ParamType::FilePath, false, None, Positional, "Project path; defaults to the current path") }
         => "save", Session, "Save the running project", "fast-forward save song.ffp";
     Open {
@@ -1628,6 +1661,11 @@ impl Command {
             | Self::Batch
             | Self::Undo
             | Self::Redo
+            | Self::AbStart { .. }
+            | Self::AbSwitch { .. }
+            | Self::AbKeep
+            | Self::AbDiscard
+            | Self::AbStatus
             | Self::Save { .. }
             | Self::Open { .. }
             | Self::Quit { .. }

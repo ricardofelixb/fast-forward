@@ -9,7 +9,7 @@ use std::{
 };
 
 use ff_clap::{FIXTURE_FAIL_SAVE, FIXTURE_LATE_DIRTY, fixture_edit_gain};
-use ff_core::{Command, Document, Project, Ticks};
+use ff_core::{AbSide, Command, Document, Project, Ticks};
 use ff_dsp::{AudioPool, Render};
 use ff_engine::{Request, RequestError, Session, SessionHandle, execute_edit};
 use serde_json::{Value, json};
@@ -135,6 +135,83 @@ fn replace_with_same_descriptor(session: &SessionHandle) {
         .execute(Request::Batch(batch))
         .result
         .expect("replace fixture with a fresh instance");
+}
+
+#[test]
+fn ab_restores_live_clap_and_routes_editor_edits_to_b() {
+    if !plugin::in_fixture("ab_restores_live_clap_and_routes_editor_edits_to_b") {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    fs::write(&file, include_bytes!("fixtures/plugin-track.ffp")).unwrap();
+    let session = open(&file);
+    let run = |command| execute(&session, command).unwrap();
+    let switch = |side| run(Command::AbSwitch { side: Some(side) });
+    let gain = |expected| {
+        assert_eq!(
+            session.snapshot().tracks()[0]
+                .clap_state()
+                .unwrap()
+                .as_ref(),
+            fixture_state(expected)
+        );
+        let command = Command::parse_text("plugin param get", &["t1", "Gain"])
+            .expect("valid parameter query");
+        assert_eq!(run(command)["param"]["value"], f64::from(expected));
+    };
+    run(Command::Play);
+    fixture_edit_gain(1, 96, true);
+    wait_for_dirty(&session);
+    let a = peak(&session);
+    run(Command::AbStart {
+        title: Some("Softer synth".into()),
+    });
+    gain(96);
+    fixture_edit_gain(1, 48, true);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while session.status().undo_depth == 0 && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(session.status().undo_depth, 1);
+    gain(48);
+    let b = peak(&session);
+    assert!((b - a - 20.0 * 0.5_f64.log10()).abs() < 1e-5);
+    switch(AbSide::A);
+    gain(96);
+    assert!((peak(&session) - a).abs() < 1e-5);
+    switch(AbSide::B);
+    gain(48);
+    assert!((peak(&session) - b).abs() < 1e-5);
+    switch(AbSide::A);
+    fixture_edit_gain(1, 24, true);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while session.status().ab.unwrap().side != AbSide::B && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(session.status().ab.unwrap().side, AbSide::B);
+    gain(24);
+    assert!((peak(&session) - b - 20.0 * 0.5_f64.log10()).abs() < 1e-5);
+    run(Command::Undo);
+    gain(48);
+    assert!((peak(&session) - b).abs() < 1e-5);
+    run(Command::AbDiscard);
+    gain(96);
+    assert!((peak(&session) - a).abs() < 1e-5);
+    assert!(session.status().transport.playing);
+    assert!(session.status().dirty);
+
+    run(Command::AbStart {
+        title: Some("Keep a new gain".into()),
+    });
+    run(Command::parse_text("plugin param set", &["t1", "Gain", "32"]).unwrap());
+    switch(AbSide::A);
+    gain(96);
+    run(Command::AbKeep);
+    gain(32);
+    assert_eq!(session.status().undo_depth, 1);
+    run(Command::Undo);
+    gain(96);
 }
 
 #[test]

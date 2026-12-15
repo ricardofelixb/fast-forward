@@ -32,6 +32,11 @@ fast-forward spectrum [--track T] [--pad PAD] [--return R] [--from B] [--to B] [
 fast-forward clash <track> [other] [--from B] [--to B]   Find frequency ranges two tracks share
 fast-forward overview [--from B] [--to B]   Show sections, playing tracks, levels and automation
 fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
+fast-forward ab start [title]   Bookmark the original mix or resume editing B
+fast-forward ab switch [side]   Audition A or B without stopping playback
+fast-forward ab keep   Keep B as one undo step
+fast-forward ab discard   Discard B and restore the original mix
+fast-forward ab status   Show the live comparison and its active side
 fast-forward audio info <file>   Inspect a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio measure <file> [--from SECONDS] [--to SECONDS]   Measure levels, brightness and band balance in a WAV, FLAC, MP3 or Ogg Vorbis file
 fast-forward audio tempo <file> [--near BPM]   Estimate an audio file's steady tempo and first onset

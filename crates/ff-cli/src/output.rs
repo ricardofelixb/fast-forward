@@ -10,7 +10,7 @@ use ff_core::{
     Argument, CommandSpec, Note, ParamSpec, Project, Send, Ticks, TrackKind, shift_label,
 };
 use ff_engine::{
-    HumMode, HumStatus, RequestError, Status,
+    AbStatus, HumMode, HumStatus, RequestError, Status,
     audio::AudioStatus,
     input::{InputDevice, InputStatus},
     media::AudioInfo,
@@ -201,6 +201,9 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "render" => rendered(&serde_json::from_value(data)?, json),
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
+        "ab start" | "ab switch" | "ab status" | "ab keep" | "ab discard" => {
+            ab_result(command, data)
+        }
         "clash" => clash(&serde_json::from_value(data)?),
         "overview" => overview(&serde_json::from_value(data)?),
         "audio info" => audio_info(&serde_json::from_value(data)?),
@@ -1020,6 +1023,25 @@ fn write_hum_status(mut out: impl Write, hum: &HumStatus) -> io::Result<()> {
     )
 }
 
+fn ab_result(command: &str, data: Value) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if data["active"] == true {
+        write_ab_status(out, &serde_json::from_value(data)?)?;
+    } else {
+        let message = match command {
+            "ab keep" => "Kept B.",
+            "ab discard" => "Restored A.",
+            _ => "No A/B comparison is open.",
+        };
+        writeln!(out, "{message}")?;
+    }
+    Ok(())
+}
+
+fn write_ab_status(mut out: impl Write, status: &AbStatus) -> io::Result<()> {
+    writeln!(out, "A/B: {}. Auditioning {:?}.", status.title, status.side)
+}
+
 fn status(status: &Status, json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
@@ -1039,6 +1061,9 @@ fn status(status: &Status, json: bool) -> Result<()> {
         "{} ({file}), revision {}{dirty}; {} undo, {} redo (pid {}).",
         status.name, status.revision, status.undo_depth, status.redo_depth, status.pid
     )?;
+    if let Some(ab) = &status.ab {
+        write_ab_status(&mut out, ab)?;
+    }
     let transport = &status.transport;
     let action = if transport.playing {
         "Playing"

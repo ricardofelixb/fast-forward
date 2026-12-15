@@ -50,7 +50,7 @@ Run `fast-forward -p song.ffp render final.wav --bits 24 --rate 44100 --json`. C
 
 If the export exceeds the true-peak target or the project's `limiter_reduction_db` shows heavy limiting, read `master.limiter_gain_db` from `fast-forward -p song.ffp mixer --json` and lower it. For example, if it's 6 dB, try `fast-forward -p song.ffp master limiter --gain-db 3`. If drive is already at 0 dB, lower the master fader. Render again and measure the new export.
 
-WAV is the only export format. Keep the `.ffp` beside the WAV so the user can edit the song later. In a live session without a project path, use `fast-forward save song.ffp` for the first save, then `fast-forward save` for later saves.
+WAV is the only export format. Keep the `.ffp` beside the WAV so the user can edit the song later. In a live session without a project path, use `fast-forward save song.ffp` for the first save, then `fast-forward save` for later saves. If an [A/B comparison](session.md) is open, wait for the user's choice before saving.
 
 ## Worked example: First draft
 
