@@ -114,12 +114,18 @@ fn same_audio(actual: &[[f32; 2]], expected: &[[f32; 2]]) {
     );
 }
 
-fn same_levels(a: Measurement, b: Measurement) {
+fn same_levels(a: &Measurement, b: &Measurement) {
     assert!((a.duration_s - b.duration_s).abs() < 1e-12);
     assert!(
         (a.peak_dbfs.expect("audible peak") - b.peak_dbfs.expect("audible peak")).abs() < 1e-12
     );
     assert!((a.rms_dbfs.expect("audible RMS") - b.rms_dbfs.expect("audible RMS")).abs() < 1e-12);
+    assert_eq!(a.true_peak_dbtp, b.true_peak_dbtp);
+    assert_eq!(a.plr_db, b.plr_db);
+    assert_eq!(a.phase_correlation, b.phase_correlation);
+    assert_eq!(a.low_phase_correlation, b.low_phase_correlation);
+    assert_eq!(a.low_mono_loss_db, b.low_mono_loss_db);
+    assert_eq!(a.small_speaker, b.small_speaker);
 }
 
 #[test]
@@ -134,8 +140,8 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
     let first = wav(&one, &path, 48_000, tail);
     same_audio(&first.frames, &expected(48_000, false));
     same_levels(
-        report(&one, &["--track", "t1", "--tail", "0.001"]),
-        ff_dsp::measure(first.frames.as_flattened(), 48_000),
+        &report(&one, &["--track", "t1", "--tail", "0.001"]),
+        &ff_dsp::measure(first.frames.as_flattened(), 48_000),
     );
     assert_eq!(ff_clap::fixture_instances(), (2, 2));
     assert!(execute(&one, "measure", &["--track", "t2"]).is_err());
@@ -148,15 +154,15 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
         same_audio(&pcm.frames, &expected(rate, true));
         let measured = ff_dsp::measure(pcm.frames.as_flattened(), rate);
         if rate == 48_000 {
-            same_levels(report(&both, tail), measured);
+            same_levels(&report(&both, tail), &measured);
         } else {
             same_levels(
-                Render::range(&both, Ticks::ZERO, None, Some(0.001), rate)
+                &Render::range(&both, Ticks::ZERO, None, Some(0.001), rate)
                     .prepare_plugins()
                     .unwrap()
                     .try_measure()
                     .unwrap(),
-                measured,
+                &measured,
             );
             let scoped = Render::track_range(&both, "t1", Ticks::ZERO, None, Some(0.001), rate)
                 .unwrap()
@@ -165,14 +171,14 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
                 .try_measure()
                 .unwrap();
             same_levels(
-                scoped,
-                ff_dsp::measure(expected(rate, false).as_flattened(), rate),
+                &scoped,
+                &ff_dsp::measure(expected(rate, false).as_flattened(), rate),
             );
         }
         let decoded: Measurement =
             serde_json::from_value(execute(&both, "audio measure", &[name(&path)]).unwrap())
                 .unwrap();
-        same_levels(decoded, measured);
+        same_levels(&decoded, &measured);
     }
 }
 
@@ -194,7 +200,10 @@ fn limiter_lookahead_does_not_shift_the_plugin_pulse() {
     let measured = report(&project, &[]);
     assert!(measured.limiter_reduction_db < -1.0);
     assert!((measured.peak_dbfs.unwrap() + 1.0).abs() < 1e-4);
-    same_levels(measured, ff_dsp::measure(pcm.frames.as_flattened(), 48_000));
+    same_levels(
+        &measured,
+        &ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
+    );
 }
 
 #[test]
@@ -239,8 +248,8 @@ fn automatic_tail_keeps_a_delayed_release() {
         let pcm = wav(&project, &dir.path().join("render.wav"), 48_000, &[]);
         same_audio(&pcm.frames[6192..6195], &[[1.0 / 128.0; 2]; 3]);
         same_levels(
-            report(&project, &[]),
-            ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
+            &report(&project, &[]),
+            &ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
         );
     }
     wire["tracks"][0]["clips"][0]["notes"][1]["pitch"] = json!(124);
@@ -354,8 +363,8 @@ fn ranges_flush_release_without_moving_the_pulse() {
     expected_partial[32..35].fill([1.0 / 128.0; 2]);
     same_audio(&pcm.frames, &expected_partial);
     same_levels(
-        report(&project, &partial),
-        ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
+        &report(&project, &partial),
+        &ff_dsp::measure(pcm.frames.as_flattened(), 48_000),
     );
     let auto = wav(&project, &path, 48_000, &[]);
     assert_eq!(auto.frames.len(), 192 + 3 + 4800);

@@ -154,19 +154,19 @@ For insert lanes, follow the [installed effect example](#installed-clap-effects)
 
 ## Check a mix against a reference
 
-Pick a full-groove section from each track, where the bass, drums and main parts are all playing. Skip sparse intros and breakdowns. For example:
+Ask the user for 2 to 3 reference tracks and where their full drops start. Take the same number of bars (8 to 16) from the mix and each reference, with drums, bass and the main parts all playing. Match drop to drop, not intro to drop or whole-song averages. Use the files the user gives you, not a fixed folder or a genre curve. If they have no references, compare your edits against the original mix. For tech house only, see the [fallback example](mixing.md#tech-house-fallback-example).
+
+For an eight-bar drop in 4/4, measure 32 beats of the project with no tail. If the reference drop starts at 66 seconds and spans eight bars at 120 BPM, measure seconds 66–82. `audio measure` reads WAV, FLAC, MP3 and Ogg Vorbis at their native sample rates. Replace the example file and ranges with yours:
 
 ```sh
-fast-forward -p song.ffp render mix.wav --from 64 --to 128
-fast-forward audio measure mix.wav --json
-fast-forward audio measure reference.mp3 --from 90 --to 210 --json
+fast-forward -p song.ffp measure --from 64 --to 96 --tail 0 --json
+fast-forward audio measure reference.mp3 --from 66 --to 82 --json
 ```
 
-`render` exports WAV and takes beats; `audio measure` takes seconds from the start of the file. Omit both bounds to measure the whole file. WAV, FLAC, MP3 and Ogg Vorbis files are measured at their own sample rates. Use `audio compare` for render diffs, not for comparing two different songs.
+- **Loudness and punch:** Compare `lufs` and `plr_db` (true peak minus LUFS), and listen at matched loudness. A smaller PLR can mean the hits have less room above the body of the mix. Check `true_peak_dbtp` independently of `peak_dbfs`; aim for at most -1.0 dBTP for streaming and Bluetooth playback.
+- **Width and mono:** `side_to_mid_db` is left-minus-right RMS relative to left-plus-right RMS. Hard-panned mono reads 0 dB, so check pan before treating it as stereo width. `phase_correlation` ranges from -1 (opposite polarity) to +1 (same shape); use `low_phase_correlation` and `low_mono_loss_db` below 120 Hz for mono and club safety. If low correlation is negative or mono loss is far below 0 dB, listen for disappearing bass and check polarity, width and delays, even if full-band correlation looks fine.
+- **Tone and small speakers:** Compare `centroid_hz` and `low_db`, `low_mid_db`, `mid_db` and `high_db`. These bands are relative to full-band RMS. Inspect bass harmonics at 150–300 Hz with `fast-forward spectrum --track t3 --from 64 --to 96 --json`, using the bass track ID and drop range. `small_speaker.survival_db` shows how much RMS remains in the 150 Hz–5 kHz mono simulation. Its four sub-bands are relative to the simulated speaker's RMS. Compare `upper_bass_db` (150–300 Hz) to `low_mid_db` and `mid_db` (300–2500 Hz together) so the bass isn't buried on small speakers. Use the readings to decide what to listen for, not as EQ targets.
 
-Compare `lufs` for loudness, `centroid_hz` for brightness, and `low_db`, `low_mid_db`, `mid_db` and `high_db` for balance. The four bands are below 100 Hz, 100–500 Hz, 500 Hz–4 kHz and above 4 kHz. Each is in dB relative to that section's full-band RMS, so a less negative value means more of that band relative to the rest of the mix. The filters roll off at 12 dB per octave per edge, so adjacent bands overlap. Read the same bands with `fast-forward measure` for the mix, a track or a return, or use `spectrum` for finer bands in the project. Use the differences to guide what you listen for, not as EQ targets.
-
-Compare `side_to_mid_db` for width in those same reports: it measures the left-minus-right RMS relative to the left-plus-right RMS. A less negative value means more side energy relative to mid; a hard-panned mono source reads 0 dB, so check pan before treating a high reading as stereo separation. Silence, identical channels (no side), and exact polarity cancellation (no mid) read `null`.
 
 ## What the reading proves
 

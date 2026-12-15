@@ -1677,13 +1677,22 @@ fn measurement_rows(
     header: impl IntoIterator<Item = [String; 2]>,
     measurement: &Measurement,
 ) -> Result<()> {
-    let header = header.into_iter();
     if measurement.silent {
-        return rows(out, header.chain([["silent".into(), String::new()]]));
+        return rows(out, std::iter::once(["silent".into(), String::new()]));
     }
     let level = |value: Option<f64>, precision: usize, unit: &str| {
-        value.map_or_else(|| "n/a".into(), |v| format!("{v:.precision$} {unit}"))
+        value.map_or_else(|| "n/a".into(), |v| format!("{v:.precision$}{unit}"))
     };
+    let speaker = measurement.small_speaker;
+    let speaker_bands = speaker.into_iter().flat_map(|speaker| {
+        [
+            ("speaker upper bass", speaker.upper_bass_db),
+            ("speaker low-mid", speaker.low_mid_db),
+            ("speaker mid", speaker.mid_db),
+            ("speaker presence", speaker.presence_db),
+        ]
+        .map(|(label, value)| [label.into(), level(value, 1, " dB rel. speaker")])
+    });
     let clipped = if measurement.clipped_samples == 0 {
         "no".into()
     } else {
@@ -1694,29 +1703,52 @@ fn measurement_rows(
     rows(
         out,
         header
+            .into_iter()
             .chain([
                 [
                     "duration".into(),
                     format!("{:.2} s", measurement.duration_s),
                 ],
-                ["peak".into(), level(measurement.peak_dbfs, 1, "dBFS")],
-                ["rms".into(), level(measurement.rms_dbfs, 1, "dBFS")],
-                ["loudness".into(), level(measurement.lufs, 1, "LUFS")],
-                ["centroid".into(), level(measurement.centroid_hz, 0, "Hz")],
-                ["low".into(), level(measurement.low_db, 1, "dB rel. RMS")],
+                ["peak".into(), level(measurement.peak_dbfs, 1, " dBFS")],
+                [
+                    "true peak".into(),
+                    level(measurement.true_peak_dbtp, 1, " dBTP"),
+                ],
+                ["rms".into(), level(measurement.rms_dbfs, 1, " dBFS")],
+                ["loudness".into(), level(measurement.lufs, 1, " LUFS")],
+                ["PLR".into(), level(measurement.plr_db, 1, " dB")],
+                ["centroid".into(), level(measurement.centroid_hz, 0, " Hz")],
+                ["low".into(), level(measurement.low_db, 1, " dB rel. RMS")],
                 [
                     "low-mid".into(),
-                    level(measurement.low_mid_db, 1, "dB rel. RMS"),
+                    level(measurement.low_mid_db, 1, " dB rel. RMS"),
                 ],
-                ["mid".into(), level(measurement.mid_db, 1, "dB rel. RMS")],
-                ["high".into(), level(measurement.high_db, 1, "dB rel. RMS")],
+                ["mid".into(), level(measurement.mid_db, 1, " dB rel. RMS")],
+                ["high".into(), level(measurement.high_db, 1, " dB rel. RMS")],
                 [
                     "side/mid".into(),
-                    level(measurement.side_to_mid_db, 1, "dB"),
+                    level(measurement.side_to_mid_db, 1, " dB"),
+                ],
+                [
+                    "phase correlation".into(),
+                    level(measurement.phase_correlation, 2, ""),
+                ],
+                [
+                    "low phase correlation".into(),
+                    level(measurement.low_phase_correlation, 2, ""),
+                ],
+                [
+                    "low mono loss".into(),
+                    level(measurement.low_mono_loss_db, 1, " dB"),
+                ],
+                [
+                    "small speaker".into(),
+                    level(speaker.map(|meter| meter.survival_db), 1, " dB rel. RMS"),
                 ],
                 ["clipped".into(), clipped],
             ])
-            .chain(limiter),
+            .chain(limiter)
+            .chain(speaker_bands),
     )
 }
 

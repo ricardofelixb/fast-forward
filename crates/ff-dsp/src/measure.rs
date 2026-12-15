@@ -55,9 +55,14 @@ pub struct Measurement {
 }
 
 /// Mono fold-down filtered to simulate a small speaker (150 Hz to 5 kHz).
+///
 /// Sub-band levels are relative to the simulated speaker's RMS, and absent for
 /// zero energy or bands wholly above Nyquist. Each edge rolls off at 24 dB/octave.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "public measurement fields carry their units"
+)]
 pub struct SmallSpeakerMeasurement {
     /// Simulated speaker RMS relative to the original full-band stereo RMS, in dB.
     pub survival_db: f64,
@@ -254,7 +259,7 @@ fn true_peak(meter: &mut EbuR128) -> Option<f64> {
     // 24 input frames at 2× oversampling. Padding must not count toward duration.
     meter.add_frames_f32(&[0.0; 24 * 2]).ok()?;
     let peak = meter.true_peak(0).ok()?.max(meter.true_peak(1).ok()?);
-    (peak > 0.0).then(|| 20.0 * peak.log10())
+    (peak > 0.0 && peak.is_finite()).then(|| 20.0 * peak.log10())
 }
 
 #[derive(Default)]
@@ -306,8 +311,8 @@ impl Bass {
         let [first, second] = &mut self.lowpass;
         let [left, right] = second.process(first.process(frame));
         self.correlation.push([left, right], weight);
-        self.stereo_squares += 0.5 * (left * left + right * right);
-        self.mono_squares += (0.5 * (left + right)).powi(2);
+        self.stereo_squares += left.powi(2).midpoint(right.powi(2));
+        self.mono_squares += left.midpoint(right).powi(2);
     }
 }
 

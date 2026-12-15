@@ -88,8 +88,13 @@ fn true_peak_detects_inter_sample_overs_and_plr_uses_loudness() {
 
     let short = measure(&waveform, SAMPLE_RATE);
     assert!(short.true_peak_dbtp.unwrap() > short.peak_dbfs.unwrap());
+    near(Some(short.duration_s), 4.0 / f64::from(SAMPLE_RATE), 1e-12);
     assert!(short.lufs.is_none());
     assert!(short.plr_db.is_none());
+    let unsupported_rate = measure(&waveform, 15);
+    assert!(!unsupported_rate.silent);
+    assert!(unsupported_rate.true_peak_dbtp.is_none());
+    assert!(unsupported_rate.plr_db.is_none());
     let silence = measure(&[0.0; 8], SAMPLE_RATE);
     assert!(silence.true_peak_dbtp.is_none());
     assert!(silence.plr_db.is_none());
