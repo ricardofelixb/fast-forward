@@ -6,7 +6,8 @@
 mod roll;
 
 use egui::{
-    Color32, Event, Key, Modifiers, MouseWheelUnit, Pos2, Rect, Shape, epaint::TextShape, vec2,
+    Color32, Event, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Shape,
+    epaint::TextShape, pos2, vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
@@ -17,6 +18,119 @@ type Window = Harness<'static, Option<App>>;
 fn press(ui: &mut Window, key: Key) {
     ui.key_press(key);
     ui.step();
+}
+
+fn enter_mode(ui: &mut Window) -> Rect {
+    let color = Palette::default().visuals().text_color();
+    let bar = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|clipped| match &clipped.shape {
+            Shape::Rect(rect)
+                if rect.fill == Color32::TRANSPARENT && rect.stroke.color == color =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("timeline bar cursor");
+    press(ui, Key::E);
+    bar
+}
+
+fn click(ui: &mut Window, pos: Pos2) {
+    ui.event(Event::PointerMoved(pos));
+    ui.step();
+    for pressed in [true, false] {
+        ui.event(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        ui.step();
+    }
+    ui.step();
+}
+
+#[test]
+fn stopped_automation_lane_clicks_seek_without_editing_points() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "automation set", &["t2", "volume", "9", "0"]);
+    let undo = handle.status().undo_depth;
+    let mut ui = frame(&handle);
+    let bar = enter_mode(&mut ui);
+    let row = ui.get_by_label_contains("t2 ").rect();
+
+    // The automation cursor snaps to beat 8, but Arrangement seeks to the start
+    // of the clicked bar, beat 4.
+    click(
+        &mut ui,
+        pos2(bar.left() + 1.75 * bar.width(), row.center().y),
+    );
+    let status = handle.status();
+    assert_eq!(status.armed.as_deref(), Some("t2"));
+    assert!((status.transport.position - 4.0).abs() < f64::EPSILON);
+    ui.get_by_label("bar 3");
+
+    ui.run_steps(30);
+    let breakpoint = line(&ui, RED, row).unwrap()[1];
+    click(&mut ui, breakpoint);
+    let status = handle.status();
+    assert!((status.transport.position - 8.0).abs() < f64::EPSILON);
+    assert_eq!(status.undo_depth, undo);
+}
+
+#[test]
+fn stopped_unresolved_automation_lane_click_selects_and_seeks() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "patch new", &["mypad", "--from", "pad"]);
+    execute(&handle, "track patch", &["t2", "mypad"]);
+    execute(
+        &handle,
+        "automation set",
+        &["t2", "filter1.cutoff", "0", "200"],
+    );
+    execute(&handle, "block remove", &["mypad", "filter1"]);
+    execute(&handle, "track arm", &["t2"]);
+    let mut ui = frame(&handle);
+    let bar = enter_mode(&mut ui);
+    press(&mut ui, Key::V);
+    assert!(text(&ui, "filter1.cutoff unresolved").is_some());
+    execute(&handle, "track arm", &["t1"]);
+    ui.step();
+    let row = ui.get_by_label_contains("t2 ").rect();
+
+    click(
+        &mut ui,
+        pos2(bar.left() + 1.75 * bar.width(), row.center().y),
+    );
+    let status = handle.status();
+    assert!((status.transport.position - 4.0).abs() < f64::EPSILON);
+    assert_eq!(status.armed.as_deref(), Some("t2"));
+}
+
+#[test]
+fn playing_automation_lane_click_selects_without_seeking() {
+    let handle = session();
+    execute(&handle, "track add", &[]);
+    execute(&handle, "play", &[]);
+    let mut ui = frame(&handle);
+    let bar = enter_mode(&mut ui);
+    let row = ui.get_by_label_contains("t2 ").rect();
+
+    click(
+        &mut ui,
+        pos2(bar.left() + 2.25 * bar.width(), row.center().y),
+    );
+    let status = handle.status();
+    assert!(status.transport.playing);
+    assert!(status.transport.position < 8.0);
+    assert_eq!(status.armed.as_deref(), Some("t2"));
+    ui.get_by_label("bar 3");
 }
 
 #[test]
