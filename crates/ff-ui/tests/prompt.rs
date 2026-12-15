@@ -177,6 +177,100 @@ fn save_shortcut_saves_a_titled_song_in_place() {
 }
 
 #[test]
+fn ab_controls_only_show_during_comparison_and_switch_live() {
+    let handle = silent_session();
+    let run = |line| handle.execute(parse(line).unwrap()).result.unwrap();
+    let mut ui = window(handle.clone());
+    ui.key_press_modifiers(Modifiers::ALT, Key::A);
+    ui.step();
+    assert!(ui.query_by_label("A/B").is_none());
+    assert!(ui.query_by_label("Keep B").is_none());
+    assert!(handle.snapshot().tracks().is_empty());
+
+    handle.execute(Command::AbStart { title: Some("  ".into()) }.into()).result.unwrap();
+    run("play");
+    ui.set_size(egui::vec2(300.0, 600.0)).step();
+    ui.get_by_label("A/B");
+    let discard = ui.get_by_label("Discard B").rect();
+    assert!(discard.right() < 300.0);
+    click(&mut ui, "Auditioning B; switch to A");
+    assert_eq!(handle.status().ab.unwrap().side, ff_core::AbSide::A);
+    ui.key_press_modifiers(Modifiers::ALT, Key::A);
+    ui.step();
+    assert_eq!(handle.status().ab.unwrap().side, ff_core::AbSide::B);
+    assert!(handle.status().transport.playing);
+    click(&mut ui, "Match loudness");
+    assert!(handle.status().ab.unwrap().loudness_match);
+    click(&mut ui, "Match loudness");
+    assert!(!handle.status().ab.unwrap().loudness_match);
+    run("track add Lead");
+    click(&mut ui, "Keep B");
+    assert!(handle.status().ab.is_none());
+    assert_eq!(handle.snapshot().tracks().len(), 1);
+    run("ab start Remove");
+    run("track remove t1");
+    ui.step();
+    click(&mut ui, "Discard B");
+    assert!(handle.status().ab.is_none());
+    assert_eq!(handle.snapshot().tracks().len(), 1);
+}
+
+#[test]
+fn ab_save_prompt_cancel_keep_and_discard() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("comparison.ffp");
+    let handle = silent_session();
+    let run = |line| handle.execute(parse(line).unwrap()).result.unwrap();
+    run("ab start Add");
+    run("track add Lead");
+    let picks = Picks::new([(save_picker(&handle), Some(path.clone()))]);
+    let mut ui = window_with_picks(handle.clone(), picks.clone());
+    ui.key_press_modifiers(Modifiers::CTRL, Key::S);
+    ui.step();
+    ui.get_by_label("Keep & Save");
+    ui.get_by_label("Discard & Save");
+    click(&mut ui, "Cancel");
+    assert!(handle.status().ab.is_some());
+    assert!(!path.exists());
+    ui.key_press_modifiers(Modifiers::CTRL, Key::S);
+    ui.step();
+    click(&mut ui, "Keep & Save");
+    ui.step();
+    assert!(picks.is_empty());
+    assert!(handle.status().ab.is_none());
+    let kept = ff_core::Project::load(&path).unwrap();
+    assert_eq!(kept.tracks().len(), 1);
+
+    run("ab start Remove");
+    run("track remove t1");
+    ui.input_mut().viewports.get_mut(&ViewportId::ROOT).unwrap().events.push(ViewportEvent::Close);
+    ui.step();
+    click(&mut ui, "Save");
+    ui.get_by_label("Keep & Save");
+    click(&mut ui, "Discard & Save");
+    assert!(handle.is_quitting());
+    assert!(handle.status().ab.is_none());
+    assert_eq!(ff_core::Project::load(&path).unwrap(), kept);
+}
+
+#[test]
+fn ab_typed_save_keeps_the_explicit_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("typed.ffp");
+    let handle = silent_session();
+    handle.execute(parse("ab start Review").unwrap()).result.unwrap();
+    let mut ui = window(handle.clone());
+    type_key(&mut ui, Key::Colon, ":");
+    ui.step();
+    ui.event(Event::Text(format!("save {}", path.display())));
+    ui.key_press(Key::Enter);
+    ui.run_steps(2);
+    click(&mut ui, "Keep & Save");
+    assert!(path.exists());
+    assert!(handle.status().ab.is_none());
+}
+
+#[test]
 fn tempo_shortcut_does_not_type_its_letter() {
     let mut harness = dirty_prompt();
     type_key(&mut harness, Key::T, "t");
