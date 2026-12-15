@@ -12,6 +12,7 @@ use egui::{
     vec2,
 };
 use egui_kittest::{Harness, kittest::Queryable};
+use ff_dsp::MeterFrame;
 use ff_engine::SessionHandle;
 use ff_ui::{App, UiOptions};
 use roll::{execute, frame, session};
@@ -184,36 +185,62 @@ fn tall_fader_previews_a_drag_and_resets_on_double_click() {
     assert_eq!(handle.status().undo_depth, before + 2);
 }
 
-#[test]
-fn peak_box_latches_clip_until_cleared_and_master_shows_gain_reduction() {
-    let handle = session();
-    let reading = Rc::new(Cell::new(1.5));
+fn mixer_with_reading(handle: &SessionHandle, read: impl Fn(&mut MeterFrame) + 'static) -> Window {
+    let handle = handle.clone();
     let mut ui = Harness::builder()
         .with_size(vec2(940.0, 600.0))
         .build_ui_state(
-            {
-                let handle = handle.clone();
-                let reading = Rc::clone(&reading);
-                move |ui, app: &mut Option<App>| {
-                    app.get_or_insert_with(|| {
-                        App::new(
-                            ui.ctx(),
-                            handle.clone(),
-                            UiOptions {
-                                parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
-                                controller: None,
-                            },
-                        )
-                    })
-                    .show_with_meter_reading(ui, |frame| {
-                        frame.set_levels([("t1", [reading.get(), 0.0])], [0.5, 0.0], -6.0);
-                    });
-                }
+            move |ui, app: &mut Option<App>| {
+                app.get_or_insert_with(|| {
+                    App::new(
+                        ui.ctx(),
+                        handle.clone(),
+                        UiOptions {
+                            parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                            controller: None,
+                        },
+                    )
+                })
+                .show_with_meter_reading(ui, &read);
             },
             None,
         );
     ui.key_press(Key::X);
     ui.step();
+    ui
+}
+
+#[test]
+fn peak_hold_follows_the_track_when_its_id_is_renumbered() {
+    let handle = session();
+    execute(&handle, "track add", &["Bass"]);
+    let initial = Rc::new(Cell::new(true));
+    let mut ui = mixer_with_reading(&handle, {
+        let initial = Rc::clone(&initial);
+        move |frame| {
+            if initial.get() {
+                frame.set_levels([("t1", [1.5, 0.0]), ("t2", [0.25, 0.0])], [0.0; 2], 0.0);
+            } else {
+                frame.set_levels([("t1", [0.0; 2])], [0.0; 2], 0.0);
+            }
+        }
+    });
+    assert!(ui.query_by_label("3.5 dBFS").is_some());
+    initial.set(false);
+    execute(&handle, "track remove", &["t1"]);
+    ui.step();
+    assert!(ui.query_by_label("3.5 dBFS").is_none());
+    assert!(ui.query_by_label("-12.0 dBFS").is_some());
+}
+
+#[test]
+fn peak_box_latches_clip_until_cleared_and_master_shows_gain_reduction() {
+    let handle = session();
+    let reading = Rc::new(Cell::new(1.5));
+    let mut ui = mixer_with_reading(&handle, {
+        let reading = Rc::clone(&reading);
+        move |frame| frame.set_levels([("t1", [reading.get(), 0.0])], [0.5, 0.0], -6.0)
+    });
     let hold = ui
         .query_by_label("Clear peak hold for t1")
         .expect("clickable peak box")
