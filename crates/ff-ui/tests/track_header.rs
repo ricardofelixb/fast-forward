@@ -6,9 +6,13 @@
 mod roll;
 
 use egui::{
-    Color32, Event, Key, Modifiers, PointerButton, Rect, Shape, epaint::TextShape, pos2, vec2,
+    Color32, Event, Key, Modifiers, PointerButton, Pos2, Rect, Role, Shape, epaint::TextShape,
+    pos2, vec2,
 };
-use egui_kittest::{Harness, kittest::Queryable};
+use egui_kittest::{
+    Harness,
+    kittest::{By, Queryable},
+};
 use ff_ui::App;
 use roll::{execute, frame, session};
 
@@ -35,7 +39,7 @@ fn paints_the_default_id_once_and_keeps_the_full_row_label() {
 
     execute(&handle, "track rename", &["t1", "Bass"]);
     ui.step();
-    let row = ui.get_by_label("> t1 Bass  init  +0.0 dB  C").rect();
+    let row = ui.get_by_label("> t1 Bass  init  0.0 dB  C").rect();
     let x = |label| {
         row_text(&ui, row)
             .find(|text| text.galley.text() == label)
@@ -119,6 +123,7 @@ fn columns_stay_aligned_when_mute_and_solo_light_up() {
     let handle = session();
     execute(&handle, "track add", &["Bass"]);
     execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "track volume", &["t1", "-0.01"]);
     execute(&handle, "track volume", &["t2", "-12.5"]);
     execute(&handle, "track volume", &["t3", "-3"]);
     execute(&handle, "track pan", &["t2", "-0.3"]);
@@ -135,7 +140,7 @@ fn columns_stay_aligned_when_mute_and_solo_light_up() {
     let rows = ["t1 ", "t2 ", "t3 "].map(|label| ui.get_by_label_contains(label).rect());
     let positions = |ui: &Window| {
         rows.into_iter()
-            .zip([("+0.0 dB", "C"), ("-12.5 dB", "30L"), ("-3.0 dB", "100R")])
+            .zip([("0.0 dB", "C"), ("-12.5 dB", "30L"), ("-3.0 dB", "100R")])
             .map(|(row, (volume, pan))| columns(ui, row, volume, pan))
             .collect::<Vec<_>>()
     };
@@ -205,6 +210,113 @@ fn dragging_a_header_commits_one_move_at_the_insertion_line() {
     assert_eq!(handle.status().undo_depth, depth + 1);
     assert_eq!(handle.snapshot().track("t1").unwrap().name(), "Bass");
     assert_eq!(handle.status().armed.as_deref(), Some("t2"));
+}
+
+fn primary(ui: &mut Window, pos: Pos2, pressed: bool, modifiers: Modifiers) {
+    ui.event(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers,
+    });
+    ui.step();
+}
+
+fn click_at(ui: &mut Window, pos: Pos2, count: usize) {
+    ui.event(Event::PointerMoved(pos));
+    ui.step();
+    for _ in 0..count {
+        primary(ui, pos, true, Modifiers::NONE);
+        primary(ui, pos, false, Modifiers::NONE);
+    }
+    ui.step();
+}
+
+#[test]
+fn sidebar_pills_preview_cancel_commit_reset_and_open_exact_entry_without_reordering() {
+    for (label, prefix, preview, fine) in [
+        ("Volume t2", "track volume t2", "+6.0 dB", "+1.6 dB"),
+        ("Pan t2", "track pan t2", "80R", "16R"),
+        ("Volume r1", "return volume r1", "+6.0 dB", "+1.6 dB"),
+        ("Pan r1", "return pan r1", "80R", "16R"),
+        ("Volume master", "master volume", "+6.0 dB", "+1.6 dB"),
+    ] {
+        let handle = session();
+        execute(&handle, "track add", &["Bass"]);
+        execute(&handle, "return add", &["Room"]);
+        execute(&handle, "return volume", &["r1", "0"]);
+        let mut ui = frame(&handle);
+        let depth = handle.status().undo_depth;
+        let pill = |ui: &Window| ui.get(By::new().role(Role::Slider).label(label)).rect();
+        let drag = |ui: &mut Window, modifiers| {
+            let from = pill(ui).center();
+            let to = from - vec2(0.0, 64.0);
+            ui.event(Event::ModifiersChanged(modifiers));
+            ui.event(Event::PointerMoved(from));
+            ui.step();
+            primary(ui, from, true, modifiers);
+            ui.event(Event::PointerMoved(to));
+            ui.step();
+            to
+        };
+        let to = drag(&mut ui, Modifiers::NONE);
+        assert!(row_text(&ui, pill(&ui)).any(|shape| shape.galley.text() == preview));
+        assert_eq!(handle.status().undo_depth, depth, "{label}");
+        ui.key_press(Key::Escape);
+        ui.step();
+        primary(&mut ui, to, false, Modifiers::NONE);
+        assert_eq!(handle.status().undo_depth, depth, "{label}");
+
+        let to = drag(&mut ui, Modifiers::SHIFT);
+        assert!(row_text(&ui, pill(&ui)).any(|shape| shape.galley.text() == fine));
+        primary(&mut ui, to, false, Modifiers::SHIFT);
+        ui.event(Event::ModifiersChanged(Modifiers::NONE));
+        ui.step();
+        assert_eq!(handle.status().undo_depth, depth + 1, "{label}");
+        assert_eq!(handle.snapshot().tracks()[1].id(), "t2");
+        assert_eq!(handle.status().armed.as_deref(), Some("t1"));
+
+        let pos = pill(&ui).center();
+        click_at(&mut ui, pos, 2);
+        assert_eq!(handle.status().undo_depth, depth + 2, "{label}");
+        assert!(ui.query(By::new().role(Role::TextInput)).is_none());
+        assert!(row_text(&ui, pill(&ui)).any(|shape| {
+            shape.galley.text()
+                == if label.starts_with("Pan") {
+                    "C"
+                } else {
+                    "0.0 dB"
+                }
+        }));
+
+        click_at(&mut ui, pos, 1);
+        ui.get(
+            By::new()
+                .role(Role::TextInput)
+                .value(&format!("{prefix} 0")),
+        );
+        assert_eq!(handle.status().undo_depth, depth + 2, "{label}");
+    }
+}
+
+#[test]
+fn double_clicking_a_track_or_return_name_opens_rename() {
+    let handle = session();
+    execute(&handle, "track add", &["Bass"]);
+    execute(&handle, "return add", &["Room"]);
+    for (title, prefix) in [
+        ("Bass", "track rename t2 "),
+        ("r1 Room", "return rename r1 "),
+    ] {
+        let mut ui = frame(&handle);
+        let row = ui.get_by_label_contains(title).rect();
+        let name = row_text(&ui, row)
+            .find(|text| text.galley.text() == title)
+            .unwrap();
+        let pos = name.visual_bounding_rect().center();
+        click_at(&mut ui, pos, 2);
+        ui.get(By::new().role(Role::TextInput).value(prefix));
+    }
 }
 
 #[test]

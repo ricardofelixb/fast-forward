@@ -150,7 +150,7 @@ fn d_disables_and_dims_the_selected_audio_clip_then_restores_it() {
     let colour = palette.track_colour("t2");
     assert!(waveform_lines(&ui, rect, colour) > 0);
 
-    press(&mut ui, Modifiers::NONE, Key::D);
+    press(&mut ui, Modifiers::NONE, Key::Num0);
     assert!(handle.snapshot().clip("c1").unwrap().1.muted());
     assert_eq!(handle.snapshot().tracks()[1].clips().len(), 1);
     assert!(
@@ -158,7 +158,7 @@ fn d_disables_and_dims_the_selected_audio_clip_then_restores_it() {
     );
     assert_eq!(waveform_lines(&ui, rect, colour), 0);
 
-    press(&mut ui, Modifiers::NONE, Key::D);
+    press(&mut ui, Modifiers::NONE, Key::Num0);
     assert!(!handle.snapshot().clip("c1").unwrap().1.muted());
     assert_eq!(audio_rect(&ui), rect);
     assert!(waveform_lines(&ui, rect, colour) > 0);
@@ -890,9 +890,9 @@ fn audio_time_range_split_mute_and_delete_preserve_audio_and_undo() {
     press(&mut ui, Modifiers::CTRL, Key::Z);
     assert_eq!(handle.snapshot().tracks(), before.tracks());
 
-    // D isolates and mutes only the slice in one undo step.
+    // 0 isolates and mutes only the slice in one undo step.
     drag_middle_audio_bar(&mut ui, body);
-    press(&mut ui, Modifiers::NONE, Key::D);
+    press(&mut ui, Modifiers::NONE, Key::Num0);
     assert_eq!(handle.status().undo_depth, base + 1);
     {
         let project = handle.snapshot();

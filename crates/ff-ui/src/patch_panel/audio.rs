@@ -11,7 +11,7 @@ use ff_dsp::fade_gain;
 
 use super::{
     Edit, Frame, heading,
-    pill::{PillOutcome, PillReset, PillScale, PillState},
+    pill::{PillOutcome, PillScale, PillState},
 };
 use crate::{
     Palette, piano_roll,
@@ -1155,25 +1155,7 @@ fn pill_edit_opt(
         PillOutcome::Commit(val) => {
             build(val).map(|command| Edit::Parameters(command.into(), generation))
         }
-        PillOutcome::Prompt { rect, pos, time } => Some(Edit::Prompt {
-            prefix,
-            value,
-            generation: Some(generation),
-            reset: Some(PillReset {
-                rect,
-                pos,
-                time,
-                command: reset_command,
-                generation: Some(generation),
-                second_down: false,
-            }),
-        }),
-        PillOutcome::PromptKeyboard => Some(Edit::Prompt {
-            prefix,
-            value,
-            generation: Some(generation),
-            reset: None,
-        }),
+        prompt => prompt.prompt(prefix, value, generation, reset_command),
     }
 }
 

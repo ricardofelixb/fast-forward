@@ -34,7 +34,7 @@ use crate::{
         self, PatchPanel,
         audio::AudioClipView,
         effects::EffectsPanel,
-        pill::PillReset,
+        pill::{PillReset, PillState},
         return_effects::{Bus, ReturnEffectsPanel},
     },
     patch_picker::{self, PatchPicker},
@@ -168,6 +168,7 @@ pub struct App {
     meter_frame: MeterFrame,
     peak_marks: LiveMeters,
     timeline: Timeline,
+    header_pills: PillState,
     track_offset: f64,
     arrangement_size: (Vec2, usize),
     last_selected: Option<TrackKey>,
@@ -226,6 +227,7 @@ impl App {
             meter_frame: MeterFrame::default(),
             peak_marks: LiveMeters::default(),
             timeline: Timeline::default(),
+            header_pills: PillState::default(),
             track_offset: 0.0,
             arrangement_size: (Vec2::ZERO, 0),
             last_selected: None,
@@ -840,11 +842,16 @@ impl App {
                 self.timeline.clear_selection();
                 self.select_track(id);
             }
-            Some(track_list::Click::SelectBus(bus)) if self.pane_input_enabled() => {
+            Some(track_list::Click::SelectBus { bus, inspect }) if self.pane_input_enabled() => {
                 self.select_strip(project, bus.id());
-                self.open_detail(DetailMode::Device);
+                if inspect {
+                    self.open_detail(DetailMode::Device);
+                }
                 self.timeline.clear_selection();
                 self.focus = Focus::Arrangement;
+            }
+            Some(track_list::Click::Prompt(edit)) if self.pane_input_enabled() => {
+                self.apply_patch_edit(edit);
             }
             Some(track_list::Click::Edit(command)) if self.pane_input_enabled() => {
                 self.execute_with_message(command.into(), None, Some(generation));
@@ -913,26 +920,27 @@ impl App {
                         clip,
                     });
                 let tracks = &tracks[visible.clone()];
-                let header = self.timeline.header(clip);
-                let paint = track_list::Paint {
+                let strip = self.selected_strip(project, status.armed.as_deref());
+                let mut paint = track_list::Paint {
                     rows,
                     palette: &self.palette,
                     char_width,
-                    reorder: self.pane_input_enabled(),
+                    interactive: self.pane_input_enabled(),
+                    pills: &mut self.header_pills,
+                    generation,
                     recording: status.armed.as_deref().filter(|_| status.recording),
                     hum: &status.hum,
                     meter_frame: &self.meter_frame,
                     peak_marks: &self.peak_marks,
                 };
-                let strip = self.selected_strip(project, status.armed.as_deref());
                 let header_click = track_list::draw(
                     ui,
                     track_rows,
                     visible,
                     project,
                     selected_id,
-                    &header,
-                    &paint,
+                    &self.timeline.header(clip),
+                    &mut paint,
                 );
                 let bus_click = paint.buses(ui, buses, project, strip);
                 self.apply_header_click(
@@ -1120,6 +1128,9 @@ impl App {
         body_height: f32,
     ) {
         let editor = self.pane_input_enabled();
+        if !editor {
+            self.header_pills.cancel_drag();
+        }
         self.keyboard_midi
             .input(ctx, &self.handle, editor, self.detail_device_focused());
         if self.modal_or_drag_input(ctx, project, generation) || self.effects_input(ctx, project) {
@@ -1312,7 +1323,8 @@ impl App {
     fn modal_or_drag_input(&mut self, ctx: &Context, project: &Project, generation: u64) -> bool {
         let escape = ctx.input(|input| input.key_pressed(Key::Escape));
         if escape
-            && (self.timeline.cancel_drag()
+            && (self.header_pills.cancel_drag()
+                || self.timeline.cancel_drag()
                 || self.patch_panel.cancel_drag()
                 || self.audio_clip_view.cancel_drag())
         {
@@ -2107,6 +2119,7 @@ impl App {
         // These unfinished edits hold public IDs. Do not hand them to the tracks
         // that inherited those IDs. The selection and header drag use stable keys.
         self.timeline.cancel_drag();
+        self.header_pills.cancel_drag();
         self.mixer.cancel_drag();
         self.patch_panel.cancel_drag();
         self.audio_clip_view.cancel_drag();

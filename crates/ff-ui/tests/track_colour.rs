@@ -28,7 +28,7 @@ fn assert_track(ui: &Window, id: &str, colour: Color32, stripe_colour: Color32) 
     let row = ui.get_by_label_contains(&format!("{id} ")).rect();
     let stripe = Rect::from_min_max(
         pos2(row.left(), row.top() + 1.0),
-        pos2(row.left() + 3.0, row.bottom() - 1.0),
+        pos2(row.left() + 5.0, row.bottom() - 1.0),
     );
     assert_eq!(
         fills(ui).find(|(rect, _)| *rect == stripe),

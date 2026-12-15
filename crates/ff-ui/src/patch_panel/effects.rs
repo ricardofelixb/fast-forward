@@ -16,7 +16,7 @@ use crate::{
         Edit, Frame,
         device_chain::{self, Card, Chain},
         graphs::Drag,
-        pill::{PillOutcome, PillReset, PillScale, PillState},
+        pill::{PillOutcome, PillScale, PillState},
         plugin_details,
     },
     plugin_catalog::Plugin,
@@ -116,7 +116,7 @@ impl EffectsPanel {
             };
             let compressor = matches!(insert.effect(), InsertEffect::Compressor { .. });
             let width = if matches!(insert.effect(), InsertEffect::Eq { .. }) {
-                360.0
+                580.0
             } else {
                 224.0
             };
@@ -507,27 +507,9 @@ impl ChainControls {
                 PillOutcome::Commit(value) => {
                     changed(current, value).map_or(PillEdit::None, PillEdit::Value)
                 }
-                PillOutcome::Prompt { rect, pos, time } => {
-                    PillEdit::Prompt(Box::new(Edit::Prompt {
-                        prefix,
-                        value: Some(current.to_string()),
-                        generation: Some(generation),
-                        reset: Some(PillReset {
-                            rect,
-                            pos,
-                            time,
-                            command: reset_command,
-                            generation: Some(generation),
-                            second_down: false,
-                        }),
-                    }))
-                }
-                PillOutcome::PromptKeyboard => PillEdit::Prompt(Box::new(Edit::Prompt {
-                    prefix,
-                    value: Some(current.to_string()),
-                    generation: Some(generation),
-                    reset: None,
-                })),
+                prompt => prompt
+                    .prompt(prefix, Some(current.to_string()), generation, reset_command)
+                    .map_or(PillEdit::None, |edit| PillEdit::Prompt(Box::new(edit))),
             }
         })
         .inner

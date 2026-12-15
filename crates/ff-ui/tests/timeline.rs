@@ -257,6 +257,7 @@ fn the_track_window_follows_the_selection_past_the_visible_rows() {
 
 fn first_passes(ui: &Harness<'_, Option<App>>, ids: &[&str]) -> Vec<Rect> {
     let colours: Vec<_> = ids.iter().map(|id| track_colour(id)).collect();
+    let timeline_left = ui.get_by_label_contains("Master  ").rect().right();
     ui.output()
         .shapes
         .iter()
@@ -264,6 +265,7 @@ fn first_passes(ui: &Harness<'_, Option<App>>, ids: &[&str]) -> Vec<Rect> {
             Shape::Rect(rect)
                 if colours.contains(&rect.fill)
                     && rect.stroke.is_empty()
+                    && rect.rect.left() >= timeline_left
                     && rect.rect.width() > 3.0
                     && rect.rect.top() > clipped.clip_rect.top() =>
             {

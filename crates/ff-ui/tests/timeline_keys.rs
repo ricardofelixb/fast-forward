@@ -433,7 +433,7 @@ fn clip_edits_are_inert_without_a_clip() {
         (Key::ArrowRight, Modifiers::SHIFT),
         (Key::ArrowUp, Modifiers::SHIFT),
         (Key::ArrowDown, Modifiers::SHIFT),
-        (Key::D, Modifiers::NONE),
+        (Key::Num0, Modifiers::NONE),
         (Key::D, Modifiers::CTRL),
         (Key::ArrowLeft, Modifiers::ALT),
         (Key::ArrowRight, Modifiers::ALT),

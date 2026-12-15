@@ -1,0 +1,30 @@
+# Sidebar value pills alongside note and audio tracks, a return, and the master.
+ff track add Lead
+ff track add Bass
+ff track add Kick --audio
+ff track pan t1 0.2
+ff automation set t1 volume 0 0
+ff automation set t1 volume 16 -12
+ff track volume t2 -12.5
+ff track pan t2 -0.3
+ff track mute t2
+ff track solo t1
+ff track volume t3 -4
+ff return add Room --effect reverb
+ff return volume r1 -9
+ff return pan r1 0.1
+ff master volume -2
+ff clip add t1 0 8
+ff note add t1 C4 0 1
+ff note add t1 E4 2 1
+ff note add t1 G4 4 2
+ff note add t1 E4 6 1
+ff clip loop c1 2
+ff clip add t2 4 8
+ff note add t2 C2 4 3
+ff note add t2 G2 8 3
+ff track arm t1
+expect has blue 300
+expect has green 100
+expect has yellow 100
+expect has red

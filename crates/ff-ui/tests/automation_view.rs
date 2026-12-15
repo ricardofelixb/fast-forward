@@ -28,7 +28,7 @@ fn automation_mode_consumes_clip_edits_until_escape() {
     let undo = handle.status().undo_depth;
 
     press(&mut ui, Key::Delete);
-    press(&mut ui, Key::D);
+    press(&mut ui, Key::Num0);
     ui.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
     ui.step();
     assert_eq!(handle.status().undo_depth, undo);
@@ -136,7 +136,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
     ui.step();
     assert!(line(&ui, RED, t1).is_none());
     assert_eq!(clip_fills(&ui, false), original);
-    assert_eq!(text(&ui, "+0.0 dB").unwrap().fallback_color, RED);
+    assert_eq!(text(&ui, "0.0 dB").unwrap().fallback_color, RED);
     assert_ne!(text(&ui, "-6.0 dB").unwrap().fallback_color, RED);
 
     press(&mut ui, Key::E);
@@ -194,7 +194,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
             .count(),
         1
     );
-    assert_ne!(text(&ui, "+0.0 dB").unwrap().fallback_color, RED);
+    assert_ne!(text(&ui, "0.0 dB").unwrap().fallback_color, RED);
     assert!(text(&ui, "volume 0.0 dB off").is_some());
 }
 

@@ -11,8 +11,9 @@ ff note add t1 E4 2 2
 ff note add t1 G4 4 4
 ff track add Bounce --audio
 ff track insert add t1 eq
-ff track insert eq t1 i1 2 --gain-db 5 --q 2.0
-ff track insert eq t1 i1 5 --shape high_pass --frequency-hz 120 --slope 24
+ff track insert eq t1 i1 1 --shape peak --gain-db 2 --q 0.8
+ff track insert eq t1 i1 3 --gain-db -4 --q 2.5
+ff track insert eq t1 i1 6 --gain-db 5 --q 2.0
 ff track insert add t1 compressor
 key alt+e
 wait 0.5

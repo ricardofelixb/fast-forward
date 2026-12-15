@@ -78,7 +78,7 @@ impl Strip<'_> {
 const NEW_SEND_DB: f64 = -12.0;
 
 #[derive(Clone, Copy)]
-pub(super) enum Control<'a> {
+pub(crate) enum Control<'a> {
     Volume,
     Pan,
     Drive,
@@ -86,7 +86,7 @@ pub(super) enum Control<'a> {
 }
 
 impl Control<'_> {
-    pub(super) fn value(self, strip: Strip<'_>) -> Option<f64> {
+    pub(crate) fn value(self, strip: Strip<'_>) -> Option<f64> {
         match (self, strip) {
             (Self::Volume, _) => Some(strip.volume()),
             (Self::Pan, _) => strip.pan(),
@@ -117,7 +117,7 @@ impl Control<'_> {
         }
     }
 
-    pub(super) fn command(self, strip: Strip<'_>, value: Option<f64>) -> Option<Command> {
+    pub(crate) fn command(self, strip: Strip<'_>, value: Option<f64>) -> Option<Command> {
         let id = || strip.id().to_owned();
         let v = value.unwrap_or(0.0);
         Some(match (self, strip) {
