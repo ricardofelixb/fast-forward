@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use egui::{Painter, Rect};
+use ff_core::Project;
 use ff_dsp::{METER_FLOOR_DBFS, METER_SLOTS, MeterFrame, MeterKey};
 
 use crate::{Palette, mixer_view::StereoMeter};
@@ -71,6 +72,23 @@ impl LiveMeters {
         }
     }
 
+    pub(crate) fn rekey_tracks(&mut self, previous: &Project, current: &Project) {
+        for slot in &mut self.strips {
+            if let Some((key, history)) = *slot
+                && let Some(track) = previous
+                    .tracks()
+                    .iter()
+                    .find(|track| MeterKey::from_id(track.id()) == Some(key))
+            {
+                // A moved track keeps its own history, not the history of whoever had its new ID.
+                *slot = current
+                    .track_by_key(track.key())
+                    .and_then(|track| MeterKey::from_id(track.id()))
+                    .map(|key| (key, history));
+            }
+        }
+    }
+
     /// Paints a track's stereo fills and falling peaks in its header slot.
     pub fn draw_header(
         &self,
@@ -108,9 +126,9 @@ impl LiveMeters {
     fn strip_peaks(&self, key: MeterKey) -> Peaks {
         self.strips
             .iter()
-            .map_while(|slot| *slot)
+            .flatten()
             .find(|(old, _)| *old == key)
-            .map_or_else(Peaks::default, |(_, peaks)| peaks)
+            .map_or_else(Peaks::default, |(_, peaks)| *peaks)
     }
 }
 

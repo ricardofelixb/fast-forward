@@ -2117,6 +2117,7 @@ impl App {
                 .zip(project.tracks())
                 .any(|(old, new)| old.key() != new.key() || old.id() != new.id())
         {
+            self.peak_marks.rekey_tracks(previous, &project);
             self.cancel_positional_edits(ctx);
         }
         self.selection_snapshot = Some((Arc::clone(&project), generation));
