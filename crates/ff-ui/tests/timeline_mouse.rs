@@ -154,8 +154,9 @@ fn automation_mode_keeps_clip_pointer_gestures_read_only() {
     begin_drag(&mut ui, inside, empty);
     release(&mut ui, empty);
     click(&mut ui, inside, PointerButton::Secondary, 1);
-    click(&mut ui, empty, PointerButton::Primary, 1);
     assert!(handle.status().transport.position.abs() < f64::EPSILON);
+    click(&mut ui, empty, PointerButton::Primary, 1);
+    assert!((handle.status().transport.position - 4.0).abs() < f64::EPSILON);
     assert_eq!(handle.status().undo_depth, before);
     assert!(handle.snapshot().clip("c1").is_ok());
 }

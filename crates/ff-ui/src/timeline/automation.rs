@@ -414,9 +414,16 @@ impl Timeline {
             _ => return Ok(None),
         };
         let track = &tracks[index];
+        let bar = View::bar_of(beat);
         let envelope = self.envelope(project, track);
         let Some(target) = envelope.target else {
-            return Ok(None);
+            if !primary {
+                return Ok(None);
+            }
+            return Ok(Some(TimelineAction::Point {
+                track: track.id().to_owned(),
+                next: PointAction::Seek(seek(bar)?),
+            }));
         };
         let lane = rows.lane(pane, index);
         let hit = Envelope::visible(lane, self.view, target, envelope.lane, None).hit(pointer);
@@ -447,9 +454,10 @@ impl Timeline {
             ),
             _ => None,
         };
-        let next = value.map_or(PointAction::Stay, |value| {
-            PointAction::EditAutomation(envelope.add_point(track.id(), beat, value))
-        });
+        let next = match value {
+            Some(value) => PointAction::EditAutomation(envelope.add_point(track.id(), beat, value)),
+            None => PointAction::Seek(seek(bar)?),
+        };
         self.follow_automation_cursor(beat);
         Ok(Some(TimelineAction::Point {
             track: track.id().to_owned(),
