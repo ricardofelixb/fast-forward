@@ -115,7 +115,18 @@ fn empty_project_is_silent_and_measure_is_a_query() {
     assert_eq!(empty["silent"], true);
     assert_eq!(empty["scope"], "mix");
     assert_eq!(empty["clipped_samples"], 0);
-    for key in ["peak_dbfs", "rms_dbfs", "lufs", "centroid_hz"] {
+    for key in [
+        "peak_dbfs",
+        "rms_dbfs",
+        "lufs",
+        "centroid_hz",
+        "true_peak_dbtp",
+        "plr_db",
+        "phase_correlation",
+        "low_phase_correlation",
+        "low_mono_loss_db",
+        "small_speaker",
+    ] {
         assert_eq!(empty.get(key), Some(&Value::Null));
     }
     assert_eq!(run(dir, &["-p", "song.ffp", "measure"]), b"silent\n");
@@ -395,7 +406,10 @@ fn ranged_mix_matches_the_wav_including_tail() {
     run(dir, &["project", "new", "song.ffp"]);
     project(dir, &["note", "add", "t1", "C3", "0", "4"]);
     let range = ["--from", "1", "--to", "2", "--tail", "0.25"];
-    project(dir, &[&["render", "range.wav"], &range[..]].concat());
+    project(
+        dir,
+        &[&["render", "range.wav", "--bits", "32f"], &range[..]].concat(),
+    );
     let file = dir.join("song.ffp");
     let before = fs::read(&file).unwrap();
     let result = project(dir, &[&["measure"], &range[..]].concat());
@@ -406,12 +420,35 @@ fn ranged_mix_matches_the_wav_including_tail() {
     let mut wav = WavReader::open(dir.join("range.wav")).unwrap();
     let samples: Vec<f32> = wav.samples().collect::<Result<_, _>>().unwrap();
     let expected = serde_json::to_value(ff_dsp::measure(&samples, wav.spec().sample_rate)).unwrap();
+    let file: Value =
+        serde_json::from_slice(&run(dir, &["audio", "measure", "range.wav", "--json"])).unwrap();
     for (key, value) in expected.as_object().unwrap() {
-        assert_eq!(&result[key], value, "{key}");
+        assert_eq!(result.get(key), Some(value), "project: {key}");
+        assert_eq!(file.get(key), Some(value), "audio file: {key}");
     }
-    let text = String::from_utf8(run(dir, &["-p", "song.ffp", "measure"])).unwrap();
-    for unit in [" s", " dBFS", " LUFS", " Hz", "no"] {
-        assert!(text.lines().any(|line| line.ends_with(unit)), "{text}");
+    for args in [
+        &["-p", "song.ffp", "measure"][..],
+        &["audio", "measure", "range.wav"],
+    ] {
+        let text = String::from_utf8(run(dir, args)).unwrap();
+        for unit in [" s", " dBFS", " LUFS", " Hz", "no"] {
+            assert!(text.lines().any(|line| line.ends_with(unit)), "{text}");
+        }
+        for (label, unit) in [
+            ("true peak", " dBTP"),
+            ("PLR", " dB"),
+            ("phase correlation", "1.00"),
+            ("low phase correlation", "1.00"),
+            ("low mono loss", "0.0 dB"),
+            ("small speaker", " dB rel. RMS"),
+            ("speaker upper bass", " dB rel. speaker"),
+        ] {
+            assert!(
+                text.lines()
+                    .any(|line| line.starts_with(label) && line.ends_with(unit)),
+                "{text}"
+            );
+        }
     }
     let gap = project(dir, &["measure", "--from", "8", "--to", "9"]);
     assert_eq!(gap["silent"], true);

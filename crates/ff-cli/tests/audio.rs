@@ -308,6 +308,10 @@ fn audio_measure_reads_native_rate_and_only_the_requested_seconds() {
     }
     let text = String::from_utf8(ok(ff(&client, &args))).unwrap();
     assert!(text.contains("low-mid"));
+    assert_eq!(
+        ok(ff(&client, &["audio", "measure", "take.wav", "--to", "1"])),
+        b"silent\n"
+    );
 
     project_fixture::save_empty(&root.join("server/song.ffp"));
     let _live = live::Live::start_with_project(root, Some("song.ffp"));
