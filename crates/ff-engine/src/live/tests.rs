@@ -8,18 +8,23 @@ use super::{Document, LiveEngine, MidiNote, Project};
 #[path = "../../tests/support/hum.rs"]
 mod signal;
 
-#[test]
-fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
-    let mut doc = Document::new(Project::new("audition"));
+fn audition_tone(name: &str) -> Document {
+    let mut doc = Document::new(Project::new(name));
     for (name, args) in [
         ("patch new", &["direct"][..]),
         ("cable add", &["direct", "note.vel", "out.in"]),
         ("track add", &["one", "--patch", "direct"]),
         ("note add", &["t1", "C4", "0", "4"]),
     ] {
-        doc.execute(Command::parse_text(name, args).unwrap())
-            .unwrap();
+        doc.execute(Command::parse_text(name, args).expect("known tone fixture command"))
+            .expect("the tone fixture edits are valid");
     }
+    doc
+}
+
+#[test]
+fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
+    let doc = audition_tone("audition");
     let (mut engine, mut input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
     let (mut dry, mut dry_input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
     input.transport(super::TransportCommand::Play);
@@ -39,6 +44,38 @@ fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
             assert!((sample - expected).abs() < 0.000_01);
         }
     }
+}
+
+#[test]
+fn opening_a_song_clears_the_previous_audition_trim() {
+    let first = audition_tone("first song");
+    let second = audition_tone("second song");
+    let (mut engine, mut input) = LiveEngine::new(first.project(), 48_000, Arc::default());
+    let (mut dry, mut dry_input) = LiveEngine::new(first.project(), 48_000, Arc::default());
+    let mut out = [0.0; 1024];
+    let mut reference = [0.0; 1024];
+    input.set_audition_trim(-12.0);
+    engine.process(&mut out);
+
+    for input in [&mut input, &mut dry_input] {
+        input.reset(second.project());
+        input.transport(super::TransportCommand::Play);
+    }
+    engine.process(&mut out);
+    dry.process(&mut reference);
+    assert!(reference[1023].abs() > 0.1);
+    assert!(
+        (out[1023] - reference[1023]).abs() < 0.000_01,
+        "new song has level {}, expected {} with no trim",
+        out[1023],
+        reference[1023]
+    );
+
+    // The same trim must be accepted again for a new comparison.
+    input.set_audition_trim(-12.0);
+    engine.process(&mut out);
+    dry.process(&mut reference);
+    assert!((out[1023] - reference[1023] * 0.251_188_64).abs() < 0.000_01);
 }
 
 #[test]
