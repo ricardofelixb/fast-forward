@@ -199,7 +199,8 @@ fn limiter_lookahead_does_not_shift_the_plugin_pulse() {
     assert_eq!(pcm.frames.iter().rposition(audible), Some(194));
     let measured = report(&project, &[]);
     assert!(measured.limiter_reduction_db < -1.0);
-    assert!((measured.peak_dbfs.unwrap() + 1.0).abs() < 1e-4);
+    let peak = measured.true_peak_dbtp.unwrap();
+    assert!((-1.5..=-1.0).contains(&peak), "{peak} dBTP");
     same_levels(
         &measured,
         &ff_dsp::measure(pcm.frames.as_flattened(), 48_000),

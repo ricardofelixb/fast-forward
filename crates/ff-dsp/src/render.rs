@@ -565,9 +565,13 @@ impl Render {
             }
             self.block_end = Some(end);
         }
-        let frame = self
-            .mixer
-            .mix_frame(start, self.mixer.frame_time(start, true))?;
+        // Flush the master with silence past the export boundary, so its
+        // interpolator sees the same ending the rendered file will have.
+        let frame = self.mixer.mix_frame(
+            start,
+            self.mixer.frame_time(start, true),
+            start >= self.limit,
+        )?;
         let pending = self.required_quiet != 0
             && self.mixer.frame > self.quiet_start
             && (self

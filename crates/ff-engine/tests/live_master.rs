@@ -87,6 +87,36 @@ fn limiter_drive_ramps_live_and_bypass_skips_it_even_in_the_delay() {
 }
 
 #[test]
+fn live_drive_edits_keep_the_true_peak_ceiling_and_ramp_smoothly() {
+    let mut doc = steady_note("127", "0");
+    edit(&mut doc, "master limiter", &["off"]);
+    let (mut engine, mut input) = engine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    let mut audio = run(&mut engine, 240);
+    let raw = audio[478];
+    for (args, frames) in [
+        (&["on", "--gain-db", "12"][..], 960),
+        (&["--gain-db", "0"], 24_000),
+        (&["off"], 240),
+    ] {
+        edit(&mut doc, "master limiter", args);
+        input.update(doc.project());
+        let mut block = vec![0.0; frames * 2];
+        let count = allocation_counter::measure(|| engine.process(&mut block));
+        assert_eq!(count.count_total, 0, "{args:?}");
+        audio.extend(block);
+    }
+    let peak = ff_dsp::measure(&audio, RATE).true_peak_dbtp.unwrap();
+    assert!(peak <= -1.0, "{peak} dBTP");
+    let driven = audio[2 * (240 + 900)];
+    assert!(driven > raw && driven < raw * 3.9);
+    assert!((audio[audio.len() - 2] - raw).abs() < 0.005);
+    for frames in audio[240 * 2 - 2..].windows(4).step_by(2) {
+        assert!((frames[0] - frames[2]).abs() < 0.01, "{frames:?}");
+    }
+}
+
+#[test]
 fn bypass_releases_gradually_during_limiting() {
     let mut doc = steady_note("127", "6");
     for pitch in ["E4", "G4"] {
@@ -101,9 +131,10 @@ fn bypass_releases_gradually_during_limiting() {
         edit(&mut doc, "master limiter", &["on", "--gain-db", drive]);
         let (mut engine, mut input) = engine::new(doc.project(), RATE);
         input.transport(TransportCommand::Play);
-        let limited = f64::from(run(&mut engine, 240)[478]);
-        let ceiling = 10.0_f64.powf(-1.0 / 20.0);
-        assert!((limited - ceiling).abs() < 1e-6);
+        let audio = run(&mut engine, 240);
+        let limited = f64::from(audio[478]);
+        // The buffer ends mid-note, not at a zero-padded render boundary.
+        assert!(limited <= 10.0_f64.powf(-1.0 / 20.0));
         edit(&mut doc, "master limiter", &["off"]);
         let (mut control, mut control_input) = engine::new(doc.project(), RATE);
         control_input.transport(TransportCommand::Play);

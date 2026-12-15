@@ -1,7 +1,7 @@
 //! The master output stage and offline latency compensation.
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{Master, Render, SAMPLE_RATE, render};
+use ff_dsp::{Master, Render, SAMPLE_RATE, measure, render};
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
@@ -47,7 +47,11 @@ fn limiter_drive_raises_mix_rms_at_the_ceiling_and_is_ignored_when_bypassed() {
     assert!(driven.rms_dbfs.unwrap() > clean.rms_dbfs.unwrap());
     assert!(driven.lufs.unwrap() > clean.lufs.unwrap());
     assert!(driven.limiter_reduction_db < 0.0);
-    assert!((-1.001..=-1.0).contains(&driven.peak_dbfs.unwrap()));
+    let peak = driven.true_peak_dbtp.unwrap();
+    assert!(
+        (-2.5..=-1.0).contains(&peak),
+        "driven mix peaked at {peak} dBTP"
+    );
     assert_eq!(driven.clipped_samples, 0);
 
     edit(&mut doc, "master limiter", &["off"]);
@@ -126,6 +130,152 @@ fn master_eq_changes_the_render_before_limiting_and_can_be_undone() {
     assert_eq!(dry, render(doc.project(), Some(0.0)));
     doc.undo().unwrap();
     assert_eq!(wet, render(doc.project(), Some(0.0)));
+}
+
+fn limited_frames(input: &[[f32; 2]], rate: u32) -> Vec<f32> {
+    let mut master = Master::new(Project::new("inter-sample peaks").master(), rate);
+    let latency = master.latency();
+    assert_eq!(latency, (rate as usize + 500) / 1_000);
+    input
+        .iter()
+        .copied()
+        .chain(std::iter::repeat_n([0.0; 2], latency))
+        .map(|frame| master.process(frame))
+        .skip(latency)
+        .flatten()
+        .collect()
+}
+
+#[test]
+fn limiter_catches_inter_sample_peaks_at_each_rate() {
+    for rate in [44_100, 48_000, 96_000] {
+        // Fs/4 cosine at π/4: sampled peaks are about -1.4 dBFS, but the
+        // crests between them rise above full scale, even before limiting.
+        let input: Vec<_> = (0..1024)
+            .map(|i| [0.25, [0.85, -0.85, -0.85, 0.85][i % 4]])
+            .collect();
+        let raw = measure(input.as_flattened(), rate);
+        assert!(raw.peak_dbfs.unwrap() < -1.0);
+        assert!(raw.true_peak_dbtp.unwrap() > 0.0);
+
+        let output = limited_frames(&input, rate);
+        let peak = measure(&output, rate).true_peak_dbtp.unwrap();
+        assert!(peak <= -1.0, "{rate} Hz: {peak} dBTP");
+        assert!(
+            peak > -1.1,
+            "{rate} Hz: excessive attenuation to {peak} dBTP"
+        );
+        assert!(
+            output[512].abs() < 0.25,
+            "the right channel must duck the left"
+        );
+
+        let quiet: Vec<_> = input.iter().map(|frame| frame.map(|x| x * 0.5)).collect();
+        let unchanged = limited_frames(&quiet, rate);
+        assert_eq!(unchanged.len(), quiet.as_flattened().len());
+        for (&actual, &expected) in unchanged.iter().zip(quiet.as_flattened()) {
+            assert_eq!(actual.to_bits(), expected.to_bits(), "{rate} Hz");
+        }
+    }
+}
+
+#[test]
+fn below_ceiling_bass_stays_bit_identical() {
+    for rate in [44_100, 48_000, 96_000] {
+        let input: Vec<_> = (0..(rate / 10))
+            .map(|i| {
+                let time = f64::from(i) / f64::from(rate);
+                let level = 10.0_f64.powf(-1.5 / 20.0);
+                #[expect(clippy::cast_possible_truncation, reason = "audio samples are f32")]
+                let sample = (level * (std::f64::consts::TAU * 100.0 * time).sin()) as f32;
+                [sample, -sample]
+            })
+            .collect();
+        let raw = measure(input.as_flattened(), rate).true_peak_dbtp.unwrap();
+        assert!((-1.51..=-1.48).contains(&raw), "{rate} Hz: {raw} dBTP");
+        let output = limited_frames(&input, rate);
+        let changed = output
+            .iter()
+            .zip(input.as_flattened())
+            .position(|(&actual, &expected)| actual.to_bits() != expected.to_bits());
+        assert_eq!(changed, None, "{rate} Hz, input {raw} dBTP");
+    }
+}
+
+#[test]
+fn limiter_does_not_drop_out_on_a_hot_burst() {
+    let mut master = Master::new(Project::new("hot burst").master(), 48_000);
+    let latency = master.latency();
+    let audio: Vec<_> = (0..960_u16)
+        .map(|i| {
+            let phase = std::f64::consts::TAU * 1000.0 * f64::from(i) / 48_000.0;
+            #[expect(clippy::cast_possible_truncation, reason = "audio samples are f32")]
+            let quiet = (0.5 * phase.sin()) as f32;
+            let main = if (500..600).contains(&i) {
+                if i % 2 == 0 { 3.0 } else { -3.0 }
+            } else {
+                quiet
+            };
+            [main, 0.1]
+        })
+        .chain(std::iter::repeat_n([0.0; 2], latency))
+        .map(|frame| master.process(frame))
+        .skip(latency)
+        .collect();
+    let reduction = master.max_reduction_db();
+    assert!(reduction.is_finite(), "{reduction} dB gain reduction");
+    // The low steady channel exposes the shared gain even at zero crossings.
+    assert!(audio.iter().all(|frame| frame[1] > 0.02));
+    let peak = measure(audio.as_flattened(), 48_000)
+        .true_peak_dbtp
+        .unwrap();
+    assert!(peak <= -1.0, "{peak} dBTP");
+}
+
+#[test]
+fn sharp_transitions_and_the_last_frames_respect_the_true_peak_ceiling() {
+    for rate in [44_100, 48_000, 96_000] {
+        for burst_start in [200, 510] {
+            let mut input = [[0.0; 2]; 512];
+            // A two-sample pulse peaks at its midpoint. Test it both as a
+            // transition out of a quiet bed and at the very end of the output.
+            input[32..burst_start].fill([0.15, -0.15]);
+            input[burst_start..burst_start + 2].fill([0.85, -0.85]);
+            let raw = measure(input.as_flattened(), rate);
+            assert!(raw.peak_dbfs.unwrap() < -1.0);
+            assert!(raw.true_peak_dbtp.unwrap() > -1.0);
+            let output = limited_frames(&input, rate);
+            assert_eq!(output.len(), input.as_flattened().len());
+            let peak = measure(&output, rate).true_peak_dbtp.unwrap();
+            assert!((-1.5..=-1.0).contains(&peak), "{rate} Hz: {peak} dBTP");
+            assert!(output[burst_start * 2] > 0.6);
+        }
+    }
+}
+
+#[test]
+fn render_cutoff_does_not_exceed_the_ceiling_on_a_sustained_note() {
+    let mut doc = Document::new(Project::new("loud sustained note"));
+    edit(&mut doc, "patch new", &["direct"]);
+    edit(&mut doc, "cable add", &["direct", "note.vel", "out.in"]);
+    edit(&mut doc, "track add", &["lead", "--patch", "direct"]);
+    edit(&mut doc, "master limiter", &["on", "--gain-db", "18"]);
+    edit(
+        &mut doc,
+        "note add",
+        &["t1", "C4", "0", "8", "--vel", "127"],
+    );
+    let report = Render::range(
+        doc.project(),
+        Ticks::ZERO,
+        Some("1".parse().unwrap()),
+        Some(0.0),
+        SAMPLE_RATE,
+    )
+    .measure();
+    assert_eq!(report.duration_s.to_bits(), 0.5_f64.to_bits());
+    let peak = report.true_peak_dbtp.unwrap();
+    assert!((-1.1..=-1.0).contains(&peak), "{peak} dBTP");
 }
 
 #[test]

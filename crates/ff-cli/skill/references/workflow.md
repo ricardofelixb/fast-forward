@@ -46,7 +46,7 @@ See the [sound and mix reference](sound-and-mix.md) for adjusting sounds and lev
 
 ## 7. Export
 
-Run `fast-forward -p song.ffp render final.wav --bits 24 --rate 44100 --json`. Check that `clipped_samples` is `0`. Run `fast-forward audio measure final.wav --json` on the actual export and aim for `true_peak_dbtp` at or below -1.0 dBTP for streaming and Bluetooth. The default limiter ceiling of -1 dBFS applies to samples, not inter-sample peaks.
+Run `fast-forward -p song.ffp render final.wav --bits 24 --rate 44100 --json`. Check that `clipped_samples` is `0`. Run `fast-forward audio measure final.wav --json` on the actual export and aim for `true_peak_dbtp` at or below -1.0 dBTP for streaming and Bluetooth. The master limiter enforces -1.0 dBTP, but resampling or bit-depth conversion can change the peak in the exported file.
 
 If the export exceeds the true-peak target or the project's `limiter_reduction_db` shows heavy limiting, read `master.limiter_gain_db` from `fast-forward -p song.ffp mixer --json` and lower it. For example, if it's 6 dB, try `fast-forward -p song.ffp master limiter --gain-db 3`. If drive is already at 0 dB, lower the master fader. Render again and measure the new export.
 
