@@ -76,6 +76,26 @@ fn loudness_matches_the_ebu_stereo_reference_and_needs_400_ms() {
 }
 
 #[test]
+fn true_peak_detects_inter_sample_overs_and_plr_uses_loudness() {
+    // A quarter-rate sine sampled 45 degrees from its peaks, on the right only.
+    let waveform = [0.0, 0.63, 0.0, 0.63, 0.0, -0.63, 0.0, -0.63];
+    let tone = waveform.repeat(SAMPLE_RATE as usize / 4);
+    let level = measure(&tone, SAMPLE_RATE);
+    let true_peak = level.true_peak_dbtp.unwrap();
+    assert!(true_peak > level.peak_dbfs.unwrap() + 2.0);
+    near(level.plr_db, true_peak - level.lufs.unwrap(), 1e-12);
+    assert_eq!(level.clipped_samples, 0);
+
+    let short = measure(&waveform, SAMPLE_RATE);
+    assert!(short.true_peak_dbtp.unwrap() > short.peak_dbfs.unwrap());
+    assert!(short.lufs.is_none());
+    assert!(short.plr_db.is_none());
+    let silence = measure(&[0.0; 8], SAMPLE_RATE);
+    assert!(silence.true_peak_dbtp.is_none());
+    assert!(silence.plr_db.is_none());
+}
+
+#[test]
 fn white_noise_is_brighter_than_a_low_sine() {
     let mut seed = 41_u32;
     let noise: Vec<_> = (0..SAMPLE_RATE * 2)
