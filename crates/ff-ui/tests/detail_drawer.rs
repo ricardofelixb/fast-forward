@@ -299,6 +299,30 @@ fn switching_detail_tabs_cancels_a_resize_in_progress() {
 }
 
 #[test]
+fn default_device_view_fits_a_wide_eq_and_one_row_of_band_buttons() {
+    let handle = session();
+    execute(&handle, "track insert add", &["t1", "eq"]);
+    let mut ui = window(&handle);
+    press(&mut ui, Modifiers::NONE, Key::I);
+    let graph = ui.get_by_label("EQ band frequencies and gains").rect();
+    assert!(graph.width() >= 350.0, "EQ canvas: {graph:?}");
+    let first = ui.get_by_label("Band 1").rect();
+    let mut previous = graph;
+    for i in 1..=8 {
+        let band = ui.get_by_label(&format!("Band {i}")).rect();
+        assert_near(band.top(), first.top());
+        assert!(band.left() >= previous.right());
+        previous = band;
+    }
+    ui.get_by_label("Band 2").click();
+    ui.run();
+    for label in ["Band shape", "160 Hz", "+0.0 dB", "1.00"] {
+        let control = ui.get_by_label(label).rect();
+        assert!(control.top() >= first.bottom() && control.bottom() <= graph.bottom());
+    }
+}
+
+#[test]
 fn dragging_device_view_taller_grows_the_eq_plot() {
     let handle = session();
     execute(&handle, "track insert add", &["t1", "eq"]);
