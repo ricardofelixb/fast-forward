@@ -807,7 +807,7 @@ exit_code: 0
       "undoable": false
     },
     {
-      "example": "fast-forward ab start 'Tame the drums'",
+      "example": "fast-forward ab start Drums",
       "group": "ab",
       "kind": "session",
       "name": "ab start",

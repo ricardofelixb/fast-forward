@@ -1033,7 +1033,7 @@ commands! {
     Undo => "undo", Session, "Undo the last edit", "fast-forward undo";
     Redo => "redo", Session, "Redo the last undone edit", "fast-forward redo";
     AbStart { title: Option<String> => param("title", Text, false, None, Positional, "Comparison title; required for a new comparison") }
-        => "ab start", Session, "Bookmark the original mix or resume editing B", "fast-forward ab start 'Tame the drums'";
+        => "ab start", Session, "Bookmark the original mix or resume editing B", "fast-forward ab start Drums";
     AbSwitch { side: Option<AbSide> => param("side", ParamType::OneOf { values: &["a", "b"] }, false, None, Positional, "Side to hear; omit to toggle") }
         => "ab switch", Session, "Audition A or B without stopping playback", "fast-forward ab switch a";
     AbKeep => "ab keep", Session, "Keep B as one undo step", "fast-forward ab keep";
