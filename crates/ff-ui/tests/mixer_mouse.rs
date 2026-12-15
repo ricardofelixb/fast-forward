@@ -120,7 +120,7 @@ fn tall_fader_previews_a_drag_and_resets_on_double_click() {
     let handle = session();
     let mut ui = mixer(&handle);
     let base = handle.status().undo_depth;
-    let fader = ui.get_by_label("t1 volume fader").rect();
+    let fader = ui.get_by_label("Volume fader t1").rect();
     assert!(fader.height() >= 90.0);
     let start = fader.center();
     let end = fader.center_bottom() - vec2(0.0, 2.0);
@@ -137,7 +137,8 @@ fn tall_fader_previews_a_drag_and_resets_on_double_click() {
     );
     assert_eq!(handle.status().undo_depth, base + 1);
 
-    click(&mut ui, end, 2);
+    let fader = ui.get_by_label("Volume fader t1").rect();
+    click(&mut ui, fader.center_bottom() - vec2(0.0, 4.0), 2);
     assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);
     assert_eq!(handle.status().undo_depth, base + 2);
     scroll(&mut ui, start, -1.0);

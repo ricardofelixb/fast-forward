@@ -1,4 +1,6 @@
-use egui::{Painter, Rect, Response, Sense, Ui, Vec2};
+use egui::{
+    Align2, FontId, Painter, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
+};
 use ff_dsp::METER_FLOOR_DBFS;
 
 use crate::{Palette, live_meters::dbfs};
@@ -41,6 +43,17 @@ impl StereoMeter {
     }
 
     pub(crate) fn paint(&self, painter: &Painter, rect: Rect, vertical: bool, palette: &Palette) {
+        self.paint_scaled(painter, rect, vertical, palette, scale);
+    }
+
+    fn paint_scaled(
+        &self,
+        painter: &Painter,
+        rect: Rect,
+        vertical: bool,
+        palette: &Palette,
+        scale: fn(f32) -> f32,
+    ) {
         let bands = if vertical {
             rect.split_left_right_at_x(rect.center().x)
         } else {
@@ -88,6 +101,127 @@ impl StereoMeter {
             );
         }
     }
+}
+
+const HEADROOM: f32 = 6.0;
+const SPAN: f32 = HEADROOM - METER_FLOOR_DBFS;
+const CAP: f32 = 7.0;
+
+pub(super) struct Fader {
+    pub(super) rect: Rect,
+}
+
+impl Fader {
+    fn travel(&self) -> Rect {
+        self.rect.shrink2(vec2(0.0, 4.0))
+    }
+
+    fn y(&self, db: f32) -> f32 {
+        self.travel().bottom() - mixer_scale(db) * self.travel().height()
+    }
+
+    pub(super) fn at(&self, y: f32) -> f64 {
+        let t = ((self.travel().bottom() - y) / self.travel().height()).clamp(0.0, 1.0);
+        f64::from(SPAN * t + METER_FLOOR_DBFS)
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "fader values fit in the paint coordinate precision"
+    )]
+    pub(super) fn thumb(&self, db: f64) -> Rect {
+        Rect::from_center_size(
+            pos2(self.rect.center().x, self.y(db as f32)),
+            vec2(self.rect.width() - 2.0, CAP),
+        )
+    }
+
+    pub(super) fn dragged(&self, start: f64, origin: f32, y: f32, fine: bool) -> f64 {
+        if fine || (origin - self.thumb(start).center().y).abs() <= CAP * 0.5 {
+            let delta = f64::from((origin - y) * SPAN / self.travel().height());
+            (start + delta * if fine { 0.1 } else { 1.0 })
+                .clamp(*ff_core::VOLUME.start(), *ff_core::VOLUME.end())
+        } else {
+            self.at(y)
+        }
+    }
+
+    pub(super) fn paint(&self, ui: &Ui, value: f64, active: bool, palette: &Palette) {
+        let thumb = self.thumb(value);
+        let travel = self.travel();
+        let rail = Rect::from_center_size(self.rect.center(), vec2(3.0, travel.height()));
+        let painter = ui.painter();
+        painter.rect_filled(rail, 0, palette.muted);
+        painter.rect(
+            thumb,
+            0,
+            if active {
+                palette.accent()
+            } else {
+                palette.foreground
+            },
+            Stroke::new(1.0, palette.dark_background),
+            StrokeKind::Inside,
+        );
+        painter.hline(
+            thumb.x_range().shrink(3.0),
+            thumb.center().y,
+            (1.0, palette.dark_background),
+        );
+    }
+}
+
+pub(super) fn paint_scale(
+    ui: &Ui,
+    rect: Rect,
+    meter: &StereoMeter,
+    fader: &Fader,
+    numbers: bool,
+    palette: &Palette,
+) {
+    // The meter painter shrinks each band by a pixel. Match its inner edge to the fader travel.
+    meter.paint_scaled(
+        ui.painter(),
+        rect.expand2(vec2(0.0, 1.0)),
+        true,
+        palette,
+        mixer_scale,
+    );
+    let font = FontId::monospace(if rect.height() < 100.0 { 8.0 } else { 9.0 });
+    for (db, label) in [
+        (6.0, "+6"),
+        (0.0, "0"),
+        (-6.0, "-6"),
+        (-12.0, "-12"),
+        (-18.0, "-18"),
+        (-24.0, "-24"),
+        (-36.0, "-36"),
+        (-60.0, "-60"),
+    ] {
+        let y = fader.y(db);
+        let x = rect.right() + 2.0;
+        let unity = db == 0.0;
+        let color = if unity {
+            palette.foreground
+        } else {
+            palette.dark_foreground
+        };
+        ui.painter()
+            .hline(x..=(x + if unity { 5.0 } else { 3.0 }), y, (1.0, color));
+        if numbers {
+            ui.painter().text(
+                pos2(x + 7.0, y),
+                Align2::LEFT_CENTER,
+                label,
+                font.clone(),
+                color,
+            );
+        }
+    }
+}
+
+fn mixer_scale(db: f32) -> f32 {
+    ((db - METER_FLOOR_DBFS) / SPAN).clamp(0.0, 1.0)
 }
 
 // Distances along the band run from silence to full scale in either orientation.

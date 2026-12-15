@@ -12,7 +12,7 @@ use ff_engine::{HumMode, HumStatus};
 use crate::{
     Palette,
     live_meters::LiveMeters,
-    mixer_view::{Control, Strip, flag_cell, pan_label},
+    mixer_view::{Control, Strip, flag_cell, pan_label, zero_rounded_db},
     patch_panel::{
         Edit,
         pill::{PillOutcome, PillScale, PillState},
@@ -707,7 +707,8 @@ fn pill_click<'a>(
 }
 
 fn volume_label(db: f64) -> String {
-    if (db * 10.0).round() == 0.0 {
+    let db = zero_rounded_db(db);
+    if db == 0.0 {
         "0.0 dB".into()
     } else {
         format!("{db:+.1} dB")
