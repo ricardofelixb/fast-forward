@@ -1,0 +1,11 @@
+ff track add Lead
+ff click on
+ff loop set 0 16
+ff loop on
+ff note add t1 C4 0 4
+ff ab start "A little less lead in the mix"
+ff track volume t1 -6
+ff ab match on
+ff play
+expect has green
+expect has selection

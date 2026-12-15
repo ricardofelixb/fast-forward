@@ -302,6 +302,7 @@ fn keys_fit_side_by_side_and_scroll_when_the_window_shrinks() {
     ui.run_steps(4);
 
     let general = ui.get_by_label("General / transport").rect();
+    ui.get_by_label("Alt+A");
     let roll = ui.get_by_label("Piano roll").rect();
     assert!(roll.left() > general.right() && (roll.top() - general.top()).abs() < 1.0);
     let undo = ui.get_by_label("Undo").rect();

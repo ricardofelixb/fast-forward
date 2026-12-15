@@ -51,6 +51,22 @@ const KEYBOARD_MIDI_KEY: (Key, Modifiers, HelpRow) = (
     ("Shift+M", "Toggle keyboard MIDI"),
 );
 
+const AB_SWITCH_KEY: (Key, Modifiers, HelpRow) = (
+    Key::A,
+    Modifiers::ALT,
+    ("Alt+A", "Switch A/B audition side"),
+);
+
+pub(crate) fn ab_switch_pressed(ctx: &Context) -> bool {
+    let (bound, mods, _) = AB_SWITCH_KEY;
+    take_shortcut(ctx, |event| {
+        matches!(event, Event::Key { key, pressed: true, repeat: false, modifiers, .. }
+            if *key == bound && modifiers.matches_exact(mods))
+        .then_some(())
+    })
+    .is_some()
+}
+
 struct Binding(&'static [Key], Modifiers, HelpRow, Action);
 
 #[derive(Clone, Copy, Debug)]
@@ -834,6 +850,7 @@ pub fn shortcut_commands() -> impl Iterator<Item = &'static str> {
         .chain(MIXER_KEYS.iter().flat_map(|row| row.3.iter().copied()))
         .chain(patch_panel::COMMANDS.iter().copied())
         .chain([
+            "ab switch",
             patch_picker::ASSIGN,
             patch_picker::ASSIGN_PLUGIN,
             patch_picker::LOAD_PRESET,
