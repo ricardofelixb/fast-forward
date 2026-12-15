@@ -1,6 +1,6 @@
 use egui::{
     Align, Align2, Color32, Label, Layout, PointerButton, Rect, Response, RichText, Role,
-    ScrollArea, Sense, TextStyle, Ui, WidgetInfo, vec2,
+    ScrollArea, Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, vec2,
 };
 use ff_core::{Master, Project, Return, Track};
 
@@ -9,8 +9,7 @@ use crate::{Palette, keys::MixerKey, live_meters::MeterView, piano_roll::outline
 mod controls;
 mod meter;
 mod pointer;
-use controls::Control;
-pub(crate) use controls::step_pan;
+pub(crate) use controls::{Control, step_pan};
 pub(crate) use meter::StereoMeter;
 use pointer::{Drag, MixerInput, PrimaryClick};
 
@@ -25,14 +24,14 @@ pub(crate) struct Mixer {
 }
 
 #[derive(Clone, Copy)]
-enum Strip<'a> {
+pub(crate) enum Strip<'a> {
     Track(&'a Track),
     Return(&'a Return),
     Master(&'a Master),
 }
 
 impl<'a> Strip<'a> {
-    fn id(self) -> &'a str {
+    pub(crate) fn id(self) -> &'a str {
         match self {
             Self::Track(track) => track.id(),
             Self::Return(ret) => ret.id(),
@@ -316,6 +315,7 @@ pub(crate) fn flag_cell(
         palette.on(fill)
     } else {
         painter.multiply_opacity(dim);
+        painter.rect_stroke(rect, 0, Stroke::new(1.0, palette.muted), StrokeKind::Inside);
         palette.muted
     };
     painter.text(

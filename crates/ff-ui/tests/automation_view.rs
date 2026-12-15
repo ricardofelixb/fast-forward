@@ -136,7 +136,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
     ui.step();
     assert!(line(&ui, RED, t1).is_none());
     assert_eq!(clip_fills(&ui, false), original);
-    assert_eq!(text(&ui, "+0.0 dB").unwrap().fallback_color, RED);
+    assert_eq!(text(&ui, "0.0 dB").unwrap().fallback_color, RED);
     assert_ne!(text(&ui, "-6.0 dB").unwrap().fallback_color, RED);
 
     press(&mut ui, Key::E);
@@ -194,7 +194,7 @@ fn volume_envelopes_dim_clips_and_reflect_live_changes() {
             .count(),
         1
     );
-    assert_ne!(text(&ui, "+0.0 dB").unwrap().fallback_color, RED);
+    assert_ne!(text(&ui, "0.0 dB").unwrap().fallback_color, RED);
     assert!(text(&ui, "volume 0.0 dB off").is_some());
 }
 

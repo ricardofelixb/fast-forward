@@ -166,21 +166,61 @@ impl PillState {
         palette: &Palette,
         format: impl FnOnce(f64) -> String,
     ) -> (Response, PillOutcome) {
-        let mut shown = current;
-        let mut outcome = PillOutcome::None;
-
         let height = ui.text_style_height(&TextStyle::Monospace) + 4.0;
         let desired = vec2(min_width.max(44.0), height);
         let (_, rect) = ui.allocate_space(desired);
-        let response = ui
-            .interact(rect, id, Sense::click_and_drag())
-            .on_hover_cursor(CursorIcon::ResizeVertical);
+        let (response, shown, outcome) = self.interact(ui, rect, id, current, range, scale);
         let response = if let Some(label_id) = label_id {
             response.labelled_by(label_id)
         } else {
             response
         };
+        let active = response.dragged() || response.has_focus();
+        let fill = if active || response.hovered() {
+            palette.lighter_background
+        } else {
+            palette.dark_background
+        };
+        let border = if active {
+            palette.accent()
+        } else {
+            palette.muted
+        };
+        ui.painter().rect(
+            rect,
+            0.0,
+            fill,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let text = format(shown);
+        response.widget_info(|| WidgetInfo::slider(response.enabled(), shown, ""));
+        ui.put(
+            rect.shrink2(vec2(4.0, 1.0)),
+            Label::new(text)
+                .truncate()
+                .halign(Align::Center)
+                .selectable(false),
+        );
+        show_focus(ui, &response);
+        (response, outcome)
+    }
 
+    /// Use the same gesture in a fixed cell with its own painting.
+    pub(crate) fn interact(
+        &mut self,
+        ui: &Ui,
+        rect: Rect,
+        id: Id,
+        current: f64,
+        range: RangeInclusive<f64>,
+        scale: PillScale,
+    ) -> (Response, f64, PillOutcome) {
+        let mut shown = current;
+        let mut outcome = PillOutcome::None;
+        let response = ui
+            .interact(rect, id, Sense::click_and_drag())
+            .on_hover_cursor(CursorIcon::ResizeVertical);
         let primary = PointerButton::Primary;
         if ui.is_enabled()
             && response.drag_started_by(primary)
@@ -236,36 +276,7 @@ impl PillState {
             }
         }
 
-        let active = is_dragging || response.has_focus();
-        let fill = if active || response.hovered() {
-            palette.lighter_background
-        } else {
-            palette.dark_background
-        };
-        let border = if active {
-            palette.accent()
-        } else {
-            palette.muted
-        };
-        ui.painter().rect(
-            rect,
-            0.0,
-            fill,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
-        let text = format(shown);
-        response.widget_info(|| WidgetInfo::slider(response.enabled(), shown, ""));
-        ui.put(
-            rect.shrink2(vec2(4.0, 1.0)),
-            Label::new(text)
-                .truncate()
-                .halign(Align::Center)
-                .selectable(false),
-        );
-        show_focus(ui, &response);
-
-        (response, outcome)
+        (response, shown, outcome)
     }
 }
 

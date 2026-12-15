@@ -1,25 +1,32 @@
 use std::ops::Range;
 
 use egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Key, Label, Painter, Rect, Response, RichText, Role,
-    ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2, text::LayoutJob, vec2,
+    Align2, Color32, CursorIcon, FontId, Id, Key, Label, Painter, PointerButton, Rect, Response,
+    RichText, Role, ScrollArea, Sense, Stroke, StrokeKind, TextStyle, Ui, UiBuilder, WidgetInfo,
+    pos2, text::LayoutJob, vec2,
 };
-use ff_core::{Command, Project, Track, TrackKind};
+use ff_core::{Command, PAN, Project, Track, TrackKind, VOLUME};
 use ff_dsp::MeterFrame;
 use ff_engine::{HumMode, HumStatus};
 
 use crate::{
     Palette,
     live_meters::LiveMeters,
-    mixer_view::{flag_cell, pan_label},
-    patch_panel::return_effects::Bus,
+    mixer_view::{Control, Strip, flag_cell, pan_label},
+    patch_panel::{
+        Edit,
+        pill::{PillOutcome, PillReset, PillScale, PillState},
+        return_effects::Bus,
+    },
+    theme::show_focus,
     timeline::view::Rows,
 };
 
 pub(crate) enum Click<'a> {
     Select(&'a str),
-    SelectBus(Bus<'a>),
+    SelectBus { bus: Bus<'a>, inspect: bool },
     Edit(Command),
+    Prompt(Edit),
     ToggleHum(&'a Track),
 }
 
@@ -54,7 +61,9 @@ pub(crate) struct Paint<'a> {
     pub(crate) rows: Rows,
     pub(crate) palette: &'a Palette,
     pub(crate) char_width: f32,
-    pub(crate) reorder: bool,
+    pub(crate) interactive: bool,
+    pub(crate) pills: &'a mut PillState,
+    pub(crate) generation: u64,
     pub(crate) recording: Option<&'a str>,
     pub(crate) hum: &'a HumStatus,
     pub(crate) meter_frame: &'a MeterFrame,
@@ -68,7 +77,7 @@ pub(crate) fn draw<'a>(
     project: &'a Project,
     selected_id: Option<&str>,
     header: &str,
-    paint: &Paint<'_>,
+    paint: &mut Paint<'_>,
 ) -> Option<Click<'a>> {
     ui.put(paint.rows.ruler(pane), Label::new(header).truncate());
     if project.tracks().is_empty() {
@@ -115,7 +124,7 @@ fn track_drop(
             input.key_pressed(Key::Escape),
         )
     });
-    if !paint.reorder || !(held || released) {
+    if !paint.interactive || !(held || released) {
         return None;
     }
     let context = ui.ctx();
@@ -159,7 +168,7 @@ fn track_drop(
 
 impl Paint<'_> {
     pub(crate) fn buses<'a>(
-        &self,
+        &mut self,
         ui: &mut Ui,
         rows: BusRows,
         project: &'a Project,
@@ -181,7 +190,9 @@ impl Paint<'_> {
                         for ret in &project.returns()[range] {
                             let (_, rect) =
                                 ui.allocate_space(vec2(ui.available_width(), rows.row_height));
-                            click = self.bus(ui, rect, Bus::Return(ret), selected).or(click);
+                            if let Some(chosen) = self.bus(ui, rect, Bus::Return(ret), selected) {
+                                click = Some(chosen);
+                            }
                         }
                     },
                 );
@@ -193,14 +204,20 @@ impl Paint<'_> {
         );
         self.bus(ui, rows.master, Bus::Master(project.master()), selected)
             .or(click)
-            .map(Click::SelectBus)
     }
 
-    fn bus<'a>(&self, ui: &Ui, row: Rect, bus: Bus<'a>, selected: &str) -> Option<Bus<'a>> {
+    fn bus<'a>(
+        &mut self,
+        ui: &mut Ui,
+        row: Rect,
+        bus: Bus<'a>,
+        selected: &str,
+    ) -> Option<Click<'a>> {
         let id = bus.id();
         let selected = id == selected;
-        let (title, detail, volume, pan, muted) = match bus {
+        let (strip, title, detail, volume, pan, muted) = match bus {
             Bus::Return(ret) => (
+                Strip::Return(ret),
                 format!("{id} {}", ret.name()),
                 "Return",
                 ret.volume_db(),
@@ -208,6 +225,7 @@ impl Paint<'_> {
                 ret.muted(),
             ),
             Bus::Master(master) => (
+                Strip::Master(master),
                 "Master".into(),
                 if master.limiter {
                     "Limiter on"
@@ -219,7 +237,7 @@ impl Paint<'_> {
                 false,
             ),
         };
-        let volume = format!("{volume:+.1} dB");
+        let volume = volume_label(volume);
         let response = ui.interact(row, ui.scope_id().with(("bus header", id)), Sense::click());
         response.widget_info(|| {
             WidgetInfo::selected(
@@ -241,6 +259,7 @@ impl Paint<'_> {
             text.multiply_opacity(0.5);
         }
         let fg = self.palette.foreground;
+        let name_rect = columns.id.union(columns.name);
         for (rect, value, color, align) in [
             (
                 columns.mark,
@@ -248,29 +267,34 @@ impl Paint<'_> {
                 fg,
                 Align2::CENTER_CENTER,
             ),
-            (
-                columns.id.union(columns.name),
-                title.as_str(),
-                fg,
-                Align2::LEFT_CENTER,
-            ),
+            (name_rect, title.as_str(), fg, Align2::LEFT_CENTER),
             (
                 columns.instrument,
                 detail,
                 self.palette.dark_foreground,
                 Align2::LEFT_CENTER,
             ),
-            (columns.volume, &volume, fg, Align2::RIGHT_CENTER),
-            (columns.pan, &pan, fg, Align2::RIGHT_CENTER),
         ] {
             paint_text(&text, rect, &font, value, color, align);
         }
-        response.clicked().then_some(bus)
+        let pills = self.value_pills(ui, &columns, strip, if muted { 0.5 } else { 1.0 }, false);
+        let on_name = matches!(bus, Bus::Return(_)) && clicked_in(&response, name_rect);
+        pills.or_else(|| {
+            if on_name && response.double_clicked_by(PointerButton::Primary) {
+                Some(self.rename("return", id))
+            } else {
+                // Keep a return name under the pointer between the two clicks of a rename.
+                response.clicked().then_some(Click::SelectBus {
+                    bus,
+                    inspect: !on_name,
+                })
+            }
+        })
     }
 
     fn row<'a>(
-        &self,
-        ui: &Ui,
+        &mut self,
+        ui: &mut Ui,
         row: Rect,
         track: &'a Track,
         selected: bool,
@@ -285,12 +309,12 @@ impl Paint<'_> {
             TrackKind::Notes => track.patch().unwrap_or("CLAP"),
             TrackKind::Audio => "audio",
         };
-        let volume = format!("{:+.1} dB", track.volume_db());
+        let volume = volume_label(track.volume_db());
         let pan = pan_label(track.pan());
         let response = ui.interact(
             row,
             header_id(ui, track),
-            if self.reorder {
+            if self.interactive {
                 Sense::click_and_drag()
             } else {
                 Sense::click()
@@ -310,8 +334,7 @@ impl Paint<'_> {
         self.background(ui, &response, id, selected, audible);
         let columns = self.columns(ui, row, id);
         let dim = if audible { 1.0 } else { 0.5 };
-        let full_text = ui.painter().with_clip_rect(row);
-        let mut text = full_text.clone();
+        let mut text = ui.painter().with_clip_rect(row);
         text.multiply_opacity(dim);
         let font = TextStyle::Monospace.resolve(ui.style());
         let fg = palette.foreground;
@@ -346,26 +369,153 @@ impl Paint<'_> {
             .automation()
             .iter()
             .any(|lane| lane.target() == "volume" && lane.enabled());
-        let (volume_text, volume_color) = if automated {
-            (&full_text, palette.red)
-        } else {
-            (&text, fg)
-        };
-        paint_text(
-            volume_text,
-            columns.volume,
-            &font,
-            &volume,
-            volume_color,
-            Align2::RIGHT_CENTER,
-        );
-        paint_text(&text, columns.pan, &font, &pan, fg, Align2::RIGHT_CENTER);
+        let pills = self.value_pills(ui, &columns, Strip::Track(track), dim, automated);
         let hum =
             track.kind() == TrackKind::Notes && self.hum_cell(ui, &response, columns.hum, id, dim);
         self.flag_click(ui, &response, &columns, track, dim)
             .map(Click::Edit)
             .or_else(|| hum.then_some(Click::ToggleHum(track)))
-            .or_else(|| response.clicked().then_some(Click::Select(id)))
+            .or(pills)
+            .or_else(|| {
+                if response.double_clicked_by(PointerButton::Primary)
+                    && clicked_in(&response, columns.id.union(columns.name))
+                {
+                    Some(self.rename("track", id))
+                } else {
+                    response.clicked().then_some(Click::Select(id))
+                }
+            })
+    }
+
+    fn value_pills<'a>(
+        &mut self,
+        ui: &mut Ui,
+        columns: &Columns,
+        strip: Strip<'_>,
+        dim: f32,
+        automated: bool,
+    ) -> Option<Click<'a>> {
+        let disabled;
+        let input: &Ui = if self.interactive {
+            ui
+        } else {
+            disabled = ui.new_child(UiBuilder::new().disabled());
+            &disabled
+        };
+        let font = TextStyle::Monospace.resolve(ui.style());
+        let mut click = None;
+        let volume: fn(f64) -> String = volume_label;
+        for (control, rect, name, range, scale, format) in [
+            (
+                Control::Volume,
+                columns.volume,
+                "Volume",
+                VOLUME,
+                PillScale::linear(0.5, 0.1),
+                volume,
+            ),
+            (
+                Control::Pan,
+                columns.pan,
+                "Pan",
+                PAN,
+                PillScale::linear(0.05, 0.01),
+                pan_label,
+            ),
+        ] {
+            let rect = rect.shrink2(vec2(1.0, 0.0));
+            if !rect.is_positive() {
+                continue;
+            }
+            let Some(current) = control.value(strip) else {
+                continue;
+            };
+            let id = strip.id();
+            let widget = ui.scope_id().with(("sidebar pill", id, name));
+            let (response, shown, outcome) = self
+                .pills
+                .interact(input, rect, widget, current, range, scale);
+            response.widget_info(|| {
+                WidgetInfo::slider(response.enabled(), shown, format!("{name} {id}"))
+            });
+            let palette = self.palette;
+            let fill = if response.hovered() || response.dragged() {
+                palette.lighter_background
+            } else {
+                palette.dark_background
+            };
+            let mut painter = ui.painter().with_clip_rect(rect);
+            painter.multiply_opacity(dim);
+            painter.rect(
+                rect,
+                0.0,
+                fill,
+                Stroke::new(1.0, palette.muted),
+                StrokeKind::Inside,
+            );
+            let automated_volume = automated && matches!(control, Control::Volume);
+            let text_painter = if automated_volume {
+                ui.painter()
+            } else {
+                &painter
+            };
+            let color = if automated_volume {
+                palette.red
+            } else {
+                palette.foreground
+            };
+            paint_text(
+                text_painter,
+                rect.shrink2(vec2(2.0, 0.0)),
+                &font,
+                &format(shown),
+                color,
+                Align2::RIGHT_CENTER,
+            );
+            show_focus(ui, &response);
+
+            let edit = match outcome {
+                PillOutcome::None => None,
+                PillOutcome::Commit(value) => control.command(strip, Some(value)).map(Click::Edit),
+                prompt => control.command(strip, None).map(|command| {
+                    let name = command.spec().name;
+                    let prefix = if matches!(strip, Strip::Master(_)) {
+                        name.to_owned()
+                    } else {
+                        format!("{name} {id}")
+                    };
+                    let reset = if let PillOutcome::Prompt { rect, pos, time } = prompt {
+                        Some(PillReset {
+                            rect,
+                            pos,
+                            time,
+                            command: Some(command),
+                            generation: Some(self.generation),
+                            second_down: false,
+                        })
+                    } else {
+                        None
+                    };
+                    Click::Prompt(Edit::Prompt {
+                        prefix,
+                        value: Some(current.to_string()),
+                        generation: Some(self.generation),
+                        reset,
+                    })
+                }),
+            };
+            click = edit.or(click);
+        }
+        click
+    }
+
+    fn rename<'a>(&self, target: &str, id: &str) -> Click<'a> {
+        Click::Prompt(Edit::Prompt {
+            prefix: format!("{target} rename {id}"),
+            value: None,
+            generation: Some(self.generation),
+            reset: None,
+        })
     }
 
     fn hum_cell(&self, ui: &Ui, row: &Response, rect: Rect, id: &str, dim: f32) -> bool {
@@ -467,7 +617,7 @@ impl Paint<'_> {
         }
         let stripe = Rect::from_min_max(
             pos2(row.left(), row.top() + 1.0),
-            pos2(row.left() + 3.0, row.bottom() - 1.0),
+            pos2(row.left() + 5.0, row.bottom() - 1.0),
         )
         .intersect(row);
         if stripe.is_positive() {
@@ -479,6 +629,11 @@ impl Paint<'_> {
             };
             ui.painter().rect_filled(stripe, 0, fill);
         }
+        ui.painter().hline(
+            row.x_range(),
+            row.bottom() - 0.5,
+            Stroke::new(1.0, palette.lighter_background),
+        );
     }
 }
 
@@ -509,7 +664,7 @@ impl Columns {
         let name = start + 4.0 * cell;
         let mute = right - 6.0 * cell;
         let hum = mute - 3.0 * cell;
-        let volume = right - 13.0 * cell;
+        let volume = right - 14.0 * cell;
         let pan = right - 5.0 * cell;
         Self {
             mark: top(left, start),
@@ -522,6 +677,21 @@ impl Columns {
             mute: top(mute, mute + 2.0 * cell),
             solo: top(right - 3.0 * cell, right - cell),
         }
+    }
+}
+
+fn clicked_in(response: &Response, rect: Rect) -> bool {
+    response.clicked_by(PointerButton::Primary)
+        && response
+            .interact_pointer_pos()
+            .is_some_and(|pos| rect.contains(pos))
+}
+
+fn volume_label(db: f64) -> String {
+    if (db * 10.0).round() == 0.0 {
+        "0.0 dB".into()
+    } else {
+        format!("{db:+.1} dB")
     }
 }
 

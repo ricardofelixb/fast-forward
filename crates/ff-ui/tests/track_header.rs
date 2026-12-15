@@ -39,7 +39,7 @@ fn paints_the_default_id_once_and_keeps_the_full_row_label() {
 
     execute(&handle, "track rename", &["t1", "Bass"]);
     ui.step();
-    let row = ui.get_by_label("> t1 Bass  init  +0.0 dB  C").rect();
+    let row = ui.get_by_label("> t1 Bass  init  0.0 dB  C").rect();
     let x = |label| {
         row_text(&ui, row)
             .find(|text| text.galley.text() == label)
@@ -123,6 +123,7 @@ fn columns_stay_aligned_when_mute_and_solo_light_up() {
     let handle = session();
     execute(&handle, "track add", &["Bass"]);
     execute(&handle, "track add", &["Lead"]);
+    execute(&handle, "track volume", &["t1", "-0.01"]);
     execute(&handle, "track volume", &["t2", "-12.5"]);
     execute(&handle, "track volume", &["t3", "-3"]);
     execute(&handle, "track pan", &["t2", "-0.3"]);
@@ -139,7 +140,7 @@ fn columns_stay_aligned_when_mute_and_solo_light_up() {
     let rows = ["t1 ", "t2 ", "t3 "].map(|label| ui.get_by_label_contains(label).rect());
     let positions = |ui: &Window| {
         rows.into_iter()
-            .zip([("+0.0 dB", "C"), ("-12.5 dB", "30L"), ("-3.0 dB", "100R")])
+            .zip([("0.0 dB", "C"), ("-12.5 dB", "30L"), ("-3.0 dB", "100R")])
             .map(|(row, (volume, pan))| columns(ui, row, volume, pan))
             .collect::<Vec<_>>()
     };
@@ -228,6 +229,7 @@ fn click_at(ui: &mut Window, pos: Pos2, count: usize) {
         primary(ui, pos, true, Modifiers::NONE);
         primary(ui, pos, false, Modifiers::NONE);
     }
+    ui.step();
 }
 
 #[test]
@@ -288,7 +290,11 @@ fn sidebar_pills_preview_cancel_commit_reset_and_open_exact_entry_without_reorde
         }));
 
         click_at(&mut ui, pos, 1);
-        ui.get(By::new().role(Role::TextInput).value(&format!("{prefix} 0")));
+        ui.get(
+            By::new()
+                .role(Role::TextInput)
+                .value(&format!("{prefix} 0")),
+        );
         assert_eq!(handle.status().undo_depth, depth + 2, "{label}");
     }
 }
