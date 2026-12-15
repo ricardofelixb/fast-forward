@@ -37,6 +37,13 @@ pub struct Measurement {
     pub high_db: Option<f64>,
     /// Side RMS relative to mid RMS, in dB; none for silence or zero energy in either.
     pub side_to_mid_db: Option<f64>,
+    /// Pearson L/R correlation, or none for silence or a constant channel.
+    pub phase_correlation: Option<f64>,
+    /// Pearson L/R correlation below 120 Hz, with the same rules as full-band correlation.
+    pub low_phase_correlation: Option<f64>,
+    /// Mono RMS relative to stereo RMS below 120 Hz, floored at −120 dB.
+    /// None if the stereo band is silent.
+    pub low_mono_loss_db: Option<f64>,
     /// Number of individual samples at or above full scale in magnitude.
     pub clipped_samples: usize,
     /// Largest limiter attenuation in dB, or zero when not limiting.
@@ -87,6 +94,8 @@ struct Meter {
     squares: f64,
     mid_squares: f64,
     side_squares: f64,
+    correlation: Correlation,
+    bass: Bass,
     clipped: usize,
     loudness: Option<EbuR128>,
     spectrum: Spectrum,
@@ -105,6 +114,8 @@ impl Meter {
             squares: 0.0,
             mid_squares: 0.0,
             side_squares: 0.0,
+            correlation: Correlation::default(),
+            bass: Bass::new(f64::from(rate)),
             clipped: 0,
             loudness: EbuR128::new(2, rate, Mode::I | Mode::TRUE_PEAK).ok(),
             spectrum: Spectrum::new(WINDOW),
@@ -121,11 +132,16 @@ impl Meter {
     }
 
     fn push(&mut self, samples: &[f32]) {
+        let first_frame = self.samples / 2;
         self.samples += samples.len();
         let mut squares = 0.0;
         let (frames, _) = samples.as_chunks::<2>();
-        for &frame in frames {
-            let [left, right] = frame.map(f64::from);
+        for (index, &frame) in frames.iter().enumerate() {
+            let stereo = frame.map(f64::from);
+            let [left, right] = stereo;
+            let weight = ((first_frame + index + 1) as f64).recip();
+            self.correlation.push(stereo, weight);
+            self.bass.push(stereo, weight);
             self.mid_squares += (left + right).powi(2);
             self.side_squares += (left - right).powi(2);
             for sample in frame {
@@ -193,6 +209,13 @@ impl Meter {
             high_db,
             side_to_mid_db: (!silent && self.mid_squares > 0.0 && self.side_squares > 0.0)
                 .then(|| 10.0 * (self.side_squares / self.mid_squares).log10()),
+            phase_correlation: (!silent).then(|| self.correlation.coefficient()).flatten(),
+            low_phase_correlation: (!silent)
+                .then(|| self.bass.correlation.coefficient())
+                .flatten(),
+            low_mono_loss_db: (!silent && self.bass.stereo_squares > 0.0).then(|| {
+                (10.0 * (self.bass.mono_squares / self.bass.stereo_squares).log10()).max(-120.0)
+            }),
             clipped_samples: self.clipped,
             limiter_reduction_db: 0.0,
             silent,
@@ -206,6 +229,60 @@ fn true_peak(meter: &mut EbuR128) -> Option<f64> {
     meter.add_frames_f32(&[0.0; 24 * 2]).ok()?;
     let peak = meter.true_peak(0).ok()?.max(meter.true_peak(1).ok()?);
     (peak > 0.0).then(|| 20.0 * peak.log10())
+}
+
+#[derive(Default)]
+struct Correlation {
+    mean: [f64; 2],
+    sums_of_deviations_squared: [f64; 2],
+    cross_deviation: f64,
+}
+
+impl Correlation {
+    fn push(&mut self, [left, right]: [f64; 2], weight: f64) {
+        // Welford's update for centred moments, with weight = 1 / frames seen.
+        let dl = left - self.mean[0];
+        let dr = right - self.mean[1];
+        self.mean[0] += dl * weight;
+        self.mean[1] += dr * weight;
+        self.sums_of_deviations_squared[0] += dl * (left - self.mean[0]);
+        self.sums_of_deviations_squared[1] += dr * (right - self.mean[1]);
+        self.cross_deviation += dl * (right - self.mean[1]);
+    }
+
+    fn coefficient(&self) -> Option<f64> {
+        let [left, right] = self.sums_of_deviations_squared;
+        (left > 0.0 && right > 0.0)
+            .then(|| (self.cross_deviation / (left * right).sqrt()).clamp(-1.0, 1.0))
+    }
+}
+
+struct Bass {
+    lowpass: [Section; 2],
+    correlation: Correlation,
+    stereo_squares: f64,
+    mono_squares: f64,
+}
+
+impl Bass {
+    fn new(rate: f64) -> Self {
+        let coefficients =
+            (120.0 < rate * 0.5).then(|| Coefficients::butterworth(120.0, rate, false));
+        Self {
+            lowpass: [Section::new(coefficients); 2],
+            correlation: Correlation::default(),
+            stereo_squares: 0.0,
+            mono_squares: 0.0,
+        }
+    }
+
+    fn push(&mut self, frame: [f64; 2], weight: f64) {
+        let [first, second] = &mut self.lowpass;
+        let [left, right] = second.process(first.process(frame));
+        self.correlation.push([left, right], weight);
+        self.stereo_squares += 0.5 * (left * left + right * right);
+        self.mono_squares += (0.5 * (left + right)).powi(2);
+    }
 }
 
 struct Band {
