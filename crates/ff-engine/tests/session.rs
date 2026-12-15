@@ -140,6 +140,40 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
 }
 
 #[test]
+fn ab_match_tracks_b_edits_without_changing_offline_measurements() {
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("track add", &["lead"]);
+    run("note add", &["t1", "C4", "0", "4"]);
+    run("track volume", &["t1", "-24"]);
+    run("ab start", &["Louder"]);
+    run("track volume", &["t1", "0"]);
+    let before = run("measure", &[]);
+    let matched = run("ab match", &[]);
+    assert_eq!(matched["loudness_match"], true);
+    assert_eq!(matched["match_gain_db"], -12.0);
+    assert_eq!(run("measure", &[]), before);
+    assert_eq!(run("ab switch", &[])["match_gain_db"], 0.0);
+    assert_eq!(run("ab switch", &[])["match_gain_db"], -12.0);
+    run("track volume", &["t1", "-18"]);
+    let gain = run("status", &[])["ab"]["match_gain_db"].as_f64().unwrap();
+    assert!((gain + 6.0).abs() < 0.1, "expected -6 dB, got {gain}");
+    run("track volume", &["t1", "-48"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 12.0);
+    run("track mute", &["t1", "on"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 0.0);
+    assert_eq!(run("ab match", &["off"])["loudness_match"], false);
+    run("ab match", &["on"]);
+    run("ab keep", &[]);
+    assert_eq!(run("status", &[])["ab"], Value::Null);
+    run("ab start", &["Discard"]);
+    assert_eq!(run("ab status", &[])["loudness_match"], false);
+    run("ab match", &["on"]);
+    run("ab discard", &[]);
+    assert_eq!(run("status", &[])["ab"], Value::Null);
+}
+
+#[test]
 fn recording_from_a_lands_in_b_and_auditioning_a_finishes_the_take() {
     let session = silent_session();
     let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
