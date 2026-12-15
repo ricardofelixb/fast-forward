@@ -41,4 +41,4 @@ After reading the release notes, bypass the three-day dependency cooldown for on
 
 - Run `fast-forward measure --json` before and after a live edit (add `-p song.ffp` to measure from disk). Add `--track t1` to measure that track alone, even if muted, or `--return r1` to measure the return fed by audible tracks. Both scopes bypass the master.
 - While playing, run `fast-forward meters --json` for current track, return, and master peaks and limiter reduction. Silent levels are `null`; `--no-audio` sessions report `null` for every peak.
-- A lower `centroid_hz` means a darker sound. The master limiter is on by default at -1 dBFS; `limiter_reduction_db` shows the largest gain reduction. Use `fast-forward master volume -3` to turn down the whole mix or `fast-forward master limiter off` to hear the raw sum. Keep `clipped_samples` at 0.
+- A lower `centroid_hz` means a darker sound. The master limiter is on by default at -1.0 dBTP; `limiter_reduction_db` shows the largest gain reduction. Use `fast-forward master volume -3` to turn down the whole mix or `fast-forward master limiter off` to hear the raw sum. Keep `clipped_samples` at 0.

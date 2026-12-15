@@ -147,11 +147,11 @@ fast-forward -p song.ffp measure --track t1 --pad 'Closed Hat' --from 0 --to 16 
 fast-forward -p song.ffp measure --track t1 --pad Shaker --from 0 --to 16 --tail 0 --json
 fast-forward -p song.ffp measure --track t1 --pad Rim --from 0 --to 16 --tail 0 --json
 fast-forward -p song.ffp measure --track t3 --from 0 --to 16 --tail 0 --json
-fast-forward -p song.ffp master limiter on --gain-db 9
+fast-forward -p song.ffp master limiter on --gain-db 8
 fast-forward -p song.ffp measure --from 0 --to 16 --tail 0 --json
 ```
 
-The kick peaks near -9 dBFS and the clap near -13. The bass RMS is within 1 dB of the kick RMS. The final loop measures about -12.4 LUFS with roughly 3.6 dB of limiting. Don't drive it harder just to match the reference table.
+The kick peaks near -9 dBFS and the clap near -13. The bass RMS is within 1 dB of the kick RMS. The final loop uses about 3.6 dB of limiting. Don't drive it harder just to match the reference table.
 
 ## Worked example: carve a full mix around a bass
 To remove or replace the original bass instead of EQing the mix, see [Split audio into stems](stems.md). To try carving with EQ, save the notes below as `carve-groove.jsonl` in a fresh scratch folder. Loop and render four passes, import the WAV as `t3` in a new song, then add `t4` with `factory:sub-bass` on the same beats. New projects already have empty tracks `t1` and `t2`.
@@ -197,4 +197,4 @@ fast-forward -p song.ffp mixer --json
 ```
 
 ## Set final loudness
-With the balance set, leave the master at 0 dB. Start with `fast-forward master limiter on --gain-db 0` and raise input gain a little at a time. Measure the same section and check `lufs`, `plr_db`, `true_peak_dbtp` and `clipped_samples`. Aim for at most -1.0 dBTP for streaming and Bluetooth, with no clipping. The default limiter ceiling of -1 dBFS is a sample ceiling, not a true-peak guarantee. If `limiter_reduction_db` goes below -4 dB or PLR falls and the kick loses its attack, back off the drive. Leave the mix quieter than the references if making it louder hurts the balance or punch.
+With the balance set, leave the master at 0 dB. Start with `fast-forward master limiter on --gain-db 0` and raise input gain a little at a time. Measure the same section and check `lufs`, `plr_db`, `true_peak_dbtp` and `clipped_samples`. The master limiter enforces a -1.0 dBTP true-peak ceiling. Check `true_peak_dbtp` on the exported file too, since resampling or bit-depth conversion can change the peak. If `limiter_reduction_db` goes below -4 dB or PLR falls and the kick loses its attack, back off the drive. Leave the mix quieter than the references if making it louder hurts the balance or punch.

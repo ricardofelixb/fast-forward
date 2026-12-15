@@ -602,7 +602,7 @@ Pan uses a constant-power law with unity gain on both channels at centre; solo o
 so a muted track still plays when soloed. Post-fader sends route several tracks to a shared effect
 return in both playback and renders.
 
-The master limiter is on by default and caps sample peaks at -1 dBFS. In `fast-forward measure --json`,
+The master limiter is on by default and caps true peaks at -1.0 dBTP. In `fast-forward measure --json`,
 `limiter_reduction_db` shows the largest reduction (0 if none). Use `fast-forward master limiter off` to
 hear the raw sum. `fast-forward measure --track t1` measures before the master. Live playback has 1 ms of
 lookahead delay; renders remove it. The live metronome is added after the limiter. Project files

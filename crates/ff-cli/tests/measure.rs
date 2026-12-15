@@ -375,6 +375,7 @@ fn loud_mix_is_limited_in_the_measurement_and_wav() {
     }
     let limited = project(dir, &["measure"]);
     assert!(limited["peak_dbfs"].as_f64().unwrap() <= -1.0);
+    assert!(limited["true_peak_dbtp"].as_f64().unwrap() <= -1.0);
     assert_eq!(limited["clipped_samples"], 0);
     assert!(limited["limiter_reduction_db"].as_f64().unwrap() < 0.0);
     let track = project(dir, &["measure", "--track", "t1"]);
@@ -393,6 +394,9 @@ fn loud_mix_is_limited_in_the_measurement_and_wav() {
         wav.samples::<f32>()
             .all(|sample| f64::from(sample.unwrap().abs()) <= ceiling)
     );
+    let export: Value =
+        serde_json::from_slice(&run(dir, &["audio", "measure", "limited.wav", "--json"])).unwrap();
+    assert!(export["true_peak_dbtp"].as_f64().unwrap() <= -1.0);
     project(dir, &["master", "limiter", "off"]);
     let raw = project(dir, &["measure"]);
     assert_eq!(raw["limiter_reduction_db"], 0.0);
