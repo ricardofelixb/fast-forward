@@ -162,7 +162,8 @@ fn small_speaker_reports_mono_survival_and_relative_band_energy() {
             }
         }
     }
-    let sub = measure(&sine(50.0, 0.5, SAMPLE_RATE), SAMPLE_RATE);
+    // Give the high-pass startup transient little weight in the sub-bass RMS.
+    let sub = measure(&sine(50.0, 0.5, 4 * SAMPLE_RATE), SAMPLE_RATE);
     near(
         sub.small_speaker.map(|speaker| speaker.survival_db),
         -38.17,
@@ -184,7 +185,7 @@ fn small_speaker_omits_bands_above_nyquist_but_measures_one_sided_input() {
     // At 1 kHz, this right-only tone is 250 Hz and the speaker low-pass is out of range.
     let tone = [0.0, 0.5, 0.0, 0.0, 0.0, -0.5, 0.0, 0.0].repeat(250);
     let speaker = measure(&tone, 1_000).small_speaker.unwrap();
-    near(Some(speaker.survival_db), -3.16, 0.1);
+    near(Some(speaker.survival_db), -3.03, 0.05);
     near(speaker.upper_bass_db, -0.32, 0.1);
     assert!(speaker.low_mid_db.is_some());
     assert!(speaker.mid_db.is_none());

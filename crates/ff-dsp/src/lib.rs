@@ -52,7 +52,7 @@ pub use instrument::hosted::unavailable as clap_unavailable;
 use instrument::{Instrument, hosted::Hosted};
 pub use key::{Chroma, KeyEstimate, MIN_KEY_CONFIDENCE, chroma, estimate_key};
 pub use master::Master;
-pub use measure::{Measurement, measure};
+pub use measure::{Measurement, SmallSpeakerMeasurement, measure};
 use meter::Peak;
 pub use meter::{
     METER_FLOOR_DBFS, METER_SLOTS, METER_STAGE_SLOTS, MeterBank, MeterFrame, MeterKey,

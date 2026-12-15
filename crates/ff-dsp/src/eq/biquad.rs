@@ -3,6 +3,9 @@ use std::f64::consts::TAU;
 use super::{EqBand, EqBandKind};
 use crate::master::volume_gain_f64;
 
+/// Fourth-order Butterworth pole Qs, ordered from least to most resonant.
+pub(crate) const BUTTERWORTH_4_Q: [f64; 2] = [0.541_196_10, 1.306_562_96];
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Coefficients {
     b: [f64; 3],
@@ -44,7 +47,7 @@ impl Coefficients {
         Self::pass_with_factor(hz, rate, std::f64::consts::FRAC_1_SQRT_2, highpass)
     }
 
-    pub(super) fn pass(hz: f64, rate: f64, q: f64, highpass: bool) -> Self {
+    pub(crate) fn pass(hz: f64, rate: f64, q: f64, highpass: bool) -> Self {
         Self::pass_with_factor(hz, rate, (2.0 * q).recip(), highpass)
     }
 
@@ -110,16 +113,24 @@ impl Section {
     }
 
     pub(crate) fn process(&mut self, input: [f64; 2]) -> [f64; 2] {
-        let Some(Coefficients { b, a }) = self.coefficients else {
+        let Some(coefficients) = self.coefficients else {
             return input;
         };
-        std::array::from_fn(|ch| {
-            let [s1, s2] = self.state[ch];
-            let x = input[ch];
-            let y = b[0] * x + s1;
-            self.state[ch] = [b[1] * x - a[0] * y + s2, b[2] * x - a[1] * y].map(flush_tiny);
-            y
-        })
+        std::array::from_fn(|ch| self.step(ch, input[ch], coefficients))
+    }
+
+    pub(crate) fn process_mono(&mut self, input: f64) -> f64 {
+        match self.coefficients {
+            Some(coefficients) => self.step(0, input, coefficients),
+            None => input,
+        }
+    }
+
+    fn step(&mut self, ch: usize, x: f64, Coefficients { b, a }: Coefficients) -> f64 {
+        let [s1, s2] = self.state[ch];
+        let y = b[0] * x + s1;
+        self.state[ch] = [b[1] * x - a[0] * y + s2, b[2] * x - a[1] * y].map(flush_tiny);
+        y
     }
 }
 

@@ -29,7 +29,7 @@ mod transition;
 
 use std::{f64::consts::TAU, fmt};
 
-use biquad::{Coefficients, Section};
+use biquad::{BUTTERWORTH_4_Q, Coefficients, Section};
 use transition::{History, Replay, Transition};
 
 use crate::{effects::Stereo, frames};
@@ -362,7 +362,7 @@ impl EqBand {
             // Butterworth pole Qs, ordered from least to most resonant.
             let qs: &[f64] = match slope_db {
                 12 => &[std::f64::consts::FRAC_1_SQRT_2],
-                24 => &[0.541_196_10, 1.306_562_96],
+                24 => &BUTTERWORTH_4_Q,
                 48 => &[0.509_795_58, 0.601_344_89, 0.899_976_22, 2.562_915_45],
                 _ => return Err(EqError::Slope(index)),
             };
