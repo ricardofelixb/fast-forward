@@ -749,8 +749,12 @@ pub(crate) fn mix_lufs(
 ) -> Option<f64> {
     let (render, _) =
         scoped_render(project, path, (None, None, None), from, Some(to), Some(0.0)).ok()?;
-    let reading = render.try_measure().ok()?;
-    (!reading.silent).then_some(reading.lufs).flatten()
+    // The measurement leaves LUFS unset for silence or clips under 400 ms.
+    render
+        .try_measure()
+        .ok()?
+        .lufs
+        .filter(|lufs| lufs.is_finite())
 }
 
 fn scoped_render(

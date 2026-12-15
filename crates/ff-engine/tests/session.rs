@@ -168,15 +168,32 @@ fn ab_match_tracks_b_edits_without_changing_offline_measurements() {
     assert_eq!(run("ab status", &[])["match_gain_db"], 12.0);
     run("track mute", &["t1", "on"]);
     assert_eq!(run("ab status", &[])["match_gain_db"], 0.0);
-    assert_eq!(run("ab match", &["off"])["loudness_match"], false);
-    run("ab match", &["on"]);
-    run("ab keep", &[]);
+    run("track mute", &["t1", "off"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 12.0);
+    let disabled = run("ab match", &["off"]);
+    assert_eq!(disabled["loudness_match"], false);
+    assert_eq!(disabled["match_gain_db"], Value::Null);
+    assert_eq!(run("ab match", &["on"])["match_gain_db"], 12.0);
+    assert_eq!(run("ab keep", &[])["match_gain_db"], Value::Null);
     assert_eq!(run("status", &[])["ab"], Value::Null);
     run("ab start", &["Discard"]);
     assert_eq!(run("ab status", &[])["loudness_match"], false);
-    run("ab match", &["on"]);
-    run("ab discard", &[]);
+    run("track volume", &["t1", "0"]);
+    assert_eq!(run("ab match", &["on"])["match_gain_db"], -12.0);
+    assert_eq!(run("ab discard", &[])["match_gain_db"], Value::Null);
     assert_eq!(run("status", &[])["ab"], Value::Null);
+}
+
+#[test]
+fn ab_match_uses_no_trim_for_a_song_under_400_ms() {
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("track add", &["lead"]);
+    run("clip add", &["t1", "0", "0.5"]);
+    run("note add", &["t1", "C4", "0", "0.25"]);
+    run("ab start", &["Short song"]);
+    run("track volume", &["t1", "-6"]);
+    assert_eq!(run("ab match", &["on"])["match_gain_db"], 0.0);
 }
 
 #[test]
