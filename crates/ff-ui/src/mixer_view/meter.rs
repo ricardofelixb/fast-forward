@@ -22,12 +22,7 @@ impl StereoMeter {
     }
 
     pub(crate) fn peak_label(&self) -> String {
-        let peak = self.levels[0].max(self.levels[1]);
-        if peak > METER_FLOOR_DBFS {
-            format!("{peak:.1} dBFS")
-        } else {
-            "-inf".into()
-        }
+        peak_label(self.levels[0].max(self.levels[1]))
     }
 
     pub(crate) fn draw(
@@ -100,6 +95,15 @@ impl StereoMeter {
                 color,
             );
         }
+    }
+}
+
+pub(super) fn peak_label(peak: f32) -> String {
+    if peak > METER_FLOOR_DBFS {
+        let peak = super::zero_rounded_db(f64::from(peak));
+        format!("{peak:.1} dBFS")
+    } else {
+        "-inf".into()
     }
 }
 

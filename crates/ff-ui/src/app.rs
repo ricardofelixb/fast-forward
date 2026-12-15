@@ -593,6 +593,10 @@ impl App {
                         (selected, self.focus == Focus::Mixer),
                     )
                 });
+            if let Some(id) = input.clear_peak {
+                self.peak_marks.clear_hold(&id, &self.meter_frame);
+                ui.ctx().request_repaint();
+            }
             if let Some(id) = input.selected {
                 self.select_strip(project, &id);
                 // Opening Detail on a control click can move the control before the second click.
@@ -2104,6 +2108,7 @@ impl App {
             }
             self.last_selected = self.last_selected.and_then(rebind);
             self.timeline.clear_clipboard();
+            self.peak_marks = LiveMeters::default();
         } else if let Some((previous, _)) = &self.selection_snapshot
             && !Arc::ptr_eq(previous, &project)
             && previous

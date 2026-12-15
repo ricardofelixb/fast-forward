@@ -1,17 +1,23 @@
 use egui::{
-    Align, Align2, Color32, Label, Layout, Rect, Response, Role, ScrollArea, Sense, Shape, Stroke,
-    StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
+    Align, Align2, Color32, Label, Layout, PointerButton, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, pos2, vec2,
 };
 use ff_core::{Master, Project, Return, Track};
 
-use crate::{Palette, keys::MixerKey, live_meters::MeterView, piano_roll::outline};
+use crate::{
+    Palette,
+    keys::MixerKey,
+    live_meters::{MeterView, paint_reduction},
+    patch_panel::pill::paint_frame,
+    piano_roll::outline,
+};
 
 mod controls;
 mod meter;
 mod pointer;
 pub(crate) use controls::{Control, step_pan};
 pub(crate) use meter::StereoMeter;
-use meter::{Fader, paint_scale};
+use meter::{Fader, paint_scale, peak_label};
 use pointer::{Drag, MixerInput, PrimaryClick, pill_height};
 
 const STRIP_CHARS: f32 = 12.0;
@@ -144,7 +150,7 @@ impl Mixer {
         let line = ui.text_style_height(&TextStyle::Monospace);
         let sends = f32::from(u16::try_from(project.returns().len().max(1)).unwrap_or(u16::MAX));
         let controls = (sends + 3.0) * (pill_height(ui) + 2.0);
-        let meter_height = (height - 3.0 * line - controls - 16.0).max(90.0);
+        let meter_height = (height - 2.0 * line - pill_height(ui) - controls - 18.0).max(90.0);
         ScrollArea::vertical()
             .auto_shrink([false; 2])
             .show(ui, |ui| {
@@ -253,12 +259,12 @@ impl StripPaint<'_> {
                 };
                 text(ui, strip.id());
                 text(ui, name);
-                self.meter(
-                    ui,
-                    strip,
-                    width,
-                    is_selected || matches!(strip, Strip::Master(_)),
-                );
+                let reduction = match strip {
+                    Strip::Master(master) if master.limiter => self.meters.visible_reduction(),
+                    _ => None,
+                };
+                let master = matches!(strip, Strip::Master(_));
+                self.meter(ui, strip, width, is_selected || master, reduction);
 
                 ui.horizontal(|ui| {
                     ui.set_opacity(opacity);
@@ -290,9 +296,7 @@ impl StripPaint<'_> {
                             row = send;
                         }
                     }
-                } else if matches!(strip, Strip::Master(_))
-                    && let Some(db) = self.meters.visible_reduction()
-                {
+                } else if let Some(db) = reduction {
                     text(ui, format!("{db:.1} dB"));
                 }
                 row
@@ -305,6 +309,7 @@ impl StripPaint<'_> {
             );
         }
         if self.input.selected.is_none()
+            && self.input.clear_peak.is_none()
             && ui.is_enabled()
             && pane.response.contains_pointer()
             && ui.input(|i| i.pointer.primary_clicked())
@@ -331,9 +336,50 @@ impl StripPaint<'_> {
         rect
     }
 
-    fn meter(&mut self, ui: &mut Ui, strip: Strip<'_>, width: f32, numbers: bool) {
+    fn peak_box(&mut self, ui: &mut Ui, strip: Strip<'_>, width: f32) {
+        let (rect, response) = ui.allocate_exact_size(
+            vec2((width - 10.0).max(0.0), pill_height(ui)),
+            Sense::click(),
+        );
+        response.widget_info(|| {
+            WidgetInfo::labeled(
+                Role::Button,
+                response.enabled(),
+                format!("Clear peak hold for {}", strip.id()),
+            )
+        });
+        let mut db = self.meters.held_peak(strip.id());
+        if response.clicked_by(PointerButton::Primary) {
+            self.input.clear_peak = Some(strip.id().to_owned());
+            db = ff_dsp::METER_FLOOR_DBFS;
+        }
+        let color = if db > 0.0 {
+            ui.painter().rect_filled(rect, 0, self.palette.red);
+            self.palette.on(self.palette.red)
+        } else {
+            paint_frame(ui, &response, self.palette, false);
+            self.palette.dark_foreground
+        };
+        ui.put(
+            rect.shrink2(vec2(2.0, 1.0)),
+            Label::new(RichText::new(peak_label(db)).color(color))
+                .truncate()
+                .halign(Align::Center)
+                .selectable(false),
+        );
+        response.on_hover_text("Peak hold · click to clear");
+    }
+
+    fn meter(
+        &mut self,
+        ui: &mut Ui,
+        strip: Strip<'_>,
+        width: f32,
+        numbers: bool,
+        reduction: Option<f32>,
+    ) {
         let meter = self.meters.stereo(strip.id());
-        text(ui, meter.peak_label());
+        self.peak_box(ui, strip, width);
         ui.add_space(3.0);
         let (body, _) = ui.allocate_exact_size(vec2(width, self.meter_height), Sense::hover());
         let fader = Fader {
@@ -353,6 +399,12 @@ impl StripPaint<'_> {
             numbers && width >= 75.0,
             self.palette,
         );
+        if matches!(strip, Strip::Master(_)) {
+            let gr = stereo
+                .with_min_x(stereo.left() - 10.0)
+                .with_max_x(stereo.left() - 4.0);
+            paint_reduction(ui.painter(), gr, reduction, self.palette);
+        }
         self.mixer.fader(ui, strip, fader, self.input, self.palette);
         ui.add_space(4.0);
     }
@@ -498,7 +550,7 @@ mod tests {
                     .shapes
                     .iter()
                     .filter(|item| {
-                        matches!(&item.shape, Shape::Rect(rect) if rect.fill == color && rect.rect.height() > 20.0)
+                        matches!(&item.shape, Shape::Rect(rect) if rect.fill == color && rect.rect.height() > 20.0 && rect.rect.width() > 6.0)
                     })
                     .count(),
                 1

@@ -1,4 +1,4 @@
-//! Falling peak marks and stopped meter repaint timing.
+//! Falling peak marks, latched peak history, and stopped meter repaint timing.
 
 use std::time::Duration;
 
@@ -14,8 +14,8 @@ pub(crate) const REPAINT_INTERVAL: Duration = Duration::from_millis(33);
 /// Bounded peak history for views of the same sampled meter frame.
 #[derive(Debug)]
 pub struct LiveMeters {
-    strips: [Option<(MeterKey, [f32; 2])>; METER_SLOTS],
-    master: [f32; 2],
+    strips: [Option<(MeterKey, Peaks)>; METER_SLOTS],
+    master: Peaks,
     last_time: Option<f64>,
 }
 
@@ -23,7 +23,7 @@ impl Default for LiveMeters {
     fn default() -> Self {
         Self {
             strips: [None; METER_SLOTS],
-            master: FLOOR,
+            master: Peaks::default(),
             last_time: None,
         }
     }
@@ -35,18 +35,18 @@ impl LiveMeters {
         let elapsed = self.last_time.replace(time).map_or(0.0, |last| time - last);
         #[expect(clippy::cast_possible_truncation, reason = "meter levels use f32")]
         let decay = (elapsed.max(0.0) * DECAY_DB_PER_SECOND) as f32;
-        self.master = falling(self.master, frame.level("master"), decay);
-        let mut active = visible(self.master) || frame.visible_reduction().is_some();
+        self.master.update(frame.level("master"), decay);
+        let mut active = visible(self.master.falling) || frame.visible_reduction().is_some();
         let mut strips = [None; METER_SLOTS];
         for (index, (key, levels)) in frame.strips().enumerate() {
             // Look up moved strips in the previous frame; never give a new strip
             // the peak mark left behind by the old occupant of its position.
-            let previous = self.strips[index]
+            let mut peaks = self.strips[index]
                 .filter(|(old, _)| *old == key)
-                .map_or_else(|| self.strip_peak(key), |(_, peak)| peak);
-            let peak = falling(previous, levels, decay);
-            active |= visible(peak);
-            strips[index] = Some((key, peak));
+                .map_or_else(|| self.strip_peaks(key), |(_, peaks)| peaks);
+            peaks.update(levels, decay);
+            active |= visible(peaks.falling);
+            strips[index] = Some((key, peaks));
         }
         self.strips = strips;
         active.then_some(REPAINT_INTERVAL)
@@ -54,10 +54,20 @@ impl LiveMeters {
 
     /// Peak marks in dBFS for a track, return, or `master`. Hidden marks are at the floor.
     pub fn peak_dbfs(&self, id: &str) -> [f32; 2] {
+        self.peaks(id).falling
+    }
+
+    pub(crate) fn clear_hold(&mut self, id: &str, frame: &MeterFrame) {
         if id == "master" {
-            self.master
-        } else {
-            MeterKey::from_id(id).map_or(FLOOR, |key| self.strip_peak(key))
+            self.master.clear(frame.level(id));
+        } else if let Some(key) = MeterKey::from_id(id)
+            && let Some((_, peaks)) = self
+                .strips
+                .iter_mut()
+                .flatten()
+                .find(|(old, _)| *old == key)
+        {
+            peaks.clear(frame.level(id));
         }
     }
 
@@ -87,12 +97,56 @@ impl LiveMeters {
         }
     }
 
-    fn strip_peak(&self, key: MeterKey) -> [f32; 2] {
+    fn peaks(&self, id: &str) -> Peaks {
+        if id == "master" {
+            self.master
+        } else {
+            MeterKey::from_id(id).map_or_else(Peaks::default, |key| self.strip_peaks(key))
+        }
+    }
+
+    fn strip_peaks(&self, key: MeterKey) -> Peaks {
         self.strips
             .iter()
             .map_while(|slot| *slot)
             .find(|(old, _)| *old == key)
-            .map_or(FLOOR, |(_, peak)| peak)
+            .map_or_else(Peaks::default, |(_, peaks)| peaks)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Peaks {
+    falling: [f32; 2],
+    held: f32,
+    cleared: Option<[u32; 2]>,
+}
+
+impl Default for Peaks {
+    fn default() -> Self {
+        Self {
+            falling: FLOOR,
+            held: METER_FLOOR_DBFS,
+            cleared: None,
+        }
+    }
+}
+
+impl Peaks {
+    fn update(&mut self, sample: [f32; 2], decay: f32) {
+        let levels = sample.map(dbfs);
+        for (mark, db) in self.falling.iter_mut().zip(levels) {
+            *mark = (*mark - decay).max(db).max(METER_FLOOR_DBFS);
+        }
+        if self.cleared != Some(sample.map(f32::to_bits)) {
+            self.cleared = None;
+            self.held = self.held.max(levels[0]).max(levels[1]);
+        }
+    }
+
+    fn clear(&mut self, sample: [f32; 2]) {
+        self.held = METER_FLOOR_DBFS;
+        // Reading the same snapshot on the next UI frame must not immediately undo the click.
+        self.cleared = Some(sample.map(f32::to_bits));
     }
 }
 
@@ -115,6 +169,16 @@ impl<'a> MeterView<'a> {
         )
     }
 
+    pub(crate) fn held_peak(self, id: &str) -> f32 {
+        self.peaks.map_or_else(
+            || {
+                let [left, right] = self.frame.level(id).map(dbfs);
+                left.max(right)
+            },
+            |peaks| peaks.peaks(id).held,
+        )
+    }
+
     pub(crate) fn visible_reduction(self) -> Option<f32> {
         self.frame.visible_reduction()
     }
@@ -124,12 +188,17 @@ pub(crate) fn dbfs(peak: f32) -> f32 {
     20.0 * peak.log10()
 }
 
-fn falling(previous: [f32; 2], levels: [f32; 2], decay: f32) -> [f32; 2] {
-    std::array::from_fn(|channel| {
-        (previous[channel] - decay)
-            .max(dbfs(levels[channel]))
-            .max(METER_FLOOR_DBFS)
-    })
+pub(crate) fn paint_reduction(
+    painter: &Painter,
+    rect: Rect,
+    reading: Option<f32>,
+    palette: &Palette,
+) {
+    painter.rect_filled(rect, 0, palette.selection);
+    if let Some(db) = reading {
+        let height = rect.height() * (-db / 24.0).clamp(0.0, 1.0);
+        painter.rect_filled(rect.with_max_y(rect.top() + height), 0, palette.yellow);
+    }
 }
 
 fn visible(peak: [f32; 2]) -> bool {

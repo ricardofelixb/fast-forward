@@ -16,6 +16,7 @@ pub(crate) struct MixerInput {
     pub(super) control_clicked: bool,
     pub(crate) selected: Option<String>,
     pub(crate) inspect: bool,
+    pub(crate) clear_peak: Option<String>,
     pub(crate) commands: Vec<Command>,
 }
 

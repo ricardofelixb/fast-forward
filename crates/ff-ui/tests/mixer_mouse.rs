@@ -111,11 +111,11 @@ fn arrangement_selection_reveals_and_tints_a_strip_without_moving_master() {
     let palette = ff_ui::Palette::default();
     let tint = palette.mix(palette.track_colour("t12"), 0.16);
     assert!(ui.output().shapes.iter().any(|item| {
-        matches!(&item.shape, egui::Shape::Rect(rect)
+        matches!(&item.shape, Shape::Rect(rect)
             if rect.rect.contains(selected) && rect.fill == tint && rect.rect.height() > 90.0)
     }));
     assert!(!ui.output().shapes.iter().any(|item| {
-        matches!(&item.shape, egui::Shape::Rect(rect)
+        matches!(&item.shape, Shape::Rect(rect)
             if rect.rect.contains(selected) && rect.stroke.color == palette.accent())
     }));
 }
