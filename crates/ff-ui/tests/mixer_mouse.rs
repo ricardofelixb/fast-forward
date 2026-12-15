@@ -66,6 +66,56 @@ fn scroll(ui: &mut Window, pos: Pos2, notches: f32) {
 }
 
 #[test]
+fn arrangement_selection_reveals_and_tints_a_strip_without_moving_master() {
+    let handle = session();
+    for _ in 0..11 {
+        execute(&handle, "track add", &[]);
+    }
+    let mut ui = mixer(&handle);
+    let master = control(&ui, "Output", 0);
+    let first = control(&ui, "t1", 0);
+    point(&mut ui, first);
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(-23.0, 0.0),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: MouseWheelSource::Trackpad,
+    });
+    for _ in 0..12 {
+        ui.step();
+    }
+    let moved = control(&ui, "t1", 0);
+    assert!(moved.x < first.x && moved.x > first.x - 40.0);
+    assert_eq!(control(&ui, "Output", 0), master);
+
+    // Tab returns to Arrangement, where Down selects the next track.
+    ui.key_press(Key::Tab);
+    ui.step();
+    for _ in 0..11 {
+        ui.key_press(Key::ArrowDown);
+        ui.step();
+    }
+    for _ in 0..20 {
+        ui.step();
+    }
+    assert_eq!(handle.status().armed.as_deref(), Some("t12"));
+    let selected = control(&ui, "t12", 0);
+    assert!(selected.x > first.x && selected.x < master.x);
+    assert_eq!(control(&ui, "Output", 0), master);
+    let palette = ff_ui::Palette::default();
+    let tint = palette.mix(palette.track_colour("t12"), 0.16);
+    assert!(ui.output().shapes.iter().any(|item| {
+        matches!(&item.shape, egui::Shape::Rect(rect)
+            if rect.rect.contains(selected) && rect.fill == tint && rect.rect.height() > 90.0)
+    }));
+    assert!(!ui.output().shapes.iter().any(|item| {
+        matches!(&item.shape, egui::Shape::Rect(rect)
+            if rect.rect.contains(selected) && rect.stroke.color == palette.accent())
+    }));
+}
+
+#[test]
 fn previews_a_fader_and_pan_locally_then_commits_on_release() {
     let handle = session();
     let mut ui = mixer(&handle);
