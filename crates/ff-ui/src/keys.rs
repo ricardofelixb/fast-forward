@@ -530,8 +530,8 @@ const TIMELINE_KEYS: &[TimelineBinding] = {
         ),
         TimelineBinding(
             Modifiers::NONE,
-            &[(Key::D, S::MuteClips)],
-            ("D", "Disable / enable selected clips"),
+            &[(Key::Num0, S::MuteClips)],
+            ("0", "Disable / enable selected clips"),
             &["clip mute"],
         ),
         TimelineBinding(

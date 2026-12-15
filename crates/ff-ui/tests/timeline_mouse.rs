@@ -676,7 +676,7 @@ fn shift_selected_clips_keep_timing_and_track_gaps_when_cut_and_pasted() {
     click(&mut ui, upper, PointerButton::Primary, 1);
     ui.event(Event::ModifiersChanged(Modifiers::NONE));
     let base = handle.status().undo_depth;
-    ui.key_press(Key::D);
+    ui.key_press(Key::Num0);
     ui.step();
     for id in ["c1", "c2"] {
         assert!(handle.snapshot().clip(id).unwrap().1.muted());
@@ -799,8 +799,8 @@ fn time_range_ctrl_e_splits_both_edges_and_selects_the_slices() {
         assert_eq!(clips[2].end(), Ticks::try_from(12.0).unwrap());
     }
 
-    // The newly split middle slices are now selected, so D mutes only them.
-    ui.key_press(Key::D);
+    // The newly split middle slices are now selected, so 0 mutes only them.
+    ui.key_press(Key::Num0);
     ui.step();
     let project = handle.snapshot();
     for track_id in ["t1", "t2"] {
@@ -833,10 +833,10 @@ fn time_range_delete_and_mute_operate_only_on_the_selected_slice_in_one_undo_ste
     let from = pos2(bar.left() + bar.width() + 2.0, y);
     let to = pos2(bar.left() + 2.0 * bar.width() + 2.0, y);
 
-    // D isolates [4, 8) and mutes only that slice in one undo step.
+    // 0 isolates [4, 8) and mutes only that slice in one undo step.
     begin_drag(&mut ui, from, to);
     release(&mut ui, to);
-    ui.key_press(Key::D);
+    ui.key_press(Key::Num0);
     ui.step();
     assert_eq!(handle.status().undo_depth, base + 1);
     {
@@ -847,8 +847,8 @@ fn time_range_delete_and_mute_operate_only_on_the_selected_slice_in_one_undo_ste
         assert!(clips[1].muted());
         assert!(!clips[2].muted());
     }
-    // Pressing D again unmutes the slice cleanly.
-    ui.key_press(Key::D);
+    // Pressing 0 again unmutes the slice cleanly.
+    ui.key_press(Key::Num0);
     ui.step();
     assert!(!handle.snapshot().track("t1").unwrap().clips()[1].muted());
     ui.key_press_modifiers(Modifiers::CTRL, Key::Z);

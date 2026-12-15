@@ -28,7 +28,7 @@ fn automation_mode_consumes_clip_edits_until_escape() {
     let undo = handle.status().undo_depth;
 
     press(&mut ui, Key::Delete);
-    press(&mut ui, Key::D);
+    press(&mut ui, Key::Num0);
     ui.key_press_modifiers(Modifiers::SHIFT, Key::ArrowRight);
     ui.step();
     assert_eq!(handle.status().undo_depth, undo);
