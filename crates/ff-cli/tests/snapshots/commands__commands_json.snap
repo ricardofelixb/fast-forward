@@ -807,6 +807,83 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward ab start 'Tame the drums'",
+      "group": "ab",
+      "kind": "session",
+      "name": "ab start",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Comparison title; required for a new comparison",
+          "max": null,
+          "min": null,
+          "name": "title",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Bookmark the original mix or resume editing B",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward ab switch a",
+      "group": "ab",
+      "kind": "session",
+      "name": "ab switch",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Side to hear; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "side",
+          "required": false,
+          "type": "one_of",
+          "unit": null,
+          "values": [
+            "a",
+            "b"
+          ]
+        }
+      ],
+      "summary": "Audition A or B without stopping playback",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward ab keep",
+      "group": "ab",
+      "kind": "session",
+      "name": "ab keep",
+      "needs_app": true,
+      "params": [],
+      "summary": "Keep B as one undo step",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward ab discard",
+      "group": "ab",
+      "kind": "session",
+      "name": "ab discard",
+      "needs_app": true,
+      "params": [],
+      "summary": "Discard B and restore the original mix",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward ab status --json",
+      "group": "ab",
+      "kind": "session",
+      "name": "ab status",
+      "needs_app": true,
+      "params": [],
+      "summary": "Show the live comparison and its active side",
+      "undoable": false
+    },
+    {
       "example": "fast-forward audio info drums/kick.wav --json",
       "group": "audio",
       "kind": "query",

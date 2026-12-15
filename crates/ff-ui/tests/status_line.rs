@@ -88,6 +88,7 @@ fn row() -> Harness<'static, Status> {
         project_path: Some("not-the-name.ffp".into()),
         revision: 1,
         dirty: true,
+        ab: None,
         undo_depth: 1,
         redo_depth: 0,
         pid: 0,

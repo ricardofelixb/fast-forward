@@ -28,6 +28,77 @@ fn connect(socket: &Path) -> BufReader<UnixStream> {
 }
 
 #[test]
+fn comparison_guards_are_shared_by_clients_and_discard_preserves_history() {
+    let runtime = tempfile::tempdir().unwrap();
+    let file = runtime.path().join("song.ffp");
+    let socket = runtime.path().join("ff.sock");
+    fs::set_permissions(runtime.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    let session = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let server = Server::bind(&socket).unwrap();
+    let serving = thread::spawn(move || server.run(&session));
+    let mut agent = connect(&socket);
+    let mut listener = connect(&socket);
+    let save = json!({"cmd":"save", "args":{"file":file}}).to_string();
+    let open = json!({"cmd":"open", "args":{"file":file}}).to_string();
+    assert_eq!(exchange(&mut agent, r#"{"cmd":"track add"}"#)["ok"], true);
+    assert_eq!(exchange(&mut agent, &save)["ok"], true);
+    let original = fs::read(&file).unwrap();
+    let start = r#"{"cmd":"ab start","args":{"title":"Review"}}"#;
+    assert_eq!(exchange(&mut agent, start)["ok"], true);
+    let status = exchange(&mut listener, r#"{"cmd":"status"}"#);
+    assert_eq!(status["result"]["ab"], json!({"title":"Review","side":"b"}));
+    assert_eq!(status["result"]["dirty"], true);
+    for (request, code) in [
+        (&*save, "ab_open"),
+        (&*open, "unsaved_changes"),
+        (r#"{"cmd":"quit"}"#, "unsaved_changes"),
+    ] {
+        let reply = exchange(&mut listener, request);
+        assert_eq!(reply["error"]["code"], code);
+        assert!(reply["error"]["hint"].as_str().unwrap().contains("ab keep"));
+    }
+    assert_eq!(exchange(&mut agent, r#"{"cmd":"track add"}"#)["ok"], true);
+    assert_eq!(
+        exchange(&mut listener, r#"{"cmd":"ab discard"}"#)["ok"],
+        true
+    );
+    let status = exchange(&mut agent, r#"{"cmd":"status"}"#);
+    assert_eq!(status["result"]["ab"], Value::Null);
+    assert_eq!(status["result"]["dirty"], false);
+    assert_eq!(status["result"]["undo_depth"], 1);
+    assert_eq!(exchange(&mut agent, r#"{"cmd":"undo"}"#)["ok"], true);
+    assert_eq!(
+        exchange(&mut agent, r#"{"cmd":"track list"}"#)["result"]["tracks"],
+        json!([])
+    );
+    assert_eq!(exchange(&mut agent, start)["ok"], true);
+    let discard_open = json!({"cmd":"open", "args":{"file":file,"discard":true}});
+    assert_eq!(
+        exchange(&mut listener, &discard_open.to_string())["ok"],
+        true
+    );
+    assert_eq!(
+        exchange(&mut agent, r#"{"cmd":"status"}"#)["result"]["ab"],
+        Value::Null
+    );
+    assert_eq!(fs::read(file).unwrap(), original);
+    assert_eq!(exchange(&mut agent, start)["ok"], true);
+    assert_eq!(
+        exchange(&mut listener, r#"{"cmd":"quit","args":{"force":true}}"#)["ok"],
+        true
+    );
+    serving.join().unwrap().unwrap();
+}
+
+#[test]
 fn stale_socket_permissions_and_clients_share_one_ordered_project() {
     let runtime = tempfile::tempdir().unwrap();
     let dir = runtime.path().join("fast-forward");

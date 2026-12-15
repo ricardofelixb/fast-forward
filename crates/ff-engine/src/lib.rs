@@ -26,7 +26,7 @@ pub use controller::{
 pub use edits::{execute_batch, execute_edit};
 pub use folders::music_folder;
 pub use session::{
-    HumBindingChange, HumMode, HumReason, HumStatus, Session, SessionHandle, Status,
+    AbStatus, HumBindingChange, HumMode, HumReason, HumStatus, Session, SessionHandle, Status,
 };
 
 use ff_core::{Command, CommandError};

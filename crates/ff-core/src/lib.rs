@@ -31,8 +31,9 @@ pub use model::{
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{
-    Argument, CLIP_GAIN, CLIP_LOOPS, CLIP_PITCH_CENTS, Command, CommandSpec, Kind, LIMITER_GAIN,
-    OUTPUT_BUFFER_FRAMES, PAN, ParamSpec, ParamType, PreparedClapEdit, TEMPO, VOLUME, registry,
+    AbSide, Argument, CLIP_GAIN, CLIP_LOOPS, CLIP_PITCH_CENTS, Command, CommandSpec, Kind,
+    LIMITER_GAIN, OUTPUT_BUFFER_FRAMES, PAN, ParamSpec, ParamType, PreparedClapEdit, TEMPO, VOLUME,
+    registry,
 };
 pub use scale::{
     Mode, PitchSet, Relation, Root, Round, Scale, pitch_name, shift_label, split_shift,

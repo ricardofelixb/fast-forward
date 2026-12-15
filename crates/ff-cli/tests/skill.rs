@@ -392,6 +392,7 @@ fn skill_session_prints_the_linked_guide() {
             "Check a Komplete Kontrol keyboard",
             "Record the user's playing",
             "Stay in step",
+            "Leave mix edits ready for A/B review",
             "Save without discarding work",
             "Work on disk",
             "Worked example: Edit a live song",
@@ -430,6 +431,22 @@ fn skill_session_runs_the_documented_live_edit() {
             before["undo_depth"].as_u64().unwrap() + 2
         );
         assert_eq!(after["dirty"], false);
+
+        assert_eq!(
+            run(root, &["ab", "start", "Review mix"]),
+            "A/B: Review mix. Auditioning B.\n"
+        );
+        let switched: Value =
+            serde_json::from_str(&run(root, &["ab", "switch", "--json"])).unwrap();
+        assert_eq!(
+            switched,
+            serde_json::json!({"active":true,"title":"Review mix","side":"a"})
+        );
+        let blocked = fast_forward(root, &["save", "--json"]).output().unwrap();
+        assert_eq!(blocked.status.code(), Some(1));
+        let error: Value = serde_json::from_slice(&blocked.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "ab_open");
+        assert_eq!(run(root, &["ab", "discard"]), "Restored A.\n");
     })
     .unwrap();
     let live: Value = serde_json::from_str(&replies["fast-forward state --json"]).unwrap();
