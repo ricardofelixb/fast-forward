@@ -521,6 +521,7 @@ impl LiveEngine {
         );
         self.stop_hosted();
         mem::swap(&mut self.state, &mut *state);
+        self.audition_gain = Ramp::new([1.0]);
         self.capture.discard_previews();
         self.click.silence();
         self.click.sync(&self.state.transport);
@@ -1203,6 +1204,7 @@ impl EngineInput {
     /// Replaces the live project and clears any audition.
     pub fn reset(&mut self, project: &Project) {
         self.audition_waiting = None;
+        self.audition_trim_db = 0.0;
         self.finish_recording();
         let snapshot = self.snapshot(project);
         self.pending
