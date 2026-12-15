@@ -1483,6 +1483,7 @@ impl Project {
             | Command::Redo
             | Command::AbStart { .. }
             | Command::AbSwitch { .. }
+            | Command::AbMatch { .. }
             | Command::AbKeep
             | Command::AbDiscard
             | Command::AbStatus

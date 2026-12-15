@@ -89,6 +89,7 @@ fn all_ab_commands_refuse_disk_mode() {
     for ab in [
         &["start", "Mix"][..],
         &["switch", "a"],
+        &["match", "on"],
         &["keep"],
         &["discard"],
         &["status"],

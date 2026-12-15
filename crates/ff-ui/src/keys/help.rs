@@ -4,8 +4,9 @@ use egui::{
 };
 
 use super::{
-    AUTOMATION_KEYS, AUTOMATION_MODE_KEYS, Action, HUM_KEY, HelpRow, KEYBOARD_MIDI_KEY, KEYS,
-    MIXER_KEYS, PATCH_KEYS, PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS, TRACK_KEYS,
+    AB_SWITCH_KEY, AUTOMATION_KEYS, AUTOMATION_MODE_KEYS, Action, HUM_KEY, HelpRow,
+    KEYBOARD_MIDI_KEY, KEYS, MIXER_KEYS, PATCH_KEYS, PICKER_KEYS, SETTINGS_KEY, TIMELINE_KEYS,
+    TRACK_KEYS,
 };
 
 const TIMELINE_POINTER: &[HelpRow] = &[
@@ -114,6 +115,7 @@ fn sections(char_width: f32) -> [Section; 7] {
                 .map(|b| b.2)
                 .chain([
                     SETTINGS_KEY.2,
+                    AB_SWITCH_KEY.2,
                     ("Tab", "Focus next visible panel"),
                     ("Shift+Tab", "Switch Clip / Device view"),
                     ("Alt+Up/Down", "Resize detail/mixer or edge"),

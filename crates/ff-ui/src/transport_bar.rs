@@ -1,12 +1,12 @@
 //! The top status row, drawn from a session and meter snapshot.
 
 use egui::{
-    Color32, FontId, Layout, Rect, Role, Sense, Stroke, TextStyle, Ui, UiBuilder, WidgetInfo, pos2,
-    text::LayoutJob, vec2,
+    Button, Color32, FontId, Label, Layout, Rect, RichText, Role, Sense, Stroke, TextStyle, Ui,
+    UiBuilder, WidgetInfo, pos2, text::LayoutJob, vec2,
 };
-use ff_core::Scale;
+use ff_core::{AbSide, Command, Scale};
 use ff_dsp::MeterFrame;
-use ff_engine::Status;
+use ff_engine::{AbStatus, Status};
 
 use crate::{Palette, live_meters::MeterView, mixer_view::StereoMeter};
 
@@ -33,6 +33,50 @@ pub fn draw(ui: &mut Ui, status: &Status, meters: &MeterFrame, palette: &Palette
         None,
         None,
     );
+}
+
+pub(crate) fn draw_ab(ui: &mut Ui, ab: &AbStatus, can_finish: bool) -> Option<Command> {
+    let mut action = None;
+    ui.horizontal_wrapped(|ui| {
+        let title = match ab.title.trim() {
+            "" => "A/B",
+            title => title,
+        };
+        ui.scope(|ui| {
+            ui.set_max_width(ui.available_width().min(720.0) / 3.0);
+            let label = ui.add(Label::new(RichText::new(title).strong()).truncate());
+            label.widget_info(|| WidgetInfo::labeled(Role::Label, true, title));
+        });
+        let (side, switch_label) = match ab.side {
+            AbSide::A => ("A/B: A", "Auditioning A; switch to B"),
+            AbSide::B => ("A/B: B", "Auditioning B; switch to A"),
+        };
+        let switch = ui
+            .add(Button::new(RichText::new(side).strong()))
+            .on_hover_text("Alt+A");
+        switch.widget_info(|| WidgetInfo::labeled(Role::Button, true, switch_label));
+        if switch.clicked() {
+            action = Some(Command::AbSwitch { side: None });
+        }
+        let matching = ui.add(Button::selectable(ab.loudness_match, "Match"));
+        matching.widget_info(|| {
+            WidgetInfo::selected(Role::Button, true, ab.loudness_match, "Match loudness")
+        });
+        if matching.clicked() {
+            action = Some(Command::AbMatch { on: None });
+        }
+        for (text, label, command) in [
+            ("Keep", "Keep B", Command::AbKeep),
+            ("Discard", "Discard B", Command::AbDiscard),
+        ] {
+            let button = ui.add_enabled(can_finish, Button::new(text));
+            button.widget_info(|| WidgetInfo::labeled(Role::Button, can_finish, label));
+            if button.clicked() {
+                action = Some(command);
+            }
+        }
+    });
+    action
 }
 
 pub(crate) fn draw_with_recording_colour(

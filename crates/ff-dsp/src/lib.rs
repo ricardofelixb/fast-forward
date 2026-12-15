@@ -62,6 +62,7 @@ use mixer::AuditionSlot;
 use mixer::LiveSchedule;
 pub use mixer::{Audition, LiveChange, PreparedHosted, Retired, live_changes, open_lane_fades};
 pub use pitch::{PitchDetector, PitchEstimate};
+pub use ramp::Ramp;
 pub use render::{BarLevels, Render, render};
 use returns::{EffectChain, ReturnMixer};
 pub use shift::{MAX_SHIFT_CENTS, shift_pitch};

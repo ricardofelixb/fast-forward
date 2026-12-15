@@ -34,6 +34,7 @@ fast-forward overview [--from B] [--to B]   Show sections, playing tracks, level
 fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
 fast-forward ab start [title]   Bookmark the original mix or resume editing B
 fast-forward ab switch [side]   Audition A or B without stopping playback
+fast-forward ab match [on|off]   Match B's live audition loudness to A
 fast-forward ab keep   Keep B as one undo step
 fast-forward ab discard   Discard B and restore the original mix
 fast-forward ab status   Show the live comparison and its active side

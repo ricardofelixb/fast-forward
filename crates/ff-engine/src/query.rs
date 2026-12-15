@@ -741,6 +741,22 @@ fn clash(
     })
 }
 
+pub(crate) fn mix_lufs(
+    project: &Project,
+    path: Option<&Path>,
+    from: Ticks,
+    to: Ticks,
+) -> Option<f64> {
+    let (render, _) =
+        scoped_render(project, path, (None, None, None), from, Some(to), Some(0.0)).ok()?;
+    // The measurement leaves LUFS unset for silence or clips under 400 ms.
+    render
+        .try_measure()
+        .ok()?
+        .lufs
+        .filter(|lufs| lufs.is_finite())
+}
+
 fn scoped_render(
     project: &Project,
     path: Option<&Path>,

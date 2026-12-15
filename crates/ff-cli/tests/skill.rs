@@ -440,7 +440,12 @@ fn skill_session_runs_the_documented_live_edit() {
             serde_json::from_str(&run(root, &["ab", "switch", "--json"])).unwrap();
         assert_eq!(
             switched,
-            serde_json::json!({"active":true,"title":"Review mix","side":"a"})
+            serde_json::json!({"active":true,"title":"Review mix","side":"a",
+                "loudness_match":false,"match_gain_db":null})
+        );
+        assert_eq!(
+            run(root, &["ab", "match", "on"]),
+            "A/B: Review mix. Auditioning A.\nLoudness match on: +0.0 dB audition trim.\n"
         );
         let blocked = fast_forward(root, &["save", "--json"]).output().unwrap();
         assert_eq!(blocked.status.code(), Some(1));

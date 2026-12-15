@@ -118,6 +118,13 @@ enum LeaveChoice {
 }
 
 #[derive(Debug)]
+struct PendingSave {
+    file: Option<String>,
+    after: Option<Departure>,
+    generation: u64,
+}
+
+#[derive(Debug)]
 enum PickFor {
     Open(LeaveChoice),
     Save(Option<Departure>),
@@ -184,6 +191,7 @@ pub struct App {
     plugins: PluginCatalog,
     confirm_library_save: Option<patch_panel::LibrarySave>,
     confirm_leave: Option<(Departure, u64)>,
+    confirm_ab_save: Option<PendingSave>,
     file_picker: Box<dyn FilePicker>,
     pending_pick: Option<PendingPick>,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
@@ -243,6 +251,7 @@ impl App {
             plugins: PluginCatalog::default(),
             confirm_library_save: None,
             confirm_leave: None,
+            confirm_ab_save: None,
             file_picker: Box::new(NativeFilePicker),
             pending_pick: None,
             appearance: None,
@@ -379,7 +388,10 @@ impl App {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if self.pending_pick.is_none() && self.confirm_leave.is_none() {
+            if self.pending_pick.is_none()
+                && self.confirm_leave.is_none()
+                && self.confirm_ab_save.is_none()
+            {
                 self.info_panel = None;
                 self.prompt.active = false;
                 self.param_search = None;
@@ -452,25 +464,8 @@ impl App {
             ctx.request_repaint_after(delay);
         }
 
-        let recording_colour = self.motion.as_mut().map_or(self.palette.red, |motion| {
-            motion.recording_colour(&ctx, status.recording, &self.palette)
-        });
-        Panel::top("transport")
-            .exact_size(bar_height)
-            .show(ui, |ui| {
-                transport_bar::draw_with_recording_colour(
-                    ui,
-                    &status,
-                    self.peak_marks.view(&self.meter_frame),
-                    &self.palette,
-                    recording_colour,
-                    self.keyboard_midi.octave(),
-                    project.scale(),
-                );
-            });
-        Panel::bottom("status")
-            .exact_size(bar_height)
-            .show(ui, |ui| self.status_line(ui, &status));
+        self.top_bars(ui, &status, &project, generation, bar_height);
+        self.bottom_bar(ui, &status, bar_height);
         let char_width =
             ui.fonts_mut(|fonts| fonts.glyph_width(&FontId::monospace(self.size), 'M'));
         let track_width = char_width * 36.0 + 16.0;
@@ -512,6 +507,57 @@ impl App {
         }
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+    }
+
+    fn top_bars(
+        &mut self,
+        ui: &mut Ui,
+        status: &Status,
+        project: &Project,
+        generation: u64,
+        height: f32,
+    ) {
+        let recording_colour = self.motion.as_mut().map_or(self.palette.red, |motion| {
+            motion.recording_colour(ui.ctx(), status.recording, &self.palette)
+        });
+        Panel::top("transport").exact_size(height).show(ui, |ui| {
+            transport_bar::draw_with_recording_colour(
+                ui,
+                status,
+                self.peak_marks.view(&self.meter_frame),
+                &self.palette,
+                recording_colour,
+                self.keyboard_midi.octave(),
+                project.scale(),
+            );
+        });
+        if let Some(ab) = &status.ab {
+            let can_finish = self.confirm_ab_save.is_none()
+                && self.confirm_leave.is_none()
+                && self.pending_pick.is_none();
+            Panel::top("ab-audition")
+                .resizable(false)
+                .min_size(0.0)
+                .show(ui, |ui| {
+                    if let Some(command) = transport_bar::draw_ab(ui, ab, can_finish) {
+                        self.execute_with_message(command.into(), None, Some(generation));
+                    }
+                });
+        }
+    }
+
+    fn bottom_bar(&mut self, ui: &mut Ui, status: &Status, height: f32) {
+        let panel = Panel::bottom("status");
+        if self.confirm_ab_save.is_some() {
+            panel
+                .resizable(false)
+                .min_size(0.0)
+                .show(ui, |ui| self.ab_save_prompt(ui));
+        } else {
+            panel
+                .exact_size(height)
+                .show(ui, |ui| self.status_line(ui, status));
         }
     }
 
@@ -822,6 +868,7 @@ impl App {
             || self.param_search.is_some()
             || self.confirm_library_save.is_some()
             || self.confirm_leave.is_some()
+            || self.confirm_ab_save.is_some()
             || self.pending_pick.is_some()
             || self.overlay.is_some()
             || self.info_panel.is_some()
@@ -1060,6 +1107,14 @@ impl App {
                     }
                 } else if let Some(result) = line.map(|line| prompt::parse(line, self.parse_line)) {
                     match result {
+                        Ok(Request::Command(Command::Save { file })) if status.ab.is_some() => {
+                            self.prompt.active = false;
+                            let generation = self
+                                .prompt
+                                .generation
+                                .unwrap_or_else(|| self.handle.snapshot_with_generation().1);
+                            self.save(ui.ctx(), file, None, generation);
+                        }
                         Ok(request) => {
                             if self
                                 .execute_with_message(request, None, self.prompt.generation)
@@ -1135,6 +1190,13 @@ impl App {
         body_height: f32,
     ) {
         let editor = self.pane_input_enabled();
+        if keys::ab_switch_pressed(ctx) && status.ab.is_some() {
+            self.execute_with_message(
+                Command::AbSwitch { side: None }.into(),
+                None,
+                Some(generation),
+            );
+        }
         if !editor {
             self.header_pills.cancel_drag();
         }
@@ -1346,7 +1408,11 @@ impl App {
         if self.prompt.active && self.check_pending_pill_reset(ctx) {
             return true;
         }
-        if self.prompt.active || self.confirm_leave.is_some() || self.overlay.is_some() {
+        if self.prompt.active
+            || self.confirm_leave.is_some()
+            || self.confirm_ab_save.is_some()
+            || self.overlay.is_some()
+        {
             self.overlay_input(ctx);
             return true;
         }
@@ -1609,6 +1675,7 @@ impl App {
             self.prompt.active = false;
             self.sound_form = None;
             self.confirm_leave = None;
+            self.confirm_ab_save = None;
             self.overlay = None;
             self.info_panel = None;
         } else if self.confirm_leave.is_some()
@@ -1917,7 +1984,7 @@ impl App {
             FileAction::Open => self.request_leave(ctx, Departure::Open(None)),
             FileAction::Save => {
                 let (_, generation) = self.handle.snapshot_with_generation();
-                self.save(ctx, None, generation);
+                self.save(ctx, None, None, generation);
             }
         }
     }
@@ -1953,7 +2020,7 @@ impl App {
             return;
         }
         if choice == LeaveChoice::Save {
-            self.save(ctx, Some(departure), generation);
+            self.save(ctx, None, Some(departure), generation);
             return;
         }
         let discard = choice == LeaveChoice::Discard;
@@ -1979,10 +2046,49 @@ impl App {
         }
     }
 
-    fn save(&mut self, ctx: &Context, after: Option<Departure>, generation: u64) {
+    fn ab_save_prompt(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Resolve A/B:");
+            if ui.button("Keep & Save").clicked() {
+                self.answer_ab_save(ui.ctx(), Command::AbKeep);
+            } else if ui.button("Discard & Save").clicked() {
+                self.answer_ab_save(ui.ctx(), Command::AbDiscard);
+            } else if ui.button("Cancel").on_hover_text("Esc").clicked() {
+                self.confirm_ab_save = None;
+            }
+        });
+    }
+
+    fn answer_ab_save(&mut self, ctx: &Context, command: Command) {
+        if let Some(PendingSave {
+            file,
+            after,
+            generation,
+        }) = self.confirm_ab_save.take()
+            && self
+                .execute_with_message(command.into(), None, Some(generation))
+                .is_some()
+        {
+            self.save(ctx, file, after, generation);
+        }
+    }
+
+    fn save(
+        &mut self,
+        ctx: &Context,
+        file: Option<String>,
+        after: Option<Departure>,
+        generation: u64,
+    ) {
         let status = self.handle.status();
-        if status.project_path.is_some() {
-            self.save_to(ctx, None, after, generation);
+        if status.ab.is_some() {
+            self.confirm_ab_save = Some(PendingSave {
+                file,
+                after,
+                generation,
+            });
+        } else if file.is_some() || status.project_path.is_some() {
+            self.save_to(ctx, file, after, generation);
         } else {
             let name = status.name.replace(['/', '\\'], "_");
             let request = FilePickerRequest::Save {
@@ -2058,7 +2164,7 @@ impl App {
             PickFor::Open(choice) => {
                 self.leave(ctx, Departure::Open(Some(file)), generation, choice);
             }
-            PickFor::Save(after) => self.save_to(ctx, Some(file), after, generation),
+            PickFor::Save(after) => self.save(ctx, Some(file), after, generation),
             PickFor::ImportAudio { track, start } => {
                 let (project, current) = self.handle.snapshot_with_generation();
                 if current != generation {
@@ -2606,6 +2712,17 @@ fn playback_warnings(name: &str, value: &Value) -> Option<String> {
 
 fn command_result_message(name: &str, value: &Value) -> Option<String> {
     match name {
+        "ab start" | "ab switch" => {
+            let side = value["side"].as_str()?.to_ascii_uppercase();
+            Some(format!("Auditioning {side}."))
+        }
+        "ab match" => Some(if value["loudness_match"].as_bool()? {
+            "A/B loudness matching on.".into()
+        } else {
+            "A/B loudness matching off.".into()
+        }),
+        "ab keep" => Some("Kept B.".into()),
+        "ab discard" => Some("Discarded B.".into()),
         "clip split" => {
             let left = value["left"].as_str()?;
             let right = value["right"].as_str()?;

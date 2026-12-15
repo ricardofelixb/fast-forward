@@ -73,7 +73,7 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     run("ab start", &["More space"]);
     assert_eq!(
         run("status", &[])["ab"],
-        json!({"title":"More space","side":"b"})
+        json!({"title":"More space","side":"b","loudness_match":false,"match_gain_db":null})
     );
     assert_eq!(session.status().undo_depth, 0);
     other
@@ -92,7 +92,7 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     assert_eq!(other.snapshot(), a);
     assert_eq!(
         run("ab status", &[]),
-        json!({"active":true,"title":"More space","side":"a"})
+        json!({"active":true,"title":"More space","side":"a","loudness_match":false,"match_gain_db":null})
     );
     assert!(session.status().transport.playing);
     run("ab switch", &["b"]);
@@ -129,7 +129,7 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     assert_eq!(session.snapshot(), refined);
     assert_eq!(
         run("ab status", &[]),
-        json!({"active":false,"title":null,"side":null})
+        json!({"active":false,"title":null,"side":null,"loudness_match":false,"match_gain_db":null})
     );
     assert_eq!(session.status().undo_depth, 2);
     run("undo", &[]);
@@ -137,6 +137,63 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     run("undo", &[]);
     assert_eq!(session.snapshot().tracks(), []);
     assert!(session.status().transport.playing);
+}
+
+#[test]
+fn ab_match_tracks_b_edits_without_changing_offline_measurements() {
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("track add", &["lead"]);
+    run("note add", &["t1", "C4", "0", "4"]);
+    run("track volume", &["t1", "-24"]);
+    run("ab start", &["Louder"]);
+    run("track volume", &["t1", "0"]);
+    let before = run("measure", &[]);
+    let matched = run("ab match", &[]);
+    assert_eq!(matched["loudness_match"], true);
+    assert_eq!(matched["match_gain_db"], -12.0);
+    assert_eq!(run("measure", &[]), before);
+    run("loop set", &["6", "8"]);
+    run("loop on", &[]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 0.0);
+    run("loop set", &["6", "6.5"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], -12.0);
+    run("loop off", &[]);
+    assert_eq!(run("ab switch", &[])["match_gain_db"], 0.0);
+    assert_eq!(run("ab switch", &[])["match_gain_db"], -12.0);
+    run("track volume", &["t1", "-18"]);
+    let gain = run("status", &[])["ab"]["match_gain_db"].as_f64().unwrap();
+    assert!((gain + 6.0).abs() < 0.1, "expected -6 dB, got {gain}");
+    run("track volume", &["t1", "-48"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 12.0);
+    run("track mute", &["t1", "on"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 0.0);
+    run("track mute", &["t1", "off"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 12.0);
+    let disabled = run("ab match", &["off"]);
+    assert_eq!(disabled["loudness_match"], false);
+    assert_eq!(disabled["match_gain_db"], Value::Null);
+    assert_eq!(run("ab match", &["on"])["match_gain_db"], 12.0);
+    assert_eq!(run("ab keep", &[])["match_gain_db"], Value::Null);
+    assert_eq!(run("status", &[])["ab"], Value::Null);
+    run("ab start", &["Discard"]);
+    assert_eq!(run("ab status", &[])["loudness_match"], false);
+    run("track volume", &["t1", "0"]);
+    assert_eq!(run("ab match", &["on"])["match_gain_db"], -12.0);
+    assert_eq!(run("ab discard", &[])["match_gain_db"], Value::Null);
+    assert_eq!(run("status", &[])["ab"], Value::Null);
+}
+
+#[test]
+fn ab_match_uses_no_trim_for_a_song_under_400_ms() {
+    let session = silent_session();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    run("track add", &["lead"]);
+    run("clip add", &["t1", "0", "0.5"]);
+    run("note add", &["t1", "C4", "0", "0.25"]);
+    run("ab start", &["Short song"]);
+    run("track volume", &["t1", "-6"]);
+    assert_eq!(run("ab match", &["on"])["match_gain_db"], 0.0);
 }
 
 #[test]

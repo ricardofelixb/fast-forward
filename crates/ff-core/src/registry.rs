@@ -49,6 +49,7 @@ impl CommandSpec {
                 | "redo"
                 | "ab start"
                 | "ab switch"
+                | "ab match"
                 | "ab keep"
                 | "ab discard"
                 | "ab status"
@@ -1036,6 +1037,8 @@ commands! {
         => "ab start", Session, "Bookmark the original mix or resume editing B", "fast-forward ab start Drums";
     AbSwitch { side: Option<AbSide> => param("side", ParamType::OneOf { values: &["a", "b"] }, false, None, Positional, "Side to hear; omit to toggle") }
         => "ab switch", Session, "Audition A or B without stopping playback", "fast-forward ab switch a";
+    AbMatch { on: Option<bool> => param("on", OnOff, false, None, Positional, "Enable or disable matching; omit to toggle") }
+        => "ab match", Session, "Match B's live audition loudness to A", "fast-forward ab match on";
     AbKeep => "ab keep", Session, "Keep B as one undo step", "fast-forward ab keep";
     AbDiscard => "ab discard", Session, "Discard B and restore the original mix", "fast-forward ab discard";
     AbStatus => "ab status", Session, "Show the live comparison and its active side", "fast-forward ab status --json";
@@ -1663,6 +1666,7 @@ impl Command {
             | Self::Redo
             | Self::AbStart { .. }
             | Self::AbSwitch { .. }
+            | Self::AbMatch { .. }
             | Self::AbKeep
             | Self::AbDiscard
             | Self::AbStatus
