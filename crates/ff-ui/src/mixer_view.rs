@@ -1,6 +1,6 @@
 use egui::{
     Align, Align2, Color32, Label, Layout, PointerButton, Rect, Response, RichText, Role,
-    ScrollArea, Sense, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, vec2,
+    ScrollArea, Sense, Shape, Stroke, StrokeKind, TextStyle, Ui, WidgetInfo, vec2,
 };
 use ff_core::{Master, Project, Return, Track};
 
@@ -18,7 +18,7 @@ const STRIP_CHARS: f32 = 12.0;
 #[derive(Debug, Default)]
 pub(crate) struct Mixer {
     row: usize,
-    first: usize,
+    last_selected: Option<(String, usize)>,
     drag: Option<Drag>,
     last_click: Option<PrimaryClick>,
 }
@@ -113,31 +113,64 @@ impl Mixer {
         let mut input = MixerInput::default();
         ui.label("Mixer");
         let width = STRIP_CHARS * char_width;
-        let selected = Self::selected(project, selected);
-        if let Some(strip) = strips(project).nth(selected) {
+        let index = Self::selected(project, selected);
+        if let Some(strip) = strips(project).nth(index) {
             self.row = self.row.min(strip.last_row(project));
         }
+        let reveal = self
+            .last_selected
+            .as_ref()
+            .is_none_or(|(id, previous)| id != selected || *previous != index);
+        if reveal {
+            self.last_selected = Some((selected.to_owned(), index));
+        }
         let master = project.tracks().len() + project.returns().len();
-        ScrollArea::vertical().auto_shrink([false; 2]).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let available = ui.available_width();
-                let master_width = width.min(available);
-                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "only whole strips fit in the nonnegative space to the left of master")]
-                let visible = (((available - master_width) / width) as usize).min(master);
-                self.first = self.first.min(master - visible);
-                if selected < master && visible > 0 {
-                    self.first = self.first.clamp((selected + 1).saturating_sub(visible), selected);
-                }
-                let first = self.first;
-                let mut paint = StripPaint { project, meters, palette, mixer: self, input: &mut input };
-                for (offset, strip) in strips(project).skip(first).take(visible).enumerate() {
-                    paint.draw(ui, strip, width, focused && first + offset == selected);
-                }
-                ui.add_space((ui.available_width() - master_width).max(0.0));
-                paint.draw(ui, Strip::Master(project.master()), master_width, focused && selected == master);
+        ScrollArea::vertical()
+            .auto_shrink([false; 2])
+            .show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let master_width = width.min(ui.available_width());
+                    let viewport = ui.available_width() - master_width;
+                    let mut paint = StripPaint {
+                        project,
+                        meters,
+                        palette,
+                        mixer: self,
+                        input: &mut input,
+                    };
+                    if viewport > 0.0 {
+                        ScrollArea::horizontal()
+                            .max_width(viewport)
+                            .min_scrolled_width(0.0)
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| {
+                                ui.horizontal_top(|ui| {
+                                    for (i, strip) in strips(project).take(master).enumerate() {
+                                        let is_selected = i == index;
+                                        let rect = paint.draw(
+                                            ui,
+                                            strip,
+                                            width,
+                                            is_selected,
+                                            focused && is_selected,
+                                        );
+                                        if reveal && is_selected {
+                                            ui.scroll_to_rect(rect, None);
+                                        }
+                                    }
+                                });
+                            });
+                    }
+                    paint.draw(
+                        ui,
+                        Strip::Master(project.master()),
+                        master_width,
+                        index == master,
+                        focused && index == master,
+                    );
+                });
             });
-        });
         if !input.control_clicked && ui.input(|i| i.pointer.primary_clicked()) {
             self.last_click = None;
         }
@@ -157,12 +190,22 @@ struct StripPaint<'a> {
 }
 
 impl StripPaint<'_> {
-    fn draw(&mut self, ui: &mut Ui, strip: Strip<'_>, width: f32, focused: bool) {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        strip: Strip<'_>,
+        width: f32,
+        is_selected: bool,
+        has_focus: bool,
+    ) -> Rect {
+        let color = self.palette.track_colour(strip.id());
+        let background = is_selected.then(|| ui.painter().add(Shape::Noop));
         let selected_row = self.mixer.row;
         let pane =
             ui.allocate_ui_with_layout(vec2(width, 0.0), Layout::top_down(Align::Center), |ui| {
                 ui.set_width(width);
                 ui.spacing_mut().item_spacing.x = 4.0;
+                ui.add_space(5.0);
                 let opacity = ui.opacity();
                 let name = match strip {
                     Strip::Track(track) => {
@@ -213,6 +256,12 @@ impl StripPaint<'_> {
                 row
             });
         let rect = pane.response.rect;
+        if let Some(background) = background {
+            ui.painter().set(
+                background,
+                Shape::rect_filled(rect, 0, self.palette.mix(color, 0.16)),
+            );
+        }
         if self.input.selected.is_none()
             && ui.is_enabled()
             && pane.response.contains_pointer()
@@ -226,20 +275,20 @@ impl StripPaint<'_> {
         }
         ui.painter()
             .vline(rect.right(), rect.y_range(), (1.0, self.palette.selection));
-        if focused {
+        if has_focus {
             outline(ui, rect, self.palette);
             let row = Rect::from_min_max(
                 egui::pos2(rect.left() + 2.0, pane.inner.top()),
                 egui::pos2(rect.right() - 2.0, pane.inner.bottom()),
             );
             outline(ui, row, self.palette);
-            ui.scroll_to_rect(row, None);
         }
-        if let Strip::Track(track) = strip {
-            let line = Rect::from_min_size(rect.min, vec2(rect.width(), 2.0));
-            ui.painter()
-                .rect_filled(line, 0, self.palette.track_colour(track.id()));
-        }
+        let line = Rect::from_min_size(
+            rect.min,
+            vec2(rect.width(), if is_selected { 5.0 } else { 4.0 }),
+        );
+        ui.painter().rect_filled(line, 0, color);
+        rect
     }
 
     fn flags(&mut self, ui: &mut Ui, strip: Strip<'_>) {
