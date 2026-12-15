@@ -266,3 +266,28 @@ pub(crate) fn master_gains(master: &ff_core::Master) -> [f64; 2] {
 pub(crate) fn volume_gain_f64(db: f64) -> f64 {
     10.0_f64.powf(db / 20.0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Master;
+
+    #[test]
+    fn reenabling_limiting_does_not_duck_to_near_silence() {
+        let mut settings = ff_core::Project::new("limiter bypass").master().clone();
+        settings.limiter = false;
+        let mut master = Master::new(&settings, 48_000);
+        for i in 0..480_u16 {
+            if i == 202 {
+                master.change([1.0; 2], true, 480);
+            }
+            let phase = std::f64::consts::TAU * 1000.0 * f64::from(i) / 48_000.0;
+            #[expect(clippy::cast_possible_truncation, reason = "audio samples are f32")]
+            let sample = (1.2 * phase.sin()) as f32;
+            let frame = master.process([sample, 0.1]);
+            if i >= 202 {
+                assert!(frame[1] > 0.06, "frame {i}, output {frame:?}");
+            }
+        }
+        assert!(master.max_reduction_db().is_finite());
+    }
+}

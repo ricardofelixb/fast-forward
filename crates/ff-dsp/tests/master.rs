@@ -182,6 +182,59 @@ fn limiter_catches_inter_sample_peaks_at_each_rate() {
 }
 
 #[test]
+fn below_ceiling_bass_stays_bit_identical() {
+    for rate in [44_100, 48_000, 96_000] {
+        let input: Vec<_> = (0..(rate / 10))
+            .map(|i| {
+                let time = f64::from(i) / f64::from(rate);
+                let level = 10.0_f64.powf(-1.5 / 20.0);
+                #[expect(clippy::cast_possible_truncation, reason = "audio samples are f32")]
+                let sample = (level * (std::f64::consts::TAU * 100.0 * time).sin()) as f32;
+                [sample, -sample]
+            })
+            .collect();
+        let raw = measure(input.as_flattened(), rate).true_peak_dbtp.unwrap();
+        assert!((-1.51..=-1.48).contains(&raw), "{rate} Hz: {raw} dBTP");
+        let output = limited_frames(&input, rate);
+        let changed = output
+            .iter()
+            .zip(input.as_flattened())
+            .position(|(&actual, &expected)| actual.to_bits() != expected.to_bits());
+        assert_eq!(changed, None, "{rate} Hz, input {raw} dBTP");
+    }
+}
+
+#[test]
+fn limiter_does_not_drop_out_on_a_hot_burst() {
+    let mut master = Master::new(Project::new("hot burst").master(), 48_000);
+    let latency = master.latency();
+    let audio: Vec<_> = (0..960_u16)
+        .map(|i| {
+            let phase = std::f64::consts::TAU * 1000.0 * f64::from(i) / 48_000.0;
+            #[expect(clippy::cast_possible_truncation, reason = "audio samples are f32")]
+            let quiet = (0.5 * phase.sin()) as f32;
+            let main = if (500..600).contains(&i) {
+                if i % 2 == 0 { 3.0 } else { -3.0 }
+            } else {
+                quiet
+            };
+            [main, 0.1]
+        })
+        .chain(std::iter::repeat_n([0.0; 2], latency))
+        .map(|frame| master.process(frame))
+        .skip(latency)
+        .collect();
+    let reduction = master.max_reduction_db();
+    assert!(reduction.is_finite(), "{reduction} dB gain reduction");
+    // The low steady channel exposes the shared gain even at zero crossings.
+    assert!(audio.iter().all(|frame| frame[1] > 0.02));
+    let peak = measure(audio.as_flattened(), 48_000)
+        .true_peak_dbtp
+        .unwrap();
+    assert!(peak <= -1.0, "{peak} dBTP");
+}
+
+#[test]
 fn sharp_transitions_and_the_last_frames_respect_the_true_peak_ceiling() {
     for rate in [44_100, 48_000, 96_000] {
         for burst_start in [200, 510] {
