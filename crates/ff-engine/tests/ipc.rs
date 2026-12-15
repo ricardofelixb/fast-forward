@@ -54,7 +54,10 @@ fn comparison_guards_are_shared_by_clients_and_discard_preserves_history() {
     let start = r#"{"cmd":"ab start","args":{"title":"Review"}}"#;
     assert_eq!(exchange(&mut agent, start)["ok"], true);
     let status = exchange(&mut listener, r#"{"cmd":"status"}"#);
-    assert_eq!(status["result"]["ab"], json!({"title":"Review","side":"b"}));
+    assert_eq!(
+        status["result"]["ab"],
+        json!({"title":"Review","side":"b","loudness_match":false,"match_gain_db":null})
+    );
     assert_eq!(status["result"]["dirty"], true);
     for (request, code) in [
         (&*save, "ab_open"),
