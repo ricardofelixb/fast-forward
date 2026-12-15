@@ -24,8 +24,8 @@ impl Drawer {
     }
 
     pub(crate) fn mixer() -> Self {
-        // Fit a strip with one send at the default text size.
-        Self::new("mixer-panel", 188.0, 5.0)
+        // Fit tall meters and controls at the default text size.
+        Self::new("mixer-panel", 256.0, 5.0)
     }
 
     fn new(id: &'static str, default_height: f32, min_rows: f32) -> Self {

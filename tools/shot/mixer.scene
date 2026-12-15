@@ -1,0 +1,46 @@
+# Channel bank with an Arrangement selection and enough strips to scroll past.
+ff track add Kick
+ff track add Snare
+ff track add Hats
+ff track add Bass
+ff track add Chords
+ff track add Lead
+ff track add Pluck
+ff track add Pad
+ff track add Texture
+ff track add Riser
+ff track add Vox
+ff track add Click
+ff return add Room
+ff return add Plate
+ff track volume t2 -5.5
+ff track volume t3 -13
+ff track volume t4 -3.5
+ff track volume t5 -9
+ff track volume t6 2
+ff track volume t7 -17
+ff track volume t9 -22
+ff track volume t11 -6
+ff track pan t3 -0.35
+ff track pan t5 0.2
+ff track pan t7 -0.5
+ff track pan t9 0.45
+ff track mute t12
+ff send set t2 r1 -12
+ff send set t5 r1 -18
+ff send set t6 r2 -9
+ff send set t11 r2 -15
+ff return volume r1 -7
+ff return volume r2 -11
+ff master volume -2
+ff clip add t4 0 16
+ff note add t4 C2 0 4
+ff clip add t5 8 16
+ff clip add t6 16 16
+ff track arm t4
+key x
+key Tab
+expect has blue 100
+expect has accent 100
+expect has dark_background 100
+expect has muted 100

@@ -9,7 +9,7 @@ use ff_dsp::{METER_FLOOR_DBFS, MeterFrame};
 use super::effects::ChainControls;
 use crate::{
     Palette,
-    live_meters::{REPAINT_INTERVAL, dbfs},
+    live_meters::{REPAINT_INTERVAL, dbfs, paint_reduction},
     mixer_view::StereoMeter,
     theme::show_focus,
 };
@@ -233,14 +233,9 @@ impl<'a> Chain<'a> {
             .flatten();
         let (rect, response) =
             ui.allocate_exact_size(vec2(6.0, ui.available_height().max(1.0)), Sense::hover());
-        ui.painter().rect_filled(rect, 0, self.palette.selection);
-        if let Some(db) = reading {
-            let height = rect.height() * (-db / 24.0).clamp(0.0, 1.0);
-            ui.painter()
-                .rect_filled(rect.with_max_y(rect.top() + height), 0, self.palette.yellow);
-            if ui.is_rect_visible(rect) {
-                ui.ctx().request_repaint_after(REPAINT_INTERVAL);
-            }
+        paint_reduction(ui.painter(), rect, reading, self.palette);
+        if reading.is_some() && ui.is_rect_visible(rect) {
+            ui.ctx().request_repaint_after(REPAINT_INTERVAL);
         }
         let label = format!("{title} gain reduction");
         response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &label));

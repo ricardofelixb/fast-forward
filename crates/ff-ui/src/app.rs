@@ -593,9 +593,16 @@ impl App {
                         (selected, self.focus == Focus::Mixer),
                     )
                 });
+            if let Some(id) = input.clear_peak {
+                self.peak_marks.clear_hold(&id, &self.meter_frame);
+                ui.ctx().request_repaint();
+            }
             if let Some(id) = input.selected {
                 self.select_strip(project, &id);
-                self.open_detail(DetailMode::Device);
+                // Opening Detail on a control click can move the control before the second click.
+                if input.inspect {
+                    self.open_detail(DetailMode::Device);
+                }
                 self.focus = Focus::Mixer;
                 for command in input.commands {
                     self.execute(command.into());
@@ -2101,6 +2108,7 @@ impl App {
             }
             self.last_selected = self.last_selected.and_then(rebind);
             self.timeline.clear_clipboard();
+            self.peak_marks = LiveMeters::default();
         } else if let Some((previous, _)) = &self.selection_snapshot
             && !Arc::ptr_eq(previous, &project)
             && previous
@@ -2109,6 +2117,7 @@ impl App {
                 .zip(project.tracks())
                 .any(|(old, new)| old.key() != new.key() || old.id() != new.id())
         {
+            self.peak_marks.rekey_tracks(previous, &project);
             self.cancel_positional_edits(ctx);
         }
         self.selection_snapshot = Some((Arc::clone(&project), generation));

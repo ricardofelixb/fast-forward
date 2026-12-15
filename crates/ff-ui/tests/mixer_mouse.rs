@@ -5,10 +5,16 @@
 #[expect(dead_code, reason = "the mixer fixture does not use the roll helpers")]
 mod roll;
 
-use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, vec2};
+use std::{cell::Cell, rc::Rc};
+
+use egui::{
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape,
+    vec2,
+};
 use egui_kittest::{Harness, kittest::Queryable};
+use ff_dsp::MeterFrame;
 use ff_engine::SessionHandle;
-use ff_ui::App;
+use ff_ui::{App, UiOptions};
 use roll::{execute, frame, session};
 
 type Window = Harness<'static, Option<App>>;
@@ -63,6 +69,231 @@ fn scroll(ui: &mut Window, pos: Pos2, notches: f32) {
         source: MouseWheelSource::Wheel,
     });
     ui.step();
+}
+
+#[test]
+fn arrangement_selection_reveals_and_tints_a_strip_without_moving_master() {
+    let handle = session();
+    for _ in 0..11 {
+        execute(&handle, "track add", &[]);
+    }
+    let mut ui = mixer(&handle);
+    let master = control(&ui, "Output", 0);
+    let first = control(&ui, "Volume fader t1", 0);
+    point(&mut ui, first);
+    ui.event(Event::MouseWheel {
+        unit: MouseWheelUnit::Point,
+        delta: vec2(-23.0, 0.0),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: MouseWheelSource::Trackpad,
+    });
+    for _ in 0..12 {
+        ui.step();
+    }
+    let moved = control(&ui, "Volume fader t1", 0);
+    assert!(moved.x < first.x && moved.x > first.x - 40.0);
+    assert_eq!(control(&ui, "Output", 0), master);
+
+    // Tab returns to Arrangement, where Down selects the next track.
+    ui.key_press(Key::Tab);
+    ui.step();
+    for _ in 0..11 {
+        ui.key_press(Key::ArrowDown);
+        ui.step();
+    }
+    for _ in 0..20 {
+        ui.step();
+    }
+    assert_eq!(handle.status().armed.as_deref(), Some("t12"));
+    let selected = control(&ui, "t12", 0);
+    assert!(selected.x > first.x && selected.x < master.x);
+    assert_eq!(control(&ui, "Output", 0), master);
+    let palette = ff_ui::Palette::default();
+    let tint = palette.mix(palette.track_colour("t12"), 0.16);
+    assert!(ui.output().shapes.iter().any(|item| {
+        matches!(&item.shape, Shape::Rect(rect)
+            if rect.rect.contains(selected) && rect.fill == tint && rect.rect.height() > 90.0)
+    }));
+    assert!(!ui.output().shapes.iter().any(|item| {
+        matches!(&item.shape, Shape::Rect(rect)
+            if rect.rect.contains(selected) && rect.stroke.color == palette.accent())
+    }));
+}
+
+#[test]
+fn tall_fader_previews_a_drag_and_resets_on_double_click() {
+    let handle = session();
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let fader = ui.get_by_label("Volume fader t1").rect();
+    assert!(fader.height() >= 90.0);
+    let start = fader.center();
+    let end = fader.center_bottom() - vec2(0.0, 2.0);
+    point(&mut ui, start);
+    button(&mut ui, start, true);
+    point(&mut ui, end);
+    ui.get_by_label("-60.0 dB");
+    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);
+    assert_eq!(handle.status().undo_depth, base);
+    button(&mut ui, end, false);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        (-60.0_f64).to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, base + 1);
+
+    let fader = ui.get_by_label("Volume fader t1").rect();
+    click(&mut ui, fader.center_bottom() - vec2(0.0, 4.0), 2);
+    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);
+    assert_eq!(handle.status().undo_depth, base + 2);
+    scroll(&mut ui, start, -1.0);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        (-1.0_f64).to_bits()
+    );
+
+    // Shift-drag the track from a point far from unity; it nudges instead of jumping there.
+    let before = handle.status().undo_depth;
+    ui.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    point(&mut ui, start);
+    ui.event(Event::PointerButton {
+        pos: start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::SHIFT,
+    });
+    ui.step();
+    point(&mut ui, start + vec2(0.0, 20.0));
+    assert_eq!(handle.status().undo_depth, before);
+    ui.event(Event::PointerButton {
+        pos: start + vec2(0.0, 20.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::SHIFT,
+    });
+    ui.step();
+    assert!((-4.0..-1.0).contains(&handle.snapshot().tracks()[0].volume_db()));
+    assert_eq!(handle.status().undo_depth, before + 1);
+
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    click(&mut ui, fader.center_top() + vec2(0.0, 1.0), 1);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        6.0_f64.to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, before + 2);
+}
+
+fn mixer_with_reading(handle: &SessionHandle, read: impl Fn(&mut MeterFrame) + 'static) -> Window {
+    let handle = handle.clone();
+    let mut ui = Harness::builder()
+        .with_size(vec2(940.0, 600.0))
+        .build_ui_state(
+            move |ui, app: &mut Option<App>| {
+                app.get_or_insert_with(|| {
+                    App::new(
+                        ui.ctx(),
+                        handle.clone(),
+                        UiOptions {
+                            parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                            controller: None,
+                        },
+                    )
+                })
+                .show_with_meter_reading(ui, &read);
+            },
+            None,
+        );
+    ui.key_press(Key::X);
+    ui.step();
+    ui
+}
+
+#[test]
+fn peak_hold_follows_the_track_when_its_id_is_renumbered() {
+    let handle = session();
+    execute(&handle, "track add", &["Bass"]);
+    let initial = Rc::new(Cell::new(true));
+    let mut ui = mixer_with_reading(&handle, {
+        let initial = Rc::clone(&initial);
+        move |frame| {
+            if initial.get() {
+                frame.set_levels([("t1", [1.5, 0.0]), ("t2", [0.25, 0.0])], [0.0; 2], 0.0);
+            } else {
+                frame.set_levels([("t1", [0.0; 2])], [0.0; 2], 0.0);
+            }
+        }
+    });
+    assert!(ui.query_by_label("3.5 dBFS").is_some());
+    initial.set(false);
+    execute(&handle, "track remove", &["t1"]);
+    ui.step();
+    assert!(ui.query_by_label("3.5 dBFS").is_none());
+    assert!(ui.query_by_label("-12.0 dBFS").is_some());
+}
+
+#[test]
+fn peak_box_latches_clip_until_cleared_and_master_shows_gain_reduction() {
+    let handle = session();
+    let reading = Rc::new(Cell::new(1.5));
+    let mut ui = mixer_with_reading(&handle, {
+        let reading = Rc::clone(&reading);
+        move |frame| frame.set_levels([("t1", [reading.get(), 0.0])], [0.5, 0.0], -6.0)
+    });
+    let hold = ui
+        .query_by_label("Clear peak hold for t1")
+        .expect("clickable peak box")
+        .rect();
+    let red = Color32::from_rgb(0xff, 0x5f, 0x57);
+    let clipped = |ui: &Window| {
+        ui.output().shapes.iter().any(|item| {
+        matches!(&item.shape, Shape::Rect(rect) if hold.contains_rect(rect.rect) && rect.fill == red)
+    })
+    };
+    assert!(clipped(&ui));
+    assert!(ui.query_by_label("3.5 dBFS").is_some());
+    reading.set(0.0);
+    ui.step();
+    assert!(clipped(&ui));
+    assert!(ui.query_by_label("3.5 dBFS").is_some());
+
+    // Clearing also discards a repeated copy of the sample already on screen.
+    reading.set(1.5);
+    click(&mut ui, hold.center(), 1);
+    assert!(!clipped(&ui));
+    assert!(ui.query_by_label("-inf").is_some());
+    assert!(ui.query_by_label("-6.0 dBFS").is_some());
+    reading.set(1.25);
+    ui.step();
+    assert!(clipped(&ui));
+    assert!(ui.query_by_label("1.9 dBFS").is_some());
+
+    assert!(ui.query_by_label("-6.0 dB").is_some());
+    let master = ui.get_by_label("Volume fader master").rect();
+    let gr = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|item| match &item.shape {
+            Shape::Rect(rect)
+                if rect.fill == ff_ui::Palette::default().accent()
+                    && rect.rect.width() <= 7.0
+                    && rect.rect.right() < master.left()
+                    && rect.rect.left() > master.left() - 70.0
+                    && master.y_range().contains(rect.rect.top())
+                    && rect.rect.height() > 10.0 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("amber gain reduction bar inside the Master meter");
+    assert!((gr.top() - master.top() - 4.0).abs() < 1.0);
+    assert!((gr.height() - (master.height() - 8.0) * 0.25).abs() < 1.0);
+    execute(&handle, "master limiter", &["off"]);
+    ui.step();
+    assert!(ui.query_by_label("-6.0 dB").is_none());
 }
 
 #[test]

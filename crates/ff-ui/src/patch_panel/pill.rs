@@ -120,6 +120,26 @@ struct PillDrag {
     last_y: f32,
 }
 
+pub(crate) fn paint_frame(ui: &Ui, response: &Response, palette: &Palette, active: bool) {
+    let fill = if active || response.hovered() {
+        palette.lighter_background
+    } else {
+        palette.dark_background
+    };
+    let border = if active {
+        palette.accent()
+    } else {
+        palette.muted
+    };
+    ui.painter().rect(
+        response.rect,
+        0.0,
+        fill,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+}
+
 /// Drag state shared by a panel's value pills.
 #[derive(Debug, Default)]
 pub(crate) struct PillState {
@@ -176,23 +196,7 @@ impl PillState {
             response
         };
         let active = response.dragged() || response.has_focus();
-        let fill = if active || response.hovered() {
-            palette.lighter_background
-        } else {
-            palette.dark_background
-        };
-        let border = if active {
-            palette.accent()
-        } else {
-            palette.muted
-        };
-        ui.painter().rect(
-            rect,
-            0.0,
-            fill,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
+        paint_frame(ui, &response, palette, active);
         let text = format(shown);
         response.widget_info(|| WidgetInfo::slider(response.enabled(), shown, ""));
         ui.put(

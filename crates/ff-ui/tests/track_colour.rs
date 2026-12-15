@@ -5,7 +5,7 @@
 #[expect(dead_code, reason = "these tests do not open the piano roll")]
 mod roll;
 
-use egui::{Color32, Key, Rect, Shape, pos2, vec2};
+use egui::{Color32, Key, Rect, Shape, pos2};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_ui::{App, Palette};
 use roll::{execute, frame, session};
@@ -110,7 +110,7 @@ fn loop_passes_and_labels_follow_the_updated_theme_next_frame() {
 }
 
 #[test]
-fn only_track_mixer_strips_have_a_colour_line() {
+fn mixer_headers_follow_strip_colours_and_emphasize_selection() {
     let handle = session();
     execute(&handle, "track add", &["Bass"]);
     execute(&handle, "return add", &["Verb", "--effect", "reverb"]);
@@ -119,19 +119,21 @@ fn only_track_mixer_strips_have_a_colour_line() {
     ui.step();
 
     let palette = Palette::default();
-    let top = ui.get_by_label("t2").rect().top();
-    let lines: Vec<_> = fills(&ui)
-        .filter(|(rect, _)| {
-            rect.top().to_bits() == top.to_bits() && rect.height().to_bits() == 2.0_f32.to_bits()
-        })
-        .collect();
-    let [(lead, lead_colour), (bass, bass_colour)] = lines.as_slice() else {
-        panic!("expected only two track strip lines, got {lines:?}");
-    };
-    assert_eq!(*lead_colour, palette.track_colour("t1"));
-    assert_eq!(*bass_colour, palette.track_colour("t2"));
-    assert_eq!(*bass, lead.translate(vec2(lead.width(), 0.0)));
-    assert!(bass.contains(pos2(ui.get_by_label("Bass").rect().center().x, top)));
-    assert!(bass.right() < ui.get_by_label("Verb").rect().center().x);
-    assert!(bass.right() < ui.get_by_label("Output").rect().center().x);
+    let mixer_top = ui.get_by_label("Mixer").rect().bottom();
+    for (id, height) in [("t1", 5.0), ("t2", 4.0), ("r1", 4.0), ("master", 4.0)] {
+        let label = ui
+            .query_all_by_label(id)
+            .find(|node| node.rect().top() >= mixer_top)
+            .unwrap()
+            .rect();
+        assert!(
+            fills(&ui).any(|(rect, fill)| {
+                rect.x_range().contains(label.center().x)
+                    && (0.0..=3.0).contains(&(label.top() - rect.bottom()))
+                    && (rect.height() - height).abs() < f32::EPSILON
+                    && fill == palette.track_colour(id)
+            }),
+            "header stripe for {id}"
+        );
+    }
 }
