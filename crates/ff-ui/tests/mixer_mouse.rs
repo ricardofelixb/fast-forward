@@ -5,10 +5,15 @@
 #[expect(dead_code, reason = "the mixer fixture does not use the roll helpers")]
 mod roll;
 
-use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, vec2};
+use std::{cell::Cell, rc::Rc};
+
+use egui::{
+    Color32, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Shape,
+    vec2,
+};
 use egui_kittest::{Harness, kittest::Queryable};
 use ff_engine::SessionHandle;
-use ff_ui::App;
+use ff_ui::{App, UiOptions};
 use roll::{execute, frame, session};
 
 type Window = Harness<'static, Option<App>>;
@@ -169,6 +174,91 @@ fn tall_fader_previews_a_drag_and_resets_on_double_click() {
     ui.step();
     assert!((-4.0..-1.0).contains(&handle.snapshot().tracks()[0].volume_db()));
     assert_eq!(handle.status().undo_depth, before + 1);
+}
+
+#[test]
+fn peak_box_latches_clip_until_cleared_and_master_shows_gain_reduction() {
+    let handle = session();
+    let reading = Rc::new(Cell::new(1.5));
+    let mut ui = Harness::builder()
+        .with_size(vec2(940.0, 600.0))
+        .build_ui_state(
+            {
+                let handle = handle.clone();
+                let reading = Rc::clone(&reading);
+                move |ui, app: &mut Option<App>| {
+                    app.get_or_insert_with(|| {
+                        App::new(
+                            ui.ctx(),
+                            handle.clone(),
+                            UiOptions {
+                                parse_line: |line| anyhow::bail!("unexpected prompt: {line}"),
+                                controller: None,
+                            },
+                        )
+                    })
+                    .show_with_meter_reading(ui, |frame| {
+                        frame.set_levels([("t1", [reading.get(), 0.0])], [0.5, 0.0], -6.0);
+                    });
+                }
+            },
+            None,
+        );
+    ui.key_press(Key::X);
+    ui.step();
+    let hold = ui
+        .query_by_label("Clear peak hold for t1")
+        .expect("clickable peak box")
+        .rect();
+    let red = Color32::from_rgb(0xff, 0x5f, 0x57);
+    let clipped = |ui: &Window| {
+        ui.output().shapes.iter().any(|item| {
+        matches!(&item.shape, Shape::Rect(rect) if hold.contains_rect(rect.rect) && rect.fill == red)
+    })
+    };
+    assert!(clipped(&ui));
+    assert!(ui.query_by_label("3.5 dBFS").is_some());
+    reading.set(0.0);
+    ui.step();
+    assert!(clipped(&ui));
+    assert!(ui.query_by_label("3.5 dBFS").is_some());
+
+    // Clearing also discards a repeated copy of the sample already on screen.
+    reading.set(1.5);
+    click(&mut ui, hold.center(), 1);
+    assert!(!clipped(&ui));
+    assert!(ui.query_by_label("-inf").is_some());
+    assert!(ui.query_by_label("-6.0 dBFS").is_some());
+    reading.set(1.25);
+    ui.step();
+    assert!(clipped(&ui));
+    assert!(ui.query_by_label("1.9 dBFS").is_some());
+
+    assert!(ui.query_by_label("-6.0 dB").is_some());
+    let master = ui.get_by_label("Volume fader master").rect();
+    let gr = ui
+        .output()
+        .shapes
+        .iter()
+        .find_map(|item| match &item.shape {
+            Shape::Rect(rect)
+                if rect.fill == ff_ui::Palette::default().accent()
+                    && rect.rect.width() <= 7.0
+                    && rect.rect.right() < master.left()
+                    && rect.rect.left() > master.left() - 70.0
+                    && master.y_range().contains(rect.rect.top())
+                    && rect.rect.height() > 10.0 =>
+            {
+                Some(rect.rect)
+            }
+            _ => None,
+        })
+        .expect("amber gain reduction bar inside the Master meter");
+    assert!((gr.top() - master.top() - 4.0).abs() < 1.0);
+    assert!((gr.height() - (master.height() - 8.0) * 0.25).abs() < 1.0);
+    execute(&handle, "master limiter", &["off"]);
+    ui.step();
+    assert!(ui.query_by_label("-6.0 dB").is_none());
 }
 
 #[test]
