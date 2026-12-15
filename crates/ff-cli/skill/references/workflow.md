@@ -30,6 +30,8 @@ In a live session with audio enabled, use `fast-forward seek 0`, then `fast-forw
 
 Run `fast-forward -p song.ffp measure --json` for the mix. Measure each track, including audio tracks, with `fast-forward -p song.ffp measure --track t1 --json` using its ID. Read `silent`, `clipped_samples`, `peak_dbfs`, `lufs` and `limiter_reduction_db`. An intentionally empty track should be silent. If a track you expected to hear reports `silent: true`, investigate even if the mix isn't silent. Track measurements bypass the master and can hear muted tracks.
 
+For mix translation, ask for 2 to 3 reference tracks and [compare matching 8 to 16 bar full drops](sound-and-mix.md#check-a-mix-against-a-reference), not whole-song averages. Check PLR for punch, bass mono loss for club playback, and whether the bass harmonics hold up in the small-speaker simulation.
+
 Read the arrangement with `fast-forward -p song.ffp clip list` and inspect pitches and timing with `fast-forward -p song.ffp note list t1`. Run `fast-forward audio info draft.wav --json` to confirm the file is readable and compare its `seconds` with `bars × 4 × 60 / tempo` plus the render tail. In 4/4 at 124 BPM, four bars are about 7.74 seconds before the tail.
 
 ### What the checks do not prove
@@ -44,7 +46,9 @@ See the [sound and mix reference](sound-and-mix.md) for adjusting sounds and lev
 
 ## 7. Export
 
-Run `fast-forward -p song.ffp render final.wav --bits 24 --rate 44100 --json`. The reply's `clipped_samples` must be `0` and `peak_dbfs` must be at or below the limiter ceiling, which defaults to -1 dBFS. If `limiter_reduction_db` shows the limiter working hard, read `master.limiter_gain_db` from `fast-forward -p song.ffp mixer --json` and lower it. For example, if it's 6 dB, try `fast-forward -p song.ffp master limiter --gain-db 3`. If drive is already at 0 dB, lower the master fader. Measure and render again.
+Run `fast-forward -p song.ffp render final.wav --bits 24 --rate 44100 --json`. Check that `clipped_samples` is `0`. Run `fast-forward audio measure final.wav --json` on the actual export and aim for `true_peak_dbtp` at or below -1.0 dBTP for streaming and Bluetooth. The default limiter ceiling of -1 dBFS applies to samples, not inter-sample peaks.
+
+If the export exceeds the true-peak target or the project's `limiter_reduction_db` shows heavy limiting, read `master.limiter_gain_db` from `fast-forward -p song.ffp mixer --json` and lower it. For example, if it's 6 dB, try `fast-forward -p song.ffp master limiter --gain-db 3`. If drive is already at 0 dB, lower the master fader. Render again and measure the new export.
 
 WAV is the only export format. Keep the `.ffp` beside the WAV so the user can edit the song later. In a live session without a project path, use `fast-forward save song.ffp` for the first save, then `fast-forward save` for later saves.
 

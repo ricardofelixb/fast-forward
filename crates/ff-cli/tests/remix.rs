@@ -217,7 +217,7 @@ fn assert_throw_and_fade(song: &Saved<'_>, entry: f64) {
     }
 }
 
-fn assert_levels_unchanged(song: &Saved<'_>, baseline_mixer: &Value, baseline: Measurement) {
+fn assert_levels_unchanged(song: &Saved<'_>, baseline_mixer: &Value, baseline: &Measurement) {
     let mixer: Value = song.read("mixer");
     assert_eq!(baseline_mixer["master"]["volume_db"], 0.0);
     assert_eq!(baseline_mixer["master"]["limiter"], true);
@@ -311,7 +311,7 @@ fn remix_a_bass_clash_without_turning_down_the_mix() {
     assert_less_clash(&before, &reading, range);
     assert_intro_unchanged(&intro, &song.read(INTRO_SPECTRUM));
     assert_throw_and_fade(&song, entry);
-    assert_levels_unchanged(&song, &baseline_mixer, baseline_mix);
+    assert_levels_unchanged(&song, &baseline_mixer, &baseline_mix);
 
     let mut command = ff(dir);
     command.args(["serve", song.file, "--no-audio", "--no-midi"]);

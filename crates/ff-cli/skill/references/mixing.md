@@ -7,7 +7,7 @@ Balance before making the song louder. Measure and listen to the same busy secti
 |---|---|
 | Drums and other short hits | `peak_dbfs`. For a kit pad, run `fast-forward measure --track t1 --pad Clap --json`. Use the pad's label or trigger note and a range where it plays. |
 | Sustained parts such as bass, leads and pads | `rms_dbfs` from `fast-forward measure --track t3 --json`. Use matching representative phrases; silent beats lower RMS. |
-| Loudness of the whole mix | `lufs` from `fast-forward measure --json`. Don't balance a kick against a clap by LUFS. K-weighting discounts a kick near 44 Hz by several dB and favours brighter sounds. A LUFS match can leave the clap too loud in the mix. |
+| Loudness and punch of the mix | Compare `lufs` and `plr_db` over matching drops. PLR is true peak minus integrated loudness; less PLR can mean that limiting has dulled the hits. Don't balance a kick against a clap by LUFS: K-weighting discounts a kick near 44 Hz and favours brighter sounds. |
 | Tone | Use `low_db`, `low_mid_db`, `mid_db` and `high_db` to see where the energy sits. `centroid_hz` is a brightness check, not a target on its own. |
 
 Pad and track measurements are post-fader and bypass the master. Pad measurements exclude the other pads. Use `--from 0 --to 16 --tail 0` for an exact 16-beat window without a release tail.
@@ -46,8 +46,8 @@ Listen quietly. Check that the kick and bass lead, the clap lands clearly and th
 - Start with the clap and lead in the centre. Pan supporting parts 0.2 to 0.5 off centre without letting one side dominate. Kit pads share pan and EQ. Copy a pad's patch to change its tone or put it on a separate track for independent pan, EQ or detection.
 - See the [mix automation guide](mix-automation.md) for tone, space or level changes at section boundaries.
 
-## Tech house reference ranges
-The table spans full 16-second grooves from four released tracks. Use the user's reference instead when available.
+## Tech house fallback example
+Ask for 2 to 3 reference tracks and [compare matching drops](sound-and-mix.md#check-a-mix-against-a-reference). If the user has no references and the mix is tech house, this example shows how much the readings varied across full 16-second grooves from four released tracks. It is not a target curve.
 | Whole-mix measure | Range across four tracks |
 |---|---:|
 | Loudness (`lufs`) | -10.7 to -10.3 LUFS |
@@ -56,7 +56,7 @@ The table spans full 16-second grooves from four released tracks. Use the user's
 | Mid, 500–4000 Hz (`mid_db`) | -16.7 to -9.3 dB |
 | High, above 4000 Hz (`high_db`) | -18.2 to -12.4 dB |
 
-The four bands are relative to full-band RMS, not dBFS. Use `spectrum` for 31 bands when four are too coarse. Compare `lufs` and band levels, then listen at matched loudness. Use comparable sections: `fast-forward audio measure reference.mp3 --from 66 --to 82 --json` takes **seconds** and `fast-forward -p song.ffp measure --from 64 --to 96 --tail 0 --json` takes **beats**.
+The four bands are relative to full-band RMS, not dBFS. Use `spectrum` for 31 bands when four are too coarse. Compare `lufs` and band levels, then listen at matched loudness.
 
 ## Worked example: four bars of drums and bass
 
@@ -197,4 +197,4 @@ fast-forward -p song.ffp mixer --json
 ```
 
 ## Set final loudness
-With the balance set, leave the master at 0 dB. Start with `fast-forward master limiter on --gain-db 0` and raise input gain a little at a time. Run `fast-forward measure --json` over the same section and check `lufs`, `peak_dbfs` and `clipped_samples`. Keep peaks at or below the limiter ceiling of -1 dBFS by default, with no clipping. If `limiter_reduction_db` goes below -4, back off the drive. Listen for a flattened kick or bass pulling the mix down. If the balance works, leave it quieter than the reference.
+With the balance set, leave the master at 0 dB. Start with `fast-forward master limiter on --gain-db 0` and raise input gain a little at a time. Measure the same section and check `lufs`, `plr_db`, `true_peak_dbtp` and `clipped_samples`. Aim for at most -1.0 dBTP for streaming and Bluetooth, with no clipping. The default limiter ceiling of -1 dBFS is a sample ceiling, not a true-peak guarantee. If `limiter_reduction_db` goes below -4 dB or PLR falls and the kick loses its attack, back off the drive. Leave the mix quieter than the references if making it louder hurts the balance or punch.

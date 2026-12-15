@@ -27,7 +27,7 @@ pub use self::fundamental::pitch_summary;
 use self::plugin_target::Target;
 pub use self::scale::{scale_match_summary, scale_summary};
 
-pub use ff_dsp::{Comparison, Louder, Measurement};
+pub use ff_dsp::{Comparison, Louder, Measurement, SmallSpeakerMeasurement};
 
 pub use crate::query_wav::WavReport;
 use crate::{
@@ -45,7 +45,7 @@ pub struct MeasureReport {
     pub from: f64,
     /// End in beats.
     pub to: f64,
-    /// Measured levels and brightness.
+    /// Levels, brightness, stereo compatibility, and small-speaker balance.
     #[serde(flatten)]
     pub measurement: Measurement,
 }
@@ -107,7 +107,7 @@ pub struct AudioMeasureReport {
     pub from: f64,
     /// End in seconds, rounded to a sample frame.
     pub to: f64,
-    /// Measured levels and brightness.
+    /// Levels, brightness, stereo compatibility, and small-speaker balance.
     #[serde(flatten)]
     pub measurement: Measurement,
 }

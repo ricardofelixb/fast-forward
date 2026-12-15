@@ -76,6 +76,129 @@ fn loudness_matches_the_ebu_stereo_reference_and_needs_400_ms() {
 }
 
 #[test]
+fn true_peak_detects_inter_sample_overs_and_plr_uses_loudness() {
+    // A quarter-rate sine sampled 45 degrees from its peaks, on the right only.
+    let waveform = [0.0, 0.63, 0.0, 0.63, 0.0, -0.63, 0.0, -0.63];
+    let tone = waveform.repeat(SAMPLE_RATE as usize / 4);
+    let level = measure(&tone, SAMPLE_RATE);
+    let true_peak = level.true_peak_dbtp.unwrap();
+    assert!(true_peak > level.peak_dbfs.unwrap() + 2.0);
+    near(level.plr_db, true_peak - level.lufs.unwrap(), 1e-12);
+    assert_eq!(level.clipped_samples, 0);
+
+    let short = measure(&waveform, SAMPLE_RATE);
+    assert!(short.true_peak_dbtp.unwrap() > short.peak_dbfs.unwrap());
+    near(Some(short.duration_s), 4.0 / f64::from(SAMPLE_RATE), 1e-12);
+    assert!(short.lufs.is_none());
+    assert!(short.plr_db.is_none());
+    let unsupported_rate = measure(&waveform, 15);
+    assert!(!unsupported_rate.silent);
+    assert!(unsupported_rate.true_peak_dbtp.is_none());
+    assert!(unsupported_rate.plr_db.is_none());
+    let silence = measure(&[0.0; 8], SAMPLE_RATE);
+    assert!(silence.true_peak_dbtp.is_none());
+    assert!(silence.plr_db.is_none());
+}
+
+#[test]
+fn stereo_correlation_and_bass_mono_loss_distinguish_stereo_signals() {
+    let mut tone = sine(60.0, 0.25, SAMPLE_RATE);
+    let in_phase = measure(&tone, SAMPLE_RATE);
+    near(in_phase.phase_correlation, 1.0, 1e-12);
+    near(in_phase.low_phase_correlation, 1.0, 1e-12);
+    near(in_phase.low_mono_loss_db, 0.0, 1e-12);
+
+    for [left, right] in tone.as_chunks_mut::<2>().0 {
+        *right = -*left;
+    }
+    let inverted = measure(&tone, SAMPLE_RATE);
+    near(inverted.phase_correlation, -1.0, 1e-12);
+    near(inverted.low_phase_correlation, -1.0, 1e-12);
+    near(inverted.low_mono_loss_db, -120.0, 1e-12);
+
+    // A louder, centred mid overwhelms the full-band correlation, not the bass meter.
+    for (sample, mid) in tone.iter_mut().zip(sine(2_000.0, 0.75, SAMPLE_RATE)) {
+        *sample += mid;
+    }
+    let mixed = measure(&tone, SAMPLE_RATE);
+    near(mixed.phase_correlation, 0.8, 1e-6);
+    assert!(mixed.low_phase_correlation.unwrap() < -0.99);
+    assert!(mixed.low_mono_loss_db.unwrap() < -30.0);
+
+    let mut one_side = sine(60.0, 0.5, SAMPLE_RATE);
+    for [_, right] in one_side.as_chunks_mut::<2>().0 {
+        *right = 0.0;
+    }
+    let one_side = measure(&one_side, SAMPLE_RATE);
+    assert!(one_side.phase_correlation.is_none());
+    assert!(one_side.low_phase_correlation.is_none());
+    near(one_side.low_mono_loss_db, -3.0103, 0.0001);
+
+    let silence = measure(&[0.0; 8], SAMPLE_RATE);
+    assert!(silence.phase_correlation.is_none());
+    assert!(silence.low_phase_correlation.is_none());
+    assert!(silence.low_mono_loss_db.is_none());
+}
+
+#[test]
+fn pearson_correlation_ignores_channel_means() {
+    // Orthogonal zero-mean patterns with different DC offsets.
+    let frames = [0.75, 0.125, 0.75, -0.375, 0.25, 0.125, 0.25, -0.375];
+    near(measure(&frames, SAMPLE_RATE).phase_correlation, 0.0, 1e-12);
+    assert!(measure(&[0.5; 8], SAMPLE_RATE).phase_correlation.is_none());
+}
+
+#[test]
+fn small_speaker_reports_mono_survival_and_relative_band_energy() {
+    for (index, hz) in [220.0, 500.0, 1_400.0, 3_500.0].into_iter().enumerate() {
+        let level = measure(&sine(hz, 0.5, SAMPLE_RATE), SAMPLE_RATE);
+        let speaker = level.small_speaker.unwrap();
+        let bands = [
+            speaker.upper_bass_db,
+            speaker.low_mid_db,
+            speaker.mid_db,
+            speaker.presence_db,
+        ];
+        near(Some(speaker.survival_db), 0.0, 0.5);
+        near(bands[index], 0.0, 0.5);
+        for (other, band) in bands.into_iter().enumerate() {
+            if index != other {
+                assert!(band.unwrap() < -8.0, "{hz} Hz: {bands:?}");
+            }
+        }
+    }
+    // Give the high-pass startup transient little weight in the sub-bass RMS.
+    let sub = measure(&sine(50.0, 0.5, 4 * SAMPLE_RATE), SAMPLE_RATE);
+    near(
+        sub.small_speaker.map(|speaker| speaker.survival_db),
+        -38.17,
+        0.5,
+    );
+    let treble = measure(&sine(10_000.0, 0.5, SAMPLE_RATE), SAMPLE_RATE);
+    assert!(treble.small_speaker.unwrap().survival_db < -24.0);
+
+    let mut tone = sine(500.0, 0.5, SAMPLE_RATE);
+    for [left, right] in tone.as_chunks_mut::<2>().0 {
+        *right = -*left;
+    }
+    assert!(measure(&tone, SAMPLE_RATE).small_speaker.is_none());
+    assert!(measure(&[0.0; 8], SAMPLE_RATE).small_speaker.is_none());
+}
+
+#[test]
+fn small_speaker_omits_bands_above_nyquist_but_measures_one_sided_input() {
+    // At 1 kHz, this right-only tone is 250 Hz and the speaker low-pass is out of range.
+    let tone = [0.0, 0.5, 0.0, 0.0, 0.0, -0.5, 0.0, 0.0].repeat(250);
+    let speaker = measure(&tone, 1_000).small_speaker.unwrap();
+    near(Some(speaker.survival_db), -3.03, 0.05);
+    near(speaker.upper_bass_db, -0.32, 0.1);
+    assert!(speaker.low_mid_db.is_some());
+    assert!(speaker.mid_db.is_none());
+    assert!(speaker.presence_db.is_none());
+    assert!(measure(&tone, 300).small_speaker.is_none());
+}
+
+#[test]
 fn white_noise_is_brighter_than_a_low_sine() {
     let mut seed = 41_u32;
     let noise: Vec<_> = (0..SAMPLE_RATE * 2)
