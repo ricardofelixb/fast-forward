@@ -272,7 +272,7 @@ impl Mixer {
         reason = "live insert processing is infallible"
     )]
     pub fn next_live_frame_at(&mut self, project_frame: usize, time: BlockTime) -> Stereo {
-        self.mix_frame(project_frame, time)
+        self.mix_frame(project_frame, time, false)
             .expect("live mixer inserts pass through on failure")
     }
 
@@ -289,6 +289,7 @@ impl Mixer {
         &mut self,
         project_frame: usize,
         transport: BlockTime,
+        flush_master: bool,
     ) -> Result<Stereo, CommandError> {
         let metered = self.telemetry.is_some();
         let time = AutomationFrame {
@@ -347,10 +348,9 @@ impl Mixer {
             telemetry.master_chain_input.add(frame);
         }
         let frame = self.master_effects.process(frame, transport, metered)?;
-        let out = self
-            .master
-            .as_mut()
-            .map_or(frame, |master| master.process(frame));
+        let out = self.master.as_mut().map_or(frame, |master| {
+            master.process(if flush_master { [0.0; 2] } else { frame })
+        });
         if let Some(telemetry) = &mut self.telemetry {
             telemetry.master_peak.add(out);
         }

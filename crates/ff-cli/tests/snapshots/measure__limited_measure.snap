@@ -11,23 +11,23 @@ success: true
 exit_code: 0
 ----- stdout -----
 duration               0.60 s
-peak                   -2.0 dBFS
-true peak              -1.9 dBTP
-rms                    -2.9 dBFS
-loudness               -27.3 LUFS
+peak                   -1.0 dBFS
+true peak              -1.0 dBTP
+rms                    -1.8 dBFS
+loudness               -26.3 LUFS
 PLR                    25.3 dB
 centroid               5 Hz
 low                    -0.0 dB rel. RMS
-low-mid                -30.2 dB rel. RMS
-mid                    -37.9 dB rel. RMS
-high                   -46.5 dB rel. RMS
+low-mid                -30.3 dB rel. RMS
+mid                    -38.0 dB rel. RMS
+high                   -46.6 dB rel. RMS
 side/mid               n/a
 phase correlation      1.00
 low phase correlation  1.00
 low mono loss          0.0 dB
-small speaker          -32.4 dB rel. RMS
+small speaker          -32.6 dB rel. RMS
 clipped                no
-limiter                -6.5 dB
+limiter                -5.6 dB
 speaker upper bass     -2.7 dB rel. speaker
 speaker low-mid        -5.0 dB rel. speaker
 speaker mid            -9.0 dB rel. speaker

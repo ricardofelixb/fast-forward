@@ -161,10 +161,8 @@ fn limiter_catches_inter_sample_peaks_at_each_rate() {
         let output = limited_frames(&input, rate);
         let peak = measure(&output, rate).true_peak_dbtp.unwrap();
         assert!(peak <= -1.0, "{rate} Hz: {peak} dBTP");
-        // The limiter also protects a stop on any sample, not only the
-        // cut phase at the end of this particular fixture.
         assert!(
-            peak > -1.5,
+            peak > -1.1,
             "{rate} Hz: excessive attenuation to {peak} dBTP"
         );
         assert!(
@@ -253,6 +251,31 @@ fn sharp_transitions_and_the_last_frames_respect_the_true_peak_ceiling() {
             assert!(output[burst_start * 2] > 0.6);
         }
     }
+}
+
+#[test]
+fn render_cutoff_does_not_exceed_the_ceiling_on_a_sustained_note() {
+    let mut doc = Document::new(Project::new("loud sustained note"));
+    edit(&mut doc, "patch new", &["direct"]);
+    edit(&mut doc, "cable add", &["direct", "note.vel", "out.in"]);
+    edit(&mut doc, "track add", &["lead", "--patch", "direct"]);
+    edit(&mut doc, "master limiter", &["on", "--gain-db", "18"]);
+    edit(
+        &mut doc,
+        "note add",
+        &["t1", "C4", "0", "8", "--vel", "127"],
+    );
+    let report = Render::range(
+        doc.project(),
+        Ticks::ZERO,
+        Some("1".parse().unwrap()),
+        Some(0.0),
+        SAMPLE_RATE,
+    )
+    .measure();
+    assert_eq!(report.duration_s.to_bits(), 0.5_f64.to_bits());
+    let peak = report.true_peak_dbtp.unwrap();
+    assert!((-1.1..=-1.0).contains(&peak), "{peak} dBTP");
 }
 
 #[test]

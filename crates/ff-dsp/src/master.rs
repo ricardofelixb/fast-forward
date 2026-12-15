@@ -5,8 +5,10 @@ use crate::{effects::Stereo, frames, ramp::Ramp};
 // The largest f32 at or below 10^(-1/20).
 const CEILING: f32 = 0.891_250_9;
 
-// Reserve room for f32 sample rounding and the meter's f32 FIR sums.
-const FIR_CEILING: f64 = 0.891_24;
+// Keep room for output and meter rounding. A separate comparison tolerance
+// avoids chasing forecasts that differ by a rounded sample.
+const FIR_CEILING: f64 = 0.891_23;
+const FORECAST_CEILING: f64 = 0.891_24;
 
 /// Master gain and a stereo-linked, true-peak lookahead limiter.
 #[derive(Debug)]
@@ -92,7 +94,7 @@ impl Master {
         }
         let driven = frame.map(|sample| scale_sample(sample, drive));
         let sample_gain = gain_at_peak(sample_peak(driven), f64::from(CEILING));
-        let fir_gain = gain_at_peak(self.true_peak.push(driven), FIR_CEILING);
+        let fir_gain = gain_at_peak(self.true_peak.push(driven, self.index), FIR_CEILING);
         let gain = sample_gain.min(fir_gain);
         if gain < 1.0 {
             // Date the FIR peak by its newest tap. It arrives before any of
@@ -111,19 +113,24 @@ impl Master {
         };
         // Attack as the peak enters the window. Do not release past the
         // minimum until it has left, including the frame being output now.
-        self.gain = target.min(1.0 - (1.0 - self.gain) * self.release);
+        let proposed = target.min(1.0 - (1.0 - self.gain) * self.release);
         let delayed = if self.enabled {
             delayed.map(|sample| scale_sample(sample, delayed_drive))
         } else {
             delayed
         };
         let gain = if self.enabled {
-            self.gain
-                .min(gain_at_peak(sample_peak(delayed), f64::from(CEILING)))
+            proposed.min(gain_at_peak(sample_peak(delayed), f64::from(CEILING)))
         } else {
-            self.gain
+            proposed
         };
-        let (output, gain) = self.true_peak.output(delayed, gain, self.enabled);
+        if self.index <= latency {
+            // The initial delay is all zeros, before input frame zero.
+            return delayed;
+        }
+        let (output, gain) = self
+            .true_peak
+            .output(delayed, gain, self.gain, self.enabled, first);
         self.gain = gain;
         self.min_gain = self.min_gain.min(gain);
         output
@@ -146,7 +153,12 @@ fn gain_at_peak(peak: f64, ceiling: f64) -> f64 {
 struct TruePeak {
     taps: Box<[[f64; 3]]>,
     input: Box<[Phases]>,
-    output: Box<[Phases]>,
+    // Completed input windows, indexed by their newest frame in the delay.
+    complete: Box<[Phases]>,
+    // The taps that already left the delay, with and without limiting.
+    emitted: Box<[Phases]>,
+    emitted_raw: Box<[Phases]>,
+    enabled_frames: usize,
 }
 
 type Phases = [[f64; 2]; 3];
@@ -172,58 +184,101 @@ impl TruePeak {
         Self {
             taps,
             input: vec![EMPTY_PHASES; usize::from(span)].into_boxed_slice(),
-            output: vec![EMPTY_PHASES; usize::from(span)].into_boxed_slice(),
+            complete: vec![EMPTY_PHASES; latency + 1].into_boxed_slice(),
+            emitted: vec![EMPTY_PHASES; usize::from(span)].into_boxed_slice(),
+            emitted_raw: vec![EMPTY_PHASES; usize::from(span)].into_boxed_slice(),
+            enabled_frames: usize::from(span) - 1,
         }
     }
 
-    fn push(&mut self, frame: Stereo) -> f64 {
+    fn push(&mut self, frame: Stereo, index: usize) -> f64 {
         add_taps(&mut self.input, &self.taps, frame);
-        // Include every unfinished FIR window as if the input stopped here.
-        // Anticipate peaks at a possible export cutoff, before the samples play.
-        let peak = self
-            .input
+        let window = index % self.complete.len();
+        self.complete[window] = self.input[0];
+        let peak = self.input[0]
             .iter()
-            .flatten()
             .flatten()
             .fold(0.0_f64, |peak, sample| peak.max(sample.abs()));
         advance_taps(&mut self.input);
         peak
     }
 
-    fn output(&mut self, frame: Stereo, mut gain: f64, enabled: bool) -> (Stereo, f64) {
-        // Input prediction assumes constant gain across the FIR. Check the
-        // actual output too: a gain change can undo cancellation between taps.
-        // Each slot is the contribution of emitted frames to an upcoming FIR
-        // window. Bound every slot so stopping the stream (zero padding) is safe.
-        // While bypassed these sums still describe what actually went out.
-        let stereo = frame.map(f64::from);
-        if enabled {
-            for (phases, taps) in self.output.iter().zip(&self.taps) {
-                for (sum, &tap) in phases.iter().zip(taps) {
-                    for (&partial, sample) in sum.iter().zip(stereo) {
-                        let contribution = sample * tap;
-                        let room = if contribution > 0.0 {
-                            FIR_CEILING - partial
-                        } else {
-                            FIR_CEILING + partial
-                        };
-                        let magnitude = contribution.abs();
-                        // Only bypass can leave an already-overshot window.
-                        // Don't force a mute on re-enable for those old taps.
-                        if room >= FIR_CEILING - f64::from(CEILING)
-                            && magnitude * gain > room
-                            && magnitude > 0.0
-                        {
-                            gain = room.max(0.0) / magnitude;
-                        }
-                    }
-                }
+    fn output(
+        &mut self,
+        frame: Stereo,
+        gain: f64,
+        previous: f64,
+        enabled: bool,
+        index: usize,
+    ) -> (Stereo, f64) {
+        let gain = if enabled {
+            let gain = self.safe_gain(frame, gain, previous, index);
+            self.enabled_frames = (self.enabled_frames + 1).min(self.taps.len() - 1);
+            gain
+        } else {
+            self.enabled_frames = 0;
+            gain
+        };
+        let output = frame.map(|sample| scale_sample(sample, gain));
+        add_taps(&mut self.emitted_raw, &self.taps, frame);
+        add_taps(&mut self.emitted, &self.taps, output);
+        advance_taps(&mut self.emitted_raw);
+        advance_taps(&mut self.emitted);
+        (output, gain)
+    }
+
+    fn forecasts(&self, index: usize) -> impl Iterator<Item = (f64, f64)> + '_ {
+        // Ignore windows that reach back into bypassed audio: the limiter
+        // cannot undo peaks from frames that went out while bypassed.
+        let skip = self.taps.len() - 1 - self.enabled_frames;
+        self.emitted
+            .iter()
+            .zip(&self.emitted_raw)
+            .enumerate()
+            .skip(skip)
+            .flat_map(move |(offset, (emitted, raw))| {
+                let complete = &self.complete[(index + offset) % self.complete.len()];
+                emitted
+                    .iter()
+                    .flatten()
+                    .zip(raw.iter().flatten().zip(complete.iter().flatten()))
+                    .map(|(&past, (&past_raw, &full))| (past, full - past_raw))
+            })
+    }
+
+    fn safe_gain(&self, frame: Stereo, gain: f64, previous: f64, index: usize) -> f64 {
+        // Forecast complete windows with emitted taps at their actual gain
+        // and queued taps at a shared gain. Correct before those taps play.
+        if self
+            .forecasts(index)
+            .all(|(past, remaining)| (past + gain * remaining).abs() <= FORECAST_CEILING)
+        {
+            return gain;
+        }
+        let mut low = 0.0_f64;
+        let mut high = gain_at_peak(sample_peak(frame), f64::from(CEILING));
+        // Intersect the gain ranges that keep |past + gain * remaining|
+        // under the ceiling. A lower bound preserves needed cancellation.
+        for (past, remaining) in self.forecasts(index) {
+            let magnitude = remaining.abs();
+            if magnitude > 0.0 {
+                let directed = past * remaining.signum();
+                low = low.max((-FORECAST_CEILING - directed) / magnitude);
+                high = high.min((FORECAST_CEILING - directed) / magnitude);
             }
         }
-        let frame = frame.map(|sample| scale_sample(sample, gain));
-        add_taps(&mut self.output, &self.taps, frame);
-        advance_taps(&mut self.output);
-        (frame, gain)
+        if low <= high && high > 0.0 {
+            gain.clamp(low, high)
+        } else if self.forecasts(index).all(|(past, remaining)| {
+            (past + previous * remaining).abs() <= FORECAST_CEILING + 0.000_001
+        }) && sample_peak(frame) * previous <= f64::from(CEILING)
+        {
+            // Rounding a committed frame can make the interval empty by a
+            // fraction of a sample. Hold the last gain if it still fits.
+            previous
+        } else {
+            gain
+        }
     }
 }
 
