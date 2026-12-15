@@ -920,17 +920,12 @@ impl App {
                         clip,
                     });
                 let tracks = &tracks[visible.clone()];
-                let header = self.timeline.header(clip);
                 let strip = self.selected_strip(project, status.armed.as_deref());
-                let interactive = self.pane_input_enabled();
-                if !interactive {
-                    self.header_pills.cancel_drag();
-                }
                 let mut paint = track_list::Paint {
                     rows,
                     palette: &self.palette,
                     char_width,
-                    interactive,
+                    interactive: self.pane_input_enabled(),
                     pills: &mut self.header_pills,
                     generation,
                     recording: status.armed.as_deref().filter(|_| status.recording),
@@ -944,11 +939,10 @@ impl App {
                     visible,
                     project,
                     selected_id,
-                    &header,
+                    &self.timeline.header(clip),
                     &mut paint,
                 );
                 let bus_click = paint.buses(ui, buses, project, strip);
-                self.header_pills.finish_if_released(ui);
                 self.apply_header_click(
                     ui,
                     bus_click.or(header_click),
@@ -1134,6 +1128,9 @@ impl App {
         body_height: f32,
     ) {
         let editor = self.pane_input_enabled();
+        if !editor {
+            self.header_pills.cancel_drag();
+        }
         self.keyboard_midi
             .input(ctx, &self.handle, editor, self.detail_device_focused());
         if self.modal_or_drag_input(ctx, project, generation) || self.effects_input(ctx, project) {

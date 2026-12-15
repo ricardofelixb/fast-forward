@@ -11,7 +11,7 @@ use egui::{
     epaint::{RectShape, TextShape},
     pos2, vec2,
 };
-use egui_kittest::Harness;
+use egui_kittest::{Harness, kittest::Queryable};
 use ff_core::Command;
 use ff_engine::Request;
 use ff_ui::{App, Palette};
@@ -20,12 +20,16 @@ use roll::{execute, frame, frame_at_scale, session};
 type Window = Harness<'static, Option<App>>;
 
 fn fills(ui: &Window, fill: Color32) -> impl Iterator<Item = Rect> + '_ {
+    let timeline_left = ui.get_by_label_contains("Master  ").rect().right();
     ui.output()
         .shapes
         .iter()
         .filter_map(move |clipped| match &clipped.shape {
             Shape::Rect(rect)
-                if rect.fill == fill && rect.stroke.is_empty() && rect.rect.width() > 3.0 =>
+                if rect.fill == fill
+                    && rect.stroke.is_empty()
+                    && rect.rect.left() >= timeline_left
+                    && rect.rect.width() > 3.0 =>
             {
                 Some(rect.rect)
             }

@@ -8,7 +8,7 @@ use egui::{
 };
 use ff_core::Command;
 
-use crate::{Palette, theme::show_focus};
+use crate::{Palette, patch_panel::Edit, theme::show_focus};
 
 /// Scrubbing response curve for a value pill drawn by [`PillState::show`].
 #[derive(Clone, Copy, Debug)]
@@ -287,6 +287,37 @@ pub(crate) enum PillOutcome {
     Commit(f64),
     Prompt { rect: Rect, pos: Pos2, time: f64 },
     PromptKeyboard,
+}
+
+impl PillOutcome {
+    /// Bind an exact-entry gesture to its command and optional double-click reset.
+    pub(crate) fn prompt(
+        self,
+        prefix: String,
+        value: Option<String>,
+        generation: u64,
+        command: Option<Command>,
+    ) -> Option<Edit> {
+        let generation = Some(generation);
+        let reset = match self {
+            Self::Prompt { rect, pos, time } => Some(PillReset {
+                rect,
+                pos,
+                time,
+                command,
+                generation,
+                second_down: false,
+            }),
+            Self::PromptKeyboard => None,
+            Self::None | Self::Commit(_) => return None,
+        };
+        Some(Edit::Prompt {
+            prefix,
+            value,
+            generation,
+            reset,
+        })
+    }
 }
 
 fn round_to(value: f64, step: f64) -> f64 {

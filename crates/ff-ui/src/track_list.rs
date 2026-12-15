@@ -15,7 +15,7 @@ use crate::{
     mixer_view::{Control, Strip, flag_cell, pan_label},
     patch_panel::{
         Edit,
-        pill::{PillOutcome, PillReset, PillScale, PillState},
+        pill::{PillOutcome, PillScale, PillState},
         return_effects::Bus,
     },
     theme::show_focus,
@@ -202,8 +202,11 @@ impl Paint<'_> {
             rows.top(),
             Stroke::new(1.0, self.palette.selection),
         );
-        self.bus(ui, rows.master, Bus::Master(project.master()), selected)
-            .or(click)
+        let click = self
+            .bus(ui, rows.master, Bus::Master(project.master()), selected)
+            .or(click);
+        self.pills.finish_if_released(ui);
+        click
     }
 
     fn bus<'a>(
@@ -259,7 +262,14 @@ impl Paint<'_> {
             text.multiply_opacity(0.5);
         }
         let fg = self.palette.foreground;
-        let name_rect = columns.id.union(columns.name);
+        let title_rect = paint_text(
+            &text,
+            columns.id.union(columns.name),
+            &font,
+            &title,
+            fg,
+            Align2::LEFT_CENTER,
+        );
         for (rect, value, color, align) in [
             (
                 columns.mark,
@@ -267,7 +277,6 @@ impl Paint<'_> {
                 fg,
                 Align2::CENTER_CENTER,
             ),
-            (name_rect, title.as_str(), fg, Align2::LEFT_CENTER),
             (
                 columns.instrument,
                 detail,
@@ -277,8 +286,15 @@ impl Paint<'_> {
         ] {
             paint_text(&text, rect, &font, value, color, align);
         }
-        let pills = self.value_pills(ui, &columns, strip, if muted { 0.5 } else { 1.0 }, false);
-        let on_name = matches!(bus, Bus::Return(_)) && clicked_in(&response, name_rect);
+        let pills = self.value_pills(
+            ui,
+            response.id,
+            &columns,
+            strip,
+            if muted { 0.5 } else { 1.0 },
+            false,
+        );
+        let on_name = matches!(bus, Bus::Return(_)) && clicked_in(&response, title_rect);
         pills.or_else(|| {
             if on_name && response.double_clicked_by(PointerButton::Primary) {
                 Some(self.rename("return", id))
@@ -369,7 +385,14 @@ impl Paint<'_> {
             .automation()
             .iter()
             .any(|lane| lane.target() == "volume" && lane.enabled());
-        let pills = self.value_pills(ui, &columns, Strip::Track(track), dim, automated);
+        let pills = self.value_pills(
+            ui,
+            response.id,
+            &columns,
+            Strip::Track(track),
+            dim,
+            automated,
+        );
         let hum =
             track.kind() == TrackKind::Notes && self.hum_cell(ui, &response, columns.hum, id, dim);
         self.flag_click(ui, &response, &columns, track, dim)
@@ -390,6 +413,7 @@ impl Paint<'_> {
     fn value_pills<'a>(
         &mut self,
         ui: &mut Ui,
+        row_id: Id,
         columns: &Columns,
         strip: Strip<'_>,
         dim: f32,
@@ -423,7 +447,7 @@ impl Paint<'_> {
                 pan_label,
             ),
         ] {
-            let rect = rect.shrink2(vec2(1.0, 0.0));
+            let rect = rect.shrink2(vec2(1.0, 0.0)).with_min_y(rect.top() + 1.0);
             if !rect.is_positive() {
                 continue;
             }
@@ -431,7 +455,7 @@ impl Paint<'_> {
                 continue;
             };
             let id = strip.id();
-            let widget = ui.scope_id().with(("sidebar pill", id, name));
+            let widget = row_id.with(name);
             let (response, shown, outcome) = self
                 .pills
                 .interact(input, rect, widget, current, range, scale);
@@ -474,37 +498,7 @@ impl Paint<'_> {
             );
             show_focus(ui, &response);
 
-            let edit = match outcome {
-                PillOutcome::None => None,
-                PillOutcome::Commit(value) => control.command(strip, Some(value)).map(Click::Edit),
-                prompt => control.command(strip, None).map(|command| {
-                    let name = command.spec().name;
-                    let prefix = if matches!(strip, Strip::Master(_)) {
-                        name.to_owned()
-                    } else {
-                        format!("{name} {id}")
-                    };
-                    let reset = if let PillOutcome::Prompt { rect, pos, time } = prompt {
-                        Some(PillReset {
-                            rect,
-                            pos,
-                            time,
-                            command: Some(command),
-                            generation: Some(self.generation),
-                            second_down: false,
-                        })
-                    } else {
-                        None
-                    };
-                    Click::Prompt(Edit::Prompt {
-                        prefix,
-                        value: Some(current.to_string()),
-                        generation: Some(self.generation),
-                        reset,
-                    })
-                }),
-            };
-            click = edit.or(click);
+            click = pill_click(outcome, control, strip, current, self.generation).or(click);
         }
         click
     }
@@ -542,7 +536,7 @@ impl Paint<'_> {
             &format!("Hum {id}: {state}"),
             fill,
             self.palette,
-            dim,
+            Some(dim),
         )
     }
 
@@ -565,7 +559,7 @@ impl Paint<'_> {
                     &format!("{verb} {id}"),
                     fill,
                     palette,
-                    dim,
+                    Some(dim),
                 )
         };
         let mute = flag(
@@ -687,6 +681,31 @@ fn clicked_in(response: &Response, rect: Rect) -> bool {
             .is_some_and(|pos| rect.contains(pos))
 }
 
+fn pill_click<'a>(
+    outcome: PillOutcome,
+    control: Control<'_>,
+    strip: Strip<'_>,
+    current: f64,
+    generation: u64,
+) -> Option<Click<'a>> {
+    match outcome {
+        PillOutcome::None => None,
+        PillOutcome::Commit(value) => control.command(strip, Some(value)).map(Click::Edit),
+        prompt => {
+            let command = control.command(strip, None)?;
+            let name = command.spec().name;
+            let prefix = if matches!(strip, Strip::Master(_)) {
+                name.to_owned()
+            } else {
+                format!("{name} {}", strip.id())
+            };
+            prompt
+                .prompt(prefix, Some(current.to_string()), generation, Some(command))
+                .map(Click::Prompt)
+        }
+    }
+}
+
 fn volume_label(db: f64) -> String {
     if (db * 10.0).round() == 0.0 {
         "0.0 dB".into()
@@ -702,18 +721,19 @@ fn paint_text(
     text: &str,
     color: Color32,
     align: Align2,
-) {
+) -> Rect {
     if !rect.is_positive() || text.is_empty() {
-        return;
+        return Rect::NOTHING;
     }
     let mut job = LayoutJob::simple_singleline(text.into(), font.clone(), Color32::PLACEHOLDER);
     job.wrap.max_width = rect.width();
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     let galley = painter.fonts_mut(|fonts| fonts.layout_job(job));
-    let pos = align.align_size_within_rect(galley.size(), rect).min;
+    let bounds = align.align_size_within_rect(galley.size(), rect);
     // The glyph mesh can extend a fraction of a point past its advance.
     painter
         .with_clip_rect(rect.expand(1.0))
-        .galley(pos, galley, color);
+        .galley(bounds.min, galley, color);
+    bounds.intersect(rect)
 }

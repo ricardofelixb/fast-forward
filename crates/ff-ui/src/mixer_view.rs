@@ -271,7 +271,7 @@ impl StripPaint<'_> {
                 label,
                 on.then_some(fill),
                 self.palette,
-                1.0,
+                None,
             )
         } else {
             let color = if on {
@@ -303,7 +303,7 @@ pub(crate) fn flag_cell(
     label: &str,
     fill: Option<Color32>,
     palette: &Palette,
-    dim: f32,
+    sidebar_dim: Option<f32>,
 ) -> bool {
     response.widget_info(|| {
         WidgetInfo::selected(Role::Button, response.enabled(), fill.is_some(), label)
@@ -313,9 +313,16 @@ pub(crate) fn flag_cell(
     let color = if let Some(fill) = fill {
         painter.rect_filled(rect, 0, fill);
         palette.on(fill)
-    } else {
+    } else if let Some(dim) = sidebar_dim {
         painter.multiply_opacity(dim);
-        painter.rect_stroke(rect, 0, Stroke::new(1.0, palette.muted), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            0,
+            Stroke::new(1.0, palette.dark_foreground.gamma_multiply(0.5)),
+            StrokeKind::Inside,
+        );
+        palette.dark_foreground
+    } else {
         palette.muted
     };
     painter.text(
