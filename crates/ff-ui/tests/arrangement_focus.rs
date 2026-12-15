@@ -154,8 +154,10 @@ fn arrangement_focus_handles_track_and_clip_shortcuts_without_tab() {
 
     // Clip controls work immediately in the same Arrangement focus (no Tab).
     press(&mut ui, Key::D);
+    assert!(!handle.snapshot().clip("c1").unwrap().1.muted());
+    press(&mut ui, Key::Num0);
     assert!(handle.snapshot().clip("c1").unwrap().1.muted());
-    press(&mut ui, Key::D);
+    press(&mut ui, Key::Num0);
     assert!(!handle.snapshot().clip("c1").unwrap().1.muted());
 
     press_mod(&mut ui, Modifiers::CTRL, Key::C);
@@ -171,9 +173,9 @@ fn arrangement_focus_handles_track_and_clip_shortcuts_without_tab() {
     press_mod(&mut ui, Modifiers::CTRL, Key::A);
     assert_eq!(roll::notes_painted(&ui).count(), 1);
     press(&mut ui, Key::Escape);
-    press(&mut ui, Key::D);
+    press(&mut ui, Key::Num0);
     assert!(handle.snapshot().clip("c1").unwrap().1.muted());
-    press(&mut ui, Key::D);
+    press(&mut ui, Key::Num0);
 
     execute(&handle, "seek", &["4"]);
     ui.step();
