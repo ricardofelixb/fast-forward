@@ -144,6 +144,55 @@ fn pearson_correlation_ignores_channel_means() {
 }
 
 #[test]
+fn small_speaker_reports_mono_survival_and_relative_band_energy() {
+    for (index, hz) in [220.0, 500.0, 1_400.0, 3_500.0].into_iter().enumerate() {
+        let level = measure(&sine(hz, 0.5, SAMPLE_RATE), SAMPLE_RATE);
+        let speaker = level.small_speaker.unwrap();
+        let bands = [
+            speaker.upper_bass_db,
+            speaker.low_mid_db,
+            speaker.mid_db,
+            speaker.presence_db,
+        ];
+        near(Some(speaker.survival_db), 0.0, 0.5);
+        near(bands[index], 0.0, 0.5);
+        for (other, band) in bands.into_iter().enumerate() {
+            if index != other {
+                assert!(band.unwrap() < -8.0, "{hz} Hz: {bands:?}");
+            }
+        }
+    }
+    let sub = measure(&sine(50.0, 0.5, SAMPLE_RATE), SAMPLE_RATE);
+    near(
+        sub.small_speaker.map(|speaker| speaker.survival_db),
+        -38.17,
+        0.5,
+    );
+    let treble = measure(&sine(10_000.0, 0.5, SAMPLE_RATE), SAMPLE_RATE);
+    assert!(treble.small_speaker.unwrap().survival_db < -24.0);
+
+    let mut tone = sine(500.0, 0.5, SAMPLE_RATE);
+    for [left, right] in tone.as_chunks_mut::<2>().0 {
+        *right = -*left;
+    }
+    assert!(measure(&tone, SAMPLE_RATE).small_speaker.is_none());
+    assert!(measure(&[0.0; 8], SAMPLE_RATE).small_speaker.is_none());
+}
+
+#[test]
+fn small_speaker_omits_bands_above_nyquist_but_measures_one_sided_input() {
+    // At 1 kHz, this right-only tone is 250 Hz and the speaker low-pass is out of range.
+    let tone = [0.0, 0.5, 0.0, 0.0, 0.0, -0.5, 0.0, 0.0].repeat(250);
+    let speaker = measure(&tone, 1_000).small_speaker.unwrap();
+    near(Some(speaker.survival_db), -3.16, 0.1);
+    near(speaker.upper_bass_db, -0.32, 0.1);
+    assert!(speaker.low_mid_db.is_some());
+    assert!(speaker.mid_db.is_none());
+    assert!(speaker.presence_db.is_none());
+    assert!(measure(&tone, 300).small_speaker.is_none());
+}
+
+#[test]
 fn white_noise_is_brighter_than_a_low_sine() {
     let mut seed = 41_u32;
     let noise: Vec<_> = (0..SAMPLE_RATE * 2)
