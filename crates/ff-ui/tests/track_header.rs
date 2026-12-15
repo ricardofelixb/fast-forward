@@ -288,7 +288,7 @@ fn sidebar_pills_preview_cancel_commit_reset_and_open_exact_entry_without_reorde
         }));
 
         click_at(&mut ui, pos, 1);
-        ui.get(By::new().role(Role::TextInput).value(format!("{prefix} 0")));
+        ui.get(By::new().role(Role::TextInput).value(&format!("{prefix} 0")));
         assert_eq!(handle.status().undo_depth, depth + 2, "{label}");
     }
 }
