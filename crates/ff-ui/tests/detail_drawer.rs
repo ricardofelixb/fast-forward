@@ -317,6 +317,11 @@ fn default_device_view_fits_a_wide_eq_and_one_row_of_band_buttons() {
     }
     ui.get_by_label("Band 2").click();
     ui.run();
+    let shape = ui
+        .get(By::new().label("Band shape").role(Role::ComboBox))
+        .rect();
+    assert!(previous.right() <= shape.right());
+    let selector_bottom = first.bottom();
     for label in ["Band shape", "Frequency", "Gain", "Q"] {
         let control = ui
             .get(By::new().label(label).role(if label == "Band shape" {
@@ -325,7 +330,8 @@ fn default_device_view_fits_a_wide_eq_and_one_row_of_band_buttons() {
                 Role::Slider
             }))
             .rect();
-        assert!(control.top() >= first.bottom() && control.bottom() <= graph.bottom());
+        assert!(control.top() >= selector_bottom);
+        assert!(control.bottom() <= graph.bottom());
     }
 }
 

@@ -72,14 +72,18 @@ impl EffectsPanel {
     }
 
     fn band_tabs(&mut self, ui: &mut Ui, bands: &Bands) {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(2.0, 1.0);
+        let count = f32::from(EQ_BAND_COUNT);
+        let gap = 2.0;
+        let width = ((ui.available_width() - (count - 1.0) * gap) / count).clamp(17.0, 23.0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            ui.spacing_mut().button_padding.x = 3.0;
             for i in 0..bands.len() {
                 let number = i + 1;
                 let response = ui
                     .add(
                         Button::selectable(i == self.band, number.to_string())
-                            .min_size(vec2(17.0, 0.0)),
+                            .min_size(vec2(width, 0.0)),
                     )
                     .accessible_name(format!("Band {number}"));
                 if self.controls.control(ui, &response) && self.band != i {
