@@ -96,6 +96,54 @@ fn true_peak_detects_inter_sample_overs_and_plr_uses_loudness() {
 }
 
 #[test]
+fn stereo_correlation_and_bass_mono_loss_distinguish_stereo_signals() {
+    let mut tone = sine(60.0, 0.25, SAMPLE_RATE);
+    let in_phase = measure(&tone, SAMPLE_RATE);
+    near(in_phase.phase_correlation, 1.0, 1e-12);
+    near(in_phase.low_phase_correlation, 1.0, 1e-12);
+    near(in_phase.low_mono_loss_db, 0.0, 1e-12);
+
+    for [left, right] in tone.as_chunks_mut::<2>().0 {
+        *right = -*left;
+    }
+    let inverted = measure(&tone, SAMPLE_RATE);
+    near(inverted.phase_correlation, -1.0, 1e-12);
+    near(inverted.low_phase_correlation, -1.0, 1e-12);
+    near(inverted.low_mono_loss_db, -120.0, 1e-12);
+
+    // A louder, centred mid overwhelms the full-band correlation, not the bass meter.
+    for (sample, mid) in tone.iter_mut().zip(sine(2_000.0, 0.75, SAMPLE_RATE)) {
+        *sample += mid;
+    }
+    let mixed = measure(&tone, SAMPLE_RATE);
+    near(mixed.phase_correlation, 0.8, 1e-6);
+    assert!(mixed.low_phase_correlation.unwrap() < -0.99);
+    assert!(mixed.low_mono_loss_db.unwrap() < -30.0);
+
+    let mut one_side = sine(60.0, 0.5, SAMPLE_RATE);
+    for [_, right] in one_side.as_chunks_mut::<2>().0 {
+        *right = 0.0;
+    }
+    let one_side = measure(&one_side, SAMPLE_RATE);
+    assert!(one_side.phase_correlation.is_none());
+    assert!(one_side.low_phase_correlation.is_none());
+    near(one_side.low_mono_loss_db, -3.0103, 0.0001);
+
+    let silence = measure(&[0.0; 8], SAMPLE_RATE);
+    assert!(silence.phase_correlation.is_none());
+    assert!(silence.low_phase_correlation.is_none());
+    assert!(silence.low_mono_loss_db.is_none());
+}
+
+#[test]
+fn pearson_correlation_ignores_channel_means() {
+    // Orthogonal zero-mean patterns with different DC offsets.
+    let frames = [0.75, 0.125, 0.75, -0.375, 0.25, 0.125, 0.25, -0.375];
+    near(measure(&frames, SAMPLE_RATE).phase_correlation, 0.0, 1e-12);
+    assert!(measure(&[0.5; 8], SAMPLE_RATE).phase_correlation.is_none());
+}
+
+#[test]
 fn white_noise_is_brighter_than_a_low_sine() {
     let mut seed = 41_u32;
     let noise: Vec<_> = (0..SAMPLE_RATE * 2)
