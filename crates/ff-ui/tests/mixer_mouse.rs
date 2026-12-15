@@ -116,6 +116,61 @@ fn arrangement_selection_reveals_and_tints_a_strip_without_moving_master() {
 }
 
 #[test]
+fn tall_fader_previews_a_drag_and_resets_on_double_click() {
+    let handle = session();
+    let mut ui = mixer(&handle);
+    let base = handle.status().undo_depth;
+    let fader = ui.get_by_label("t1 volume fader").rect();
+    assert!(fader.height() >= 90.0);
+    let start = fader.center();
+    let end = fader.center_bottom() - vec2(0.0, 2.0);
+    point(&mut ui, start);
+    button(&mut ui, start, true);
+    point(&mut ui, end);
+    ui.get_by_label("-60.0 dB");
+    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);
+    assert_eq!(handle.status().undo_depth, base);
+    button(&mut ui, end, false);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        (-60.0_f64).to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, base + 1);
+
+    click(&mut ui, end, 2);
+    assert_eq!(handle.snapshot().tracks()[0].volume_db().to_bits(), 0);
+    assert_eq!(handle.status().undo_depth, base + 2);
+    scroll(&mut ui, start, -1.0);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        (-1.0_f64).to_bits()
+    );
+
+    // Shift-drag the track from a point far from unity; it nudges instead of jumping there.
+    let before = handle.status().undo_depth;
+    ui.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    point(&mut ui, start);
+    ui.event(Event::PointerButton {
+        pos: start,
+        button: PointerButton::Primary,
+        pressed: true,
+        modifiers: Modifiers::SHIFT,
+    });
+    ui.step();
+    point(&mut ui, start + vec2(0.0, 20.0));
+    assert_eq!(handle.status().undo_depth, before);
+    ui.event(Event::PointerButton {
+        pos: start + vec2(0.0, 20.0),
+        button: PointerButton::Primary,
+        pressed: false,
+        modifiers: Modifiers::SHIFT,
+    });
+    ui.step();
+    assert!((-4.0..-1.0).contains(&handle.snapshot().tracks()[0].volume_db()));
+    assert_eq!(handle.status().undo_depth, before + 1);
+}
+
+#[test]
 fn previews_a_fader_and_pan_locally_then_commits_on_release() {
     let handle = session();
     let mut ui = mixer(&handle);
