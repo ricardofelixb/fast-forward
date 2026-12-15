@@ -201,7 +201,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "render" => rendered(&serde_json::from_value(data)?, json),
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
-        "ab start" | "ab switch" | "ab status" | "ab keep" | "ab discard" => {
+        "ab start" | "ab switch" | "ab match" | "ab status" | "ab keep" | "ab discard" => {
             ab_result(command, data)
         }
         "clash" => clash(&serde_json::from_value(data)?),
@@ -1039,7 +1039,11 @@ fn ab_result(command: &str, data: Value) -> Result<()> {
 }
 
 fn write_ab_status(mut out: impl Write, status: &AbStatus) -> io::Result<()> {
-    writeln!(out, "A/B: {}. Auditioning {:?}.", status.title, status.side)
+    writeln!(out, "A/B: {}. Auditioning {:?}.", status.title, status.side)?;
+    if let Some(db) = status.match_gain_db {
+        writeln!(out, "Loudness match on: {db:+.1} dB audition trim.")?;
+    }
+    Ok(())
 }
 
 fn status(status: &Status, json: bool) -> Result<()> {

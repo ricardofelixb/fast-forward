@@ -73,7 +73,7 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     run("ab start", &["More space"]);
     assert_eq!(
         run("status", &[])["ab"],
-        json!({"title":"More space","side":"b"})
+        json!({"title":"More space","side":"b","loudness_match":false,"match_gain_db":null})
     );
     assert_eq!(session.status().undo_depth, 0);
     other
@@ -92,7 +92,7 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     assert_eq!(other.snapshot(), a);
     assert_eq!(
         run("ab status", &[]),
-        json!({"active":true,"title":"More space","side":"a"})
+        json!({"active":true,"title":"More space","side":"a","loudness_match":false,"match_gain_db":null})
     );
     assert!(session.status().transport.playing);
     run("ab switch", &["b"]);
@@ -129,7 +129,7 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     assert_eq!(session.snapshot(), refined);
     assert_eq!(
         run("ab status", &[]),
-        json!({"active":false,"title":null,"side":null})
+        json!({"active":false,"title":null,"side":null,"loudness_match":false,"match_gain_db":null})
     );
     assert_eq!(session.status().undo_depth, 2);
     run("undo", &[]);
@@ -153,6 +153,12 @@ fn ab_match_tracks_b_edits_without_changing_offline_measurements() {
     assert_eq!(matched["loudness_match"], true);
     assert_eq!(matched["match_gain_db"], -12.0);
     assert_eq!(run("measure", &[]), before);
+    run("loop set", &["6", "8"]);
+    run("loop on", &[]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], 0.0);
+    run("loop set", &["6", "6.5"]);
+    assert_eq!(run("ab status", &[])["match_gain_db"], -12.0);
+    run("loop off", &[]);
     assert_eq!(run("ab switch", &[])["match_gain_db"], 0.0);
     assert_eq!(run("ab switch", &[])["match_gain_db"], -12.0);
     run("track volume", &["t1", "-18"]);

@@ -1,5 +1,4 @@
-# Fast Forward command reference
-## Sessions, files and project inspection
+# Sessions, files and project inspection
 @ project new
 @ open
 @ serve
@@ -9,6 +8,7 @@
 @ redo
 @ ab start
 @ ab switch
+@ ab match
 @ ab keep
 @ ab discard
 @ ab status

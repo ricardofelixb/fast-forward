@@ -854,6 +854,31 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward ab match on",
+      "group": "ab",
+      "kind": "session",
+      "name": "ab match",
+      "needs_app": true,
+      "params": [
+        {
+          "default": null,
+          "help": "Enable or disable matching; omit to toggle",
+          "max": null,
+          "min": null,
+          "name": "on",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
+        }
+      ],
+      "summary": "Match B's live audition loudness to A",
+      "undoable": false
+    },
+    {
       "example": "fast-forward ab keep",
       "group": "ab",
       "kind": "session",

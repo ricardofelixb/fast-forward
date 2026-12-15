@@ -52,13 +52,15 @@ A live `fast-forward plugin param set t1 Level 0.25` normally changes the instru
 
 Before the first edit in a multi-edit live mix turn, run `fast-forward ab start 'Tame the drums'`. It bookmarks the current mix as A and selects B for edits. If a comparison is already open, `ab start` resumes B without replacing A. Pass a new title to rename it, or omit the title to keep it. Make the edits on B and stop for the user to listen. Do not keep, discard or save on their behalf unless they ask.
 
-`fast-forward ab switch` toggles A/B during playback. Pass `a` or `b` to select a side. `fast-forward ab status --json` reports `active`, `title` and `side`; `status --json` includes `ab` with the title and side, or null. Reads show the auditioned side. Select B before looking up IDs for edits. Edits made while listening to A switch back to B. Undo and redo stay within B until the comparison closes.
+`fast-forward ab switch` toggles A/B during playback (Alt+A in the desktop app). Pass `a` or `b` to select a side. `fast-forward ab status --json` reports `active`, `title`, `side`, `loudness_match` and `match_gain_db`; `status --json` includes the same comparison details under `ab`, or null. Reads show the auditioned side. Select B before looking up IDs for edits. Edits made while listening to A switch back to B. Undo and redo stay within B until the comparison closes.
+
+`fast-forward ab match on` (or **Match** in the top bar) adjusts B's live output by up to 12 dB to match A's measured loudness. It measures an active loop of at least 400 ms, otherwise up to 32 beats from the playhead, or the full song if shorter. Silent or unmeasurable audio uses 0 dB. The trim never changes the mix or a render. Use `ab match off` to disable it, or omit `on`/`off` to toggle it.
 
 `fast-forward ab keep` keeps B as one undo step. `fast-forward ab discard` restores A without adding an undo step. All `ab` commands require a live session and reject `-p`.
 
 ## Save without discarding work
 
-`dirty: true` means the project has unsaved changes or an A/B comparison is open. A live CLAP tweak outside a comparison can set `dirty` without changing `revision`. While A/B is open, saving returns `ab_open`; the user must choose `ab keep` or `ab discard` first. Run `fast-forward save` to capture the live sound and write it to the project file. If `project_path` is null, save to an explicit path first, for example `fast-forward save song.ffp`. Save a new session before importing audio with `fast-forward audio import loop.wav`.
+`dirty: true` means the project has unsaved changes or an A/B comparison is open. A live CLAP tweak outside a comparison can set `dirty` without changing `revision`. While A/B is open, CLI saves return `ab_open`; choose `ab keep` or `ab discard` first. Saving in the desktop app prompts for **Keep & Save**, **Discard & Save**, or **Cancel**. Run `fast-forward save` to capture the live sound and write it to the project file. If `project_path` is null, save to an explicit path first, for example `fast-forward save song.ffp`. Save a new session before importing audio with `fast-forward audio import loop.wav`.
 
 Never run `fast-forward quit --force` or `fast-forward open other.ffp --discard` unless the user asks to discard their edits. Ctrl+C in the server also discards unsaved work.
 

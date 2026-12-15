@@ -1,12 +1,14 @@
+/// A linear frame-by-frame transition between control values.
 #[derive(Debug)]
-pub(crate) struct Ramp<const N: usize> {
+pub struct Ramp<const N: usize> {
     pub(crate) value: [f64; N],
     target: [f64; N],
     left: usize,
 }
 
 impl<const N: usize> Ramp<N> {
-    pub(crate) fn new(value: [f64; N]) -> Self {
+    /// Starts at `value`, with no transition in progress.
+    pub const fn new(value: [f64; N]) -> Self {
         Self {
             value,
             target: value,
@@ -14,12 +16,19 @@ impl<const N: usize> Ramp<N> {
         }
     }
 
-    pub(crate) fn set(&mut self, target: [f64; N], frames: usize) {
+    /// Returns the current values without advancing the transition.
+    pub const fn current(&self) -> [f64; N] {
+        self.value
+    }
+
+    /// Starts a transition from the current value to `target` over `frames`.
+    pub fn set(&mut self, target: [f64; N], frames: usize) {
         self.target = target;
         self.left = frames.max(1);
     }
 
-    pub(crate) fn step(&mut self) -> Option<[f64; N]> {
+    /// Advances one frame, or returns `None` if the transition has finished.
+    pub fn step(&mut self) -> Option<[f64; N]> {
         if self.left == 0 {
             return None;
         }

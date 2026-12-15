@@ -1,27 +1,34 @@
 use std::sync::Arc;
 
-use ff_core::{AbSide, CommandError, Document, Project};
+use ff_core::{AbSide, Clip, CommandError, Document, Project, Ticks};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Assignments, RequestError, Session, prepare_snapshot};
+use super::{Assignments, RequestError, Session, prepare_snapshot, query};
 
 pub(super) const RESOLVE_HINT: &str =
     "Run fast-forward ab keep or fast-forward ab discard before saving.";
 
-/// The title and audition side of an open comparison.
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+/// The title, audition side and loudness matching of an open comparison.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct AbStatus {
     /// Title of the proposed edits.
     pub title: String,
     /// Project version being auditioned.
     pub side: AbSide,
+    /// Whether B's live output is loudness-matched to A.
+    #[serde(default)]
+    pub loudness_match: bool,
+    /// The current side's target output trim in dB, or `None` with matching off.
+    #[serde(default)]
+    pub match_gain_db: Option<f64>,
 }
 
 #[derive(Debug)]
 pub(super) struct AbComparison {
     status: AbStatus,
     was_dirty: bool,
+    b_trim_db: f64,
 }
 
 pub(super) fn audition_project<'a>(
@@ -42,8 +49,9 @@ impl Session {
 
     pub(super) fn ab_reply(&self) -> Value {
         self.ab_status().map_or_else(
-            || json!({"active":false,"title":null,"side":null}),
-            |ab| json!({"active":true,"title":ab.title,"side":ab.side}),
+            || json!({"active":false,"title":null,"side":null,"loudness_match":false,"match_gain_db":null}),
+            |ab| json!({"active":true,"title":ab.title,"side":ab.side,
+                "loudness_match":ab.loudness_match,"match_gain_db":ab.match_gain_db}),
         )
     }
 
@@ -73,8 +81,11 @@ impl Session {
                 status: AbStatus {
                     title,
                     side: AbSide::B,
+                    loudness_match: false,
+                    match_gain_db: None,
                 },
                 was_dirty,
+                b_trim_db: 0.0,
             });
         }
         Ok(self.ab_reply())
@@ -88,9 +99,14 @@ impl Session {
 
     pub(super) fn audition(&mut self, side: AbSide) -> Result<(), RequestError> {
         if self.ab_status().is_some_and(|ab| ab.side != side) {
+            let revision = self.document.revision();
             self.finish_recording()?;
-            self.capture_ab_plugin_edits()?;
+            let captured = self.capture_ab_plugin_edits()?;
             self.switch_audition(side, false)?;
+            if captured || revision != self.document.revision() {
+                self.refresh_ab_match();
+            }
+            self.apply_ab_trim();
         }
         Ok(())
     }
@@ -115,6 +131,45 @@ impl Session {
         Ok(())
     }
 
+    pub(super) fn ab_match(&mut self, on: Option<bool>) -> Result<Value, RequestError> {
+        let ab = self.ab.as_mut().ok_or_else(no_comparison)?;
+        ab.status.loudness_match = on.unwrap_or(!ab.status.loudness_match);
+        if ab.status.loudness_match {
+            self.refresh_ab_match();
+        } else {
+            self.apply_ab_trim();
+        }
+        Ok(self.ab_reply())
+    }
+
+    pub(super) fn refresh_ab_match(&mut self) {
+        let Some(ab) = self.ab.as_mut().filter(|ab| ab.status.loudness_match) else {
+            return;
+        };
+        let a = original(&self.document);
+        let b = self.document.project();
+        let active = if ab.status.side == AbSide::A { a } else { b };
+        let position = self.engine.status().position;
+        let path = self.project_path.as_deref();
+        let levels = match_window(a, b, active, position).and_then(|(from, to)| {
+            query::mix_lufs(a, path, from, to).zip(query::mix_lufs(b, path, from, to))
+        });
+        ab.b_trim_db = levels.map_or(0.0, |(a, b)| (a - b).clamp(-12.0, 12.0));
+        self.apply_ab_trim();
+    }
+
+    fn apply_ab_trim(&mut self) {
+        let gain = self.ab.as_mut().and_then(|ab| {
+            let status = &mut ab.status;
+            status.match_gain_db = status.loudness_match.then_some(match status.side {
+                AbSide::A => 0.0,
+                AbSide::B => ab.b_trim_db,
+            });
+            status.match_gain_db
+        });
+        self.engine.set_audition_trim(gain.unwrap_or(0.0));
+    }
+
     pub(super) fn ab_finish(&mut self, keep: bool) -> Result<Value, RequestError> {
         if self.ab.is_none() {
             return Err(no_comparison().into());
@@ -134,6 +189,7 @@ impl Session {
         {
             self.saved_revision = (!ab.was_dirty).then(|| self.document.revision());
         }
+        self.apply_ab_trim();
     }
 
     pub(super) fn guard_ab_save(&self) -> Result<(), CommandError> {
@@ -152,6 +208,7 @@ impl Session {
         if self.ab.is_some() && self.engine.plugins_dirty(project) {
             let changed = self.capture_ab_plugin_edits()?;
             if changed {
+                self.refresh_ab_match();
                 self.project_changed(false);
             }
             Ok(changed)
@@ -209,6 +266,38 @@ impl Session {
         ab.status.side = AbSide::B;
         Ok(changed)
     }
+}
+
+fn match_window(
+    a: &Project,
+    b: &Project,
+    active: &Project,
+    position: f64,
+) -> Option<(Ticks, Ticks)> {
+    const WINDOW_BEATS: f64 = 32.0;
+    let region = active.loop_region();
+    if region.enabled()
+        && (region.end().beats() - region.start().beats()) * 60.0 / active.tempo() >= 0.4
+    {
+        return Some((region.start(), region.end()));
+    }
+    let end = [a, b]
+        .into_iter()
+        .flat_map(Project::tracks)
+        .flat_map(|track| track.clips())
+        .map(Clip::end)
+        .max()?;
+    let end_beats = end.beats();
+    if end_beats <= WINDOW_BEATS {
+        return Some((Ticks::ZERO, end));
+    }
+    let from = Ticks::try_from(position.clamp(0.0, end_beats)).ok()?;
+    let to = if position + WINDOW_BEATS >= end_beats {
+        end
+    } else {
+        Ticks::try_from(from.beats() + WINDOW_BEATS).ok()?
+    };
+    (from < to).then_some((from, to))
 }
 
 fn original(document: &Document) -> &Project {

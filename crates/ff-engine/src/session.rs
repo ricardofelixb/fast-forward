@@ -423,6 +423,7 @@ impl Session {
             self.capture_error = Some(error.into());
         }
         if revision != self.document.revision() {
+            self.refresh_ab_match();
             self.publish(published, callbacks);
         }
     }
@@ -481,6 +482,9 @@ impl Session {
             self.project_changed(opened);
         }
         self.sync_engine(opened, edited, path_changed, assignments);
+        if edited {
+            self.refresh_ab_match();
+        }
         if edited
             || ab_changed
             || saved != self.saved_revision
@@ -750,6 +754,7 @@ impl Session {
             Request::Command(Command::AbStatus) => return Ok(self.ab_reply()),
             Request::Command(Command::AbStart { title }) => return self.ab_start(title),
             Request::Command(Command::AbSwitch { side }) => return self.ab_switch(side),
+            Request::Command(Command::AbMatch { on }) => return self.ab_match(on),
             Request::Command(command @ (Command::AbKeep | Command::AbDiscard)) => {
                 return self.ab_finish(command == Command::AbKeep);
             }

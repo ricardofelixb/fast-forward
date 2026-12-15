@@ -18,8 +18,8 @@ use ff_core::{
     Project, Ticks, Track, TrackKey, TrackKind,
 };
 use ff_dsp::{
-    AudioPool, Audition, EqSpectrumTap, LiveChange, MeterBank, Mixer, PreparedHosted, Retired,
-    live_changes, open_lane_fades,
+    AudioPool, Audition, EqSpectrumTap, LiveChange, MeterBank, Mixer, PreparedHosted, Ramp,
+    Retired, live_changes, open_lane_fades,
 };
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 
@@ -48,6 +48,7 @@ enum Message {
     Edit(LiveChange, Option<Commit>),
     UpdateFence,
     Audition(Audition),
+    AuditionTrim { gain: f64, frames: usize },
     DiscardPreview(Range<u64>),
     Midi(Box<Source>),
     Hum(Box<HumOutput>),
@@ -146,6 +147,7 @@ pub struct LiveEngine {
     metronome: MetronomeSettings,
     count_in: Option<CountIn>,
     plugin_overloads: u64,
+    audition_gain: Ramp<1>,
 }
 
 /// Prepares and sends changes from the session thread.
@@ -157,6 +159,7 @@ pub struct EngineInput {
     prepared: Prepared,
     audition_waiting: Option<Audition>,
     audition_in_flight: bool,
+    audition_trim_db: f64,
     sequence: u64,
     rate: u32,
     playhead: Arc<Playhead>,
@@ -293,6 +296,7 @@ impl LiveEngine {
                 metronome: MetronomeSettings::default(),
                 count_in: None,
                 plugin_overloads: 0,
+                audition_gain: Ramp::new([1.0]),
             },
             EngineInput {
                 send,
@@ -301,6 +305,7 @@ impl LiveEngine {
                 prepared: Prepared::default(),
                 audition_waiting: None,
                 audition_in_flight: false,
+                audition_trim_db: 0.0,
                 sequence: 0,
                 rate,
                 playhead,
@@ -371,6 +376,7 @@ impl LiveEngine {
                     self.state.transport.project_frame(),
                     self.state.transport.block_time(self.state.transport.frame),
                 );
+                self.trim_audition(frame);
                 if let Some(count_in) = &mut self.count_in {
                     count_in.mix(frame);
                 } else if playing && self.metronome.playback {
@@ -401,6 +407,20 @@ impl LiveEngine {
 
     pub(crate) fn stop_hosted(&mut self) {
         self.state.mixer.stop_hosted();
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the bounded gain is applied to f32 samples"
+    )]
+    fn trim_audition(&mut self, frame: &mut [f32; 2]) {
+        let [gain] = self
+            .audition_gain
+            .step()
+            .unwrap_or_else(|| self.audition_gain.current());
+        for sample in frame {
+            *sample *= gain as f32;
+        }
     }
 
     fn read_controls(&mut self) {
@@ -485,6 +505,7 @@ impl LiveEngine {
                     self.state.mixer.audition(audition);
                     self.retire(Returned::AuditionStarted);
                 }
+                Message::AuditionTrim { gain, frames } => self.audition_gain.set([gain], frames),
                 Message::DiscardPreview(serials) => self.acknowledge(&serials),
             }
         }
@@ -1783,6 +1804,16 @@ impl EngineInput {
                 .push(Message::Audition(audition))
                 .expect("only this producer can fill the ring");
             self.audition_in_flight = true;
+        }
+    }
+
+    pub(crate) fn set_audition_trim(&mut self, db: f64) {
+        if self.audition_trim_db.to_bits() != db.to_bits() {
+            self.audition_trim_db = db;
+            self.push(Message::AuditionTrim {
+                gain: 10.0_f64.powf(db / 20.0),
+                frames: (self.rate / 100) as usize,
+            });
         }
     }
 

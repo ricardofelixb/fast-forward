@@ -741,6 +741,18 @@ fn clash(
     })
 }
 
+pub(crate) fn mix_lufs(
+    project: &Project,
+    path: Option<&Path>,
+    from: Ticks,
+    to: Ticks,
+) -> Option<f64> {
+    let (render, _) =
+        scoped_render(project, path, (None, None, None), from, Some(to), Some(0.0)).ok()?;
+    let reading = render.try_measure().ok()?;
+    (!reading.silent).then_some(reading.lufs).flatten()
+}
+
 fn scoped_render(
     project: &Project,
     path: Option<&Path>,

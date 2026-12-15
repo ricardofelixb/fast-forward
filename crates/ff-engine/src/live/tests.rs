@@ -17,7 +17,8 @@ fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
         ("track add", &["one", "--patch", "direct"]),
         ("note add", &["t1", "C4", "0", "4"]),
     ] {
-        doc.execute(Command::parse_text(name, args).unwrap()).unwrap();
+        doc.execute(Command::parse_text(name, args).unwrap())
+            .unwrap();
     }
     let (mut engine, mut input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
     let (mut dry, mut dry_input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
