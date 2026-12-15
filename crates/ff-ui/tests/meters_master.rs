@@ -44,7 +44,13 @@ fn close_to(actual: f32, expected: f32) {
     assert!((actual - expected).abs() < 1e-4, "{actual} != {expected}");
 }
 
-fn assert_bands(ui: &Harness<'_, Reading>, slot: Rect, vertical: bool, expected: [Band; 2]) {
+fn assert_bands(
+    ui: &Harness<'_, Reading>,
+    slot: Rect,
+    vertical: bool,
+    fraction: fn(f32) -> f32,
+    expected: [Band; 2],
+) {
     let rects: Vec<_> = ui
         .output()
         .shapes
@@ -119,18 +125,32 @@ fn fraction(db: f32) -> f32 {
     ((db + 60.0) / 60.0).clamp(0.0, 1.0)
 }
 
+fn mixer_fraction(db: f32) -> f32 {
+    let ticks = [-60.0, -36.0, -24.0, -18.0, -12.0, -6.0, 0.0, 6.0];
+    let intervals: f32 = ticks
+        .windows(2)
+        .map(|span| ((db - span[0]) / (span[1] - span[0])).clamp(0.0, 1.0))
+        .sum();
+    intervals / 7.0
+}
+
 fn assert_master(ui: &Harness<'_, Reading>, expected: [Band; 2], drawer_open: bool) {
-    assert_bands(ui, ui.get_by_label("Master meter").rect(), false, expected);
+    assert_bands(
+        ui,
+        ui.get_by_label("Master meter").rect(),
+        false,
+        fraction,
+        expected,
+    );
     assert_eq!(ui.query_by_label("Mixer").is_some(), drawer_open);
     if drawer_open {
-        assert_bands(ui, strip_meter(ui, "Output"), true, expected);
+        assert_strip(ui, "master", expected);
     }
 }
 
-fn strip_meter(ui: &Harness<'_, Reading>, name: &str) -> Rect {
-    let label = ui.get_by_label(name).rect();
-    let top = label.center_top() + vec2(0.0, label.height());
-    Rect::from_min_max(top - vec2(20.0, 0.0), top + vec2(20.0, 64.0))
+fn assert_strip(ui: &Harness<'_, Reading>, id: &str, expected: [Band; 2]) {
+    let meter = ui.get_by_label(&format!("Stereo meter {id}")).rect();
+    assert_bands(ui, meter, true, mixer_fraction, expected);
 }
 
 #[test]
@@ -195,7 +215,11 @@ fn live_overs_clear_but_the_same_peaks_fall_in_both_masters_even_with_the_drawer
         mark: Mark::Peak(db),
     };
     advance(&mut ui, 0.125);
-    assert_master(&ui, [left(0.0), right(-23.0)], true);
+    assert_master(
+        &ui,
+        [left(20.0 * 2.0_f32.log10() - 5.0), right(-23.0)],
+        true,
+    );
 
     ui.key_press(Key::X);
     advance(&mut ui, 0.25);
@@ -237,14 +261,15 @@ fn assert_initial_levels(ui: &Harness<'_, Reading>) {
         ui,
         header.with_min_x(header.right() - 12.0),
         true,
+        fraction,
         [right, over],
     );
-    assert_bands(ui, strip_meter(ui, "Lead"), true, [right, over]);
+    assert_strip(ui, "t1", [right, over]);
     let full = Band {
         fill: Some(0.0),
         mark: Mark::Peak(0.0),
     };
-    assert_bands(ui, strip_meter(ui, "Room"), true, [full, SILENT]);
+    assert_strip(ui, "r1", [full, SILENT]);
     ui.get_by_label("0.0 dBFS");
     assert_eq!(ui.query_all_by_label("6.0 dBFS").count(), 2);
 }

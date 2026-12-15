@@ -8,7 +8,7 @@ use super::{Mixer, Strip, controls::Control, meter::Fader, pan_label, zero_round
 use crate::{Palette, patch_panel::pill::paint_frame};
 
 pub(super) fn pill_height(ui: &Ui) -> f32 {
-    ui.text_style_height(&TextStyle::Monospace) + 4.0
+    ui.text_style_height(&TextStyle::Monospace) + 2.0
 }
 
 #[derive(Default)]
@@ -79,22 +79,24 @@ impl Mixer {
             Control::Send(ret) => ret.id(),
         };
         let id = ui.make_persistent_id((strip.id(), target));
-        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), pill_height(ui) + 2.0));
-        let rect = rect.shrink2(vec2(5.0, 1.0));
+        let (_, rect) = ui.allocate_space(vec2(ui.available_width(), pill_height(ui) + 1.0));
+        let rect = rect.shrink2(vec2(5.0, 0.0)).with_max_y(rect.bottom() - 1.0);
         let response = ui.interact(rect, id, Sense::click_and_drag());
-        let mut value = self.adjust(ui, &response, (strip, row, control), input, None);
-        if row == 0
+        let value = self.adjust(ui, &response, (strip, row, control), input, None);
+        let value = if row == 0
             && let Some(drag) = &self.drag
             && drag.id == ui.make_persistent_id((strip.id(), "fader"))
         {
-            value = drag.preview;
-        }
+            drag.preview
+        } else {
+            value
+        };
         let label = match control {
             Control::Volume => format!("{:.1} dB", zero_rounded_db(value.unwrap_or_default())),
             Control::Pan => pan_label(value.unwrap_or_default()),
             Control::Drive => format!("Drive {:.1}", zero_rounded_db(value.unwrap_or_default())),
             Control::Send(ret) => value.map_or_else(
-                || "–".into(),
+                || format!("{} –", ret.id()),
                 |db| format!("{} {:.1}", ret.id(), zero_rounded_db(db)),
             ),
         };
@@ -113,7 +115,7 @@ impl Mixer {
         &mut self,
         ui: &Ui,
         strip: Strip<'_>,
-        fader: Fader,
+        fader: &Fader,
         input: &mut MixerInput,
         palette: &Palette,
     ) {
@@ -124,7 +126,7 @@ impl Mixer {
             &response,
             (strip, 0, Control::Volume),
             input,
-            Some(&fader),
+            Some(fader),
         );
         let pill = ui.make_persistent_id((strip.id(), "volume"));
         let value = self

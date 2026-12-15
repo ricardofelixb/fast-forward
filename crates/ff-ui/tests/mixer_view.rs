@@ -48,6 +48,7 @@ fn strips_show_mute_solo_and_sends_from_the_live_snapshot() {
     let handle = session();
     execute(&handle, "track rename", &["t1", "Lead"]);
     execute(&handle, "track add", &["Bass"]);
+    execute(&handle, "track volume", &["t2", "-0.01"]);
     execute(&handle, "return add", &["Verb", "--effect", "reverb"]);
     execute(&handle, "send set", &["t1", "r1", "-12"]);
     execute(&handle, "track mute", &["t1"]);
@@ -62,7 +63,8 @@ fn strips_show_mute_solo_and_sends_from_the_live_snapshot() {
     assert!(lead.right() < bass.left() && bass.right() < ret.left());
     assert!(ret.right() < master.left() && master.left() > 800.0);
     ui.get_by_label("r1 -12.0");
-    ui.get_by_label("–");
+    ui.get_by_label("r1 –");
+    assert!(ui.query_by_label("-0.0 dB").is_none());
     assert_eq!(ui.query_all_by_label("-inf").count(), 4);
 
     let text_style = |ui: &egui_kittest::Harness<'_, Option<ff_ui::App>>, label, bounds: Rect| {

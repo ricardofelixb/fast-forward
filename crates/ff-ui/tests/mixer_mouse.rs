@@ -78,7 +78,7 @@ fn arrangement_selection_reveals_and_tints_a_strip_without_moving_master() {
     }
     let mut ui = mixer(&handle);
     let master = control(&ui, "Output", 0);
-    let first = control(&ui, "t1", 0);
+    let first = control(&ui, "Volume fader t1", 0);
     point(&mut ui, first);
     ui.event(Event::MouseWheel {
         unit: MouseWheelUnit::Point,
@@ -90,7 +90,7 @@ fn arrangement_selection_reveals_and_tints_a_strip_without_moving_master() {
     for _ in 0..12 {
         ui.step();
     }
-    let moved = control(&ui, "t1", 0);
+    let moved = control(&ui, "Volume fader t1", 0);
     assert!(moved.x < first.x && moved.x > first.x - 40.0);
     assert_eq!(control(&ui, "Output", 0), master);
 
@@ -174,6 +174,14 @@ fn tall_fader_previews_a_drag_and_resets_on_double_click() {
     ui.step();
     assert!((-4.0..-1.0).contains(&handle.snapshot().tracks()[0].volume_db()));
     assert_eq!(handle.status().undo_depth, before + 1);
+
+    ui.event(Event::ModifiersChanged(Modifiers::NONE));
+    click(&mut ui, fader.center_top() + vec2(0.0, 1.0), 1);
+    assert_eq!(
+        handle.snapshot().tracks()[0].volume_db().to_bits(),
+        6.0_f64.to_bits()
+    );
+    assert_eq!(handle.status().undo_depth, before + 2);
 }
 
 #[test]

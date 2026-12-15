@@ -187,7 +187,8 @@ fn mixer_resize_does_not_overwrite_the_saved_roll_height() {
     let make_window = || {
         let path = path.clone();
         let mut ui = roll::frame_with(&handle, move |app| app.with_drawer_state(path.clone()));
-        ui.set_size(egui::vec2(940.0, 720.0));
+        // Leave room to grow the taller mixer without hitting the shared drawer limit.
+        ui.set_size(egui::vec2(940.0, 820.0));
         ui.step();
         ui
     };

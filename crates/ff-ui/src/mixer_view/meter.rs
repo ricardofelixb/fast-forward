@@ -107,9 +107,26 @@ pub(super) fn peak_label(peak: f32) -> String {
     }
 }
 
-const HEADROOM: f32 = 6.0;
-const SPAN: f32 = HEADROOM - METER_FLOOR_DBFS;
+const TICKS: [(f32, &str); 8] = [
+    (METER_FLOOR_DBFS, "-60"),
+    (-36.0, "-36"),
+    (-24.0, "-24"),
+    (-18.0, "-18"),
+    (-12.0, "-12"),
+    (-6.0, "-6"),
+    (0.0, "0"),
+    (6.0, "+6"),
+];
+const INTERVALS: f32 = 7.0;
 const CAP: f32 = 7.0;
+
+fn tick_spans() -> impl Iterator<Item = (f32, f32, f32)> {
+    TICKS
+        .into_iter()
+        .zip(TICKS.into_iter().skip(1))
+        .zip(0_u16..)
+        .map(|(((lower, _), (upper, _)), index)| (lower, upper, f32::from(index)))
+}
 
 pub(super) struct Fader {
     pub(super) rect: Rect,
@@ -125,8 +142,13 @@ impl Fader {
     }
 
     pub(super) fn at(&self, y: f32) -> f64 {
-        let t = ((self.travel().bottom() - y) / self.travel().height()).clamp(0.0, 1.0);
-        f64::from(SPAN * t + METER_FLOOR_DBFS)
+        let t = ((self.travel().bottom() - y) / self.travel().height()).clamp(0.0, 1.0) * INTERVALS;
+        for (lower, upper, index) in tick_spans() {
+            if t <= index + 1.0 {
+                return f64::from(lower + (upper - lower) * (t - index));
+            }
+        }
+        *ff_core::VOLUME.end()
     }
 
     #[expect(
@@ -141,10 +163,11 @@ impl Fader {
     }
 
     pub(super) fn dragged(&self, start: f64, origin: f32, y: f32, fine: bool) -> f64 {
-        if fine || (origin - self.thumb(start).center().y).abs() <= CAP * 0.5 {
-            let delta = f64::from((origin - y) * SPAN / self.travel().height());
-            (start + delta * if fine { 0.1 } else { 1.0 })
-                .clamp(*ff_core::VOLUME.start(), *ff_core::VOLUME.end())
+        let thumb = self.thumb(start).center().y;
+        if fine {
+            self.at(thumb + (y - origin) * 0.1)
+        } else if (origin - thumb).abs() <= CAP * 0.5 {
+            self.at(y + thumb - origin)
         } else {
             self.at(y)
         }
@@ -191,17 +214,8 @@ pub(super) fn paint_scale(
         palette,
         mixer_scale,
     );
-    let font = FontId::monospace(if rect.height() < 100.0 { 8.0 } else { 9.0 });
-    for (db, label) in [
-        (6.0, "+6"),
-        (0.0, "0"),
-        (-6.0, "-6"),
-        (-12.0, "-12"),
-        (-18.0, "-18"),
-        (-24.0, "-24"),
-        (-36.0, "-36"),
-        (-60.0, "-60"),
-    ] {
+    let font = FontId::monospace(9.0);
+    for (db, label) in TICKS {
         let y = fader.y(db);
         let x = rect.right() + 2.0;
         let unity = db == 0.0;
@@ -225,7 +239,13 @@ pub(super) fn paint_scale(
 }
 
 fn mixer_scale(db: f32) -> f32 {
-    ((db - METER_FLOOR_DBFS) / SPAN).clamp(0.0, 1.0)
+    // Equal space between printed ticks leaves room for labels and gives unity more travel.
+    for (lower, upper, index) in tick_spans() {
+        if db <= upper {
+            return (index + ((db - lower) / (upper - lower)).max(0.0)) / INTERVALS;
+        }
+    }
+    1.0
 }
 
 // Distances along the band run from silence to full scale in either orientation.
