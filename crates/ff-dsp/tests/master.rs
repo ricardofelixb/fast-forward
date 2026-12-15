@@ -1,7 +1,7 @@
 //! The master output stage and offline latency compensation.
 
 use ff_core::{Command, Document, Project, Ticks};
-use ff_dsp::{Master, Render, SAMPLE_RATE, render};
+use ff_dsp::{Master, Render, SAMPLE_RATE, measure, render};
 
 fn edit(doc: &mut Document, name: &str, args: &[&str]) {
     doc.execute(Command::parse_text(name, args).expect("valid test command"))
@@ -126,6 +126,38 @@ fn master_eq_changes_the_render_before_limiting_and_can_be_undone() {
     assert_eq!(dry, render(doc.project(), Some(0.0)));
     doc.undo().unwrap();
     assert_eq!(wet, render(doc.project(), Some(0.0)));
+}
+
+#[test]
+fn limiter_catches_inter_sample_peaks_at_each_rate() {
+    for rate in [44_100, 48_000, 96_000] {
+        // Fs/4 cosine at π/4: sampled peaks are about -1.4 dBFS, but the
+        // crests between them rise above full scale, even before limiting.
+        let input: Vec<_> = (0..1024)
+            .flat_map(|i| [0.25, [0.85, -0.85, -0.85, 0.85][i % 4]])
+            .collect();
+        let raw = measure(&input, rate);
+        assert!(raw.peak_dbfs.unwrap() < -1.0);
+        assert!(raw.true_peak_dbtp.unwrap() > 0.0);
+
+        let mut master = Master::new(Project::new("inter-sample peaks").master(), rate);
+        let latency = master.latency();
+        assert_eq!(latency, (rate as usize + 500) / 1_000);
+        let output: Vec<_> = input
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .chain(std::iter::repeat_n([0.0; 2], latency))
+            .map(|frame| master.process(frame))
+            .skip(latency)
+            .flatten()
+            .collect();
+        let peak = measure(&output, rate).true_peak_dbtp.unwrap();
+        assert!(peak <= -1.0, "{rate} Hz: {peak} dBTP");
+        assert!(peak > -1.1, "{rate} Hz: unnecessary attenuation to {peak} dBTP");
+        assert!(output[512].abs() < 0.25, "the right channel must duck the left");
+    }
 }
 
 #[test]
