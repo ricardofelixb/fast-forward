@@ -19,9 +19,11 @@ use std::{
     fmt::Display,
     fs::{self, File},
     io::{self, BufRead, BufReader},
+    num::NonZeroUsize,
     ops::ControlFlow,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Mutex},
+    thread,
     time::SystemTime,
 };
 
@@ -209,13 +211,117 @@ pub(crate) struct AudioCache {
     entries: BTreeMap<String, CachedAudio>,
 }
 
+type FileStamp = (Option<SystemTime>, u64);
+
 #[derive(Debug)]
 struct CachedAudio {
-    stamp: (Option<SystemTime>, u64),
+    stamp: FileStamp,
     native: Option<Arc<Pcm>>,
     peaks: Option<Arc<Peaks>>,
     rates: BTreeMap<u32, Arc<Pcm>>,
     prepared: BTreeMap<(u32, ClipTransform), Arc<Pcm>>,
+}
+
+impl CachedAudio {
+    fn decode(path: &Path, stamp: FileStamp) -> Self {
+        let native = decode(path).ok();
+        Self {
+            stamp,
+            peaks: native.as_ref().map(|pcm| Arc::new(peaks(pcm))),
+            native: native.map(Arc::new),
+            rates: BTreeMap::new(),
+            prepared: BTreeMap::new(),
+        }
+    }
+
+    fn pcm(&self, rate: u32) -> Option<&Arc<Pcm>> {
+        self.native
+            .as_ref()
+            .filter(|pcm| pcm.rate == rate)
+            .or_else(|| self.rates.get(&rate))
+    }
+
+    fn is_ready(
+        &self,
+        stamp: FileStamp,
+        rate: u32,
+        transforms: Option<&BTreeSet<ClipTransform>>,
+    ) -> bool {
+        if self.stamp != stamp {
+            return false;
+        }
+        // Cache failed decodes until the file changes, too.
+        self.native.is_none()
+            || (self.pcm(rate).is_some()
+                && transforms
+                    .into_iter()
+                    .flatten()
+                    .all(|&transform| self.prepared.contains_key(&(rate, transform))))
+    }
+
+    fn prepare(
+        &mut self,
+        rate: u32,
+        transforms: Option<&BTreeSet<ClipTransform>>,
+    ) -> Option<&Arc<Pcm>> {
+        let native = self.native.as_ref()?;
+        let pcm = if native.rate == rate {
+            native
+        } else {
+            self.rates
+                .entry(rate)
+                .or_insert_with(|| Arc::new(resample(native, rate)))
+        };
+        for &transform in transforms.into_iter().flatten() {
+            self.prepared
+                .entry((rate, transform))
+                .or_insert_with(|| Arc::new(transform.prepare(pcm)));
+        }
+        Some(pcm)
+    }
+}
+
+struct AudioLoad<'a> {
+    file: &'a str,
+    path: PathBuf,
+    stamp: FileStamp,
+    transforms: Option<&'a BTreeSet<ClipTransform>>,
+    entry: Option<CachedAudio>,
+}
+
+fn complete_loads(loads: &mut [AudioLoad<'_>], rate: u32) {
+    let load = |job: &mut AudioLoad<'_>| {
+        job.entry
+            .get_or_insert_with(|| CachedAudio::decode(&job.path, job.stamp))
+            .prepare(rate, job.transforms);
+    };
+    if loads.len() <= 1 {
+        loads.iter_mut().for_each(load);
+        return;
+    }
+    let workers = thread::available_parallelism()
+        .map_or(1, NonZeroUsize::get)
+        .min(loads.len());
+    if workers == 1 {
+        loads.iter_mut().for_each(load);
+        return;
+    }
+    // Workers only lock to take the next job. Their results stay in file order.
+    let jobs = Mutex::new(loads.iter_mut());
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    let next = jobs
+                        .lock()
+                        .expect("taking the next job does not panic")
+                        .next();
+                    let Some(job) = next else { break };
+                    load(job);
+                }
+            });
+        }
+    });
 }
 
 impl AudioCache {
@@ -260,23 +366,52 @@ impl AudioCache {
             .map(|(file, _, _)| file)
             .collect();
         self.entries.retain(|file, _| files.contains(file.as_str()));
+        let mut loads = Vec::new();
         for file in files {
-            let Some(pcm) = self.load(file, rate) else {
+            let Some((path, stamp)) = self.locate(file) else {
+                self.entries.remove(file);
                 continue;
             };
-            let entry = self.entries.get_mut(file).expect("load cached this file");
             let transforms = transforms.get(file);
+            if self
+                .entries
+                .get(file)
+                .is_some_and(|entry| entry.is_ready(stamp, rate, transforms))
+            {
+                continue;
+            }
+            let entry = self
+                .entries
+                .remove(file)
+                .filter(|entry| entry.stamp == stamp);
+            loads.push(AudioLoad {
+                file,
+                path,
+                stamp,
+                transforms,
+                entry,
+            });
+        }
+        complete_loads(&mut loads, rate);
+        for job in loads {
+            self.entries
+                .insert(job.file.to_owned(), job.entry.expect("all load jobs ran"));
+        }
+        for (file, entry) in &mut self.entries {
+            let transforms = transforms.get(file.as_str());
             entry.prepared.retain(|&(_, transform), _| {
                 transforms.is_some_and(|used| used.contains(&transform))
             });
-            for &transform in transforms.into_iter().flatten() {
-                let prepared = entry
-                    .prepared
-                    .entry((rate, transform))
-                    .or_insert_with(|| Arc::new(transform.prepare(&pcm)));
-                pool.insert_prepared(file.to_owned(), transform, Arc::clone(prepared));
+            if let Some(pcm) = entry.pcm(rate) {
+                for &transform in transforms.into_iter().flatten() {
+                    pool.insert_prepared(
+                        file.clone(),
+                        transform,
+                        Arc::clone(&entry.prepared[&(rate, transform)]),
+                    );
+                }
+                pool.insert(file.clone(), Arc::clone(pcm));
             }
-            pool.insert(file.to_owned(), pcm);
         }
         pool
     }
@@ -302,41 +437,27 @@ impl AudioCache {
         Ok(pool)
     }
 
-    fn load(&mut self, file: &str, rate: u32) -> Option<Arc<Pcm>> {
+    fn locate(&self, file: &str) -> Option<(PathBuf, FileStamp)> {
         if file.starts_with("factory:") {
             // No embedded PCM is registered yet. Never resolve it as a project file.
             return None;
         }
         let path = self.folder.as_ref()?.join(file);
-        let Some(metadata) = file_metadata(&path) else {
+        let metadata = file_metadata(&path)?;
+        Some((path, (metadata.modified().ok(), metadata.len())))
+    }
+
+    fn load(&mut self, file: &str, rate: u32) -> Option<Arc<Pcm>> {
+        let Some((path, stamp)) = self.locate(file) else {
             self.entries.remove(file);
             return None;
         };
-        let stamp = (metadata.modified().ok(), metadata.len());
-        let load = || {
-            let native = decode(&path).ok();
-            CachedAudio {
-                stamp,
-                peaks: native.as_ref().map(|pcm| Arc::new(peaks(pcm))),
-                native: native.map(Arc::new),
-                rates: BTreeMap::new(),
-                prepared: BTreeMap::new(),
-            }
-        };
+        let load = || CachedAudio::decode(&path, stamp);
         let entry = self.entries.entry(file.to_owned()).or_insert_with(load);
         if entry.stamp != stamp {
             *entry = load();
         }
-        let native = entry.native.as_ref()?;
-        let pcm = if native.rate == rate {
-            native
-        } else {
-            entry
-                .rates
-                .entry(rate)
-                .or_insert_with(|| Arc::new(resample(native, rate)))
-        };
-        Some(Arc::clone(pcm))
+        entry.prepare(rate, None).map(Arc::clone)
     }
 }
 
