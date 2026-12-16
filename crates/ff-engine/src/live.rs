@@ -1278,14 +1278,17 @@ impl EngineInput {
         Ok(edited)
     }
 
-    pub(crate) fn wait_for_transport(&mut self) -> bool {
+    pub(crate) fn wait_for_transport(&mut self, mut flush_simulated: impl FnMut()) -> bool {
         let deadline = Instant::now() + Duration::from_millis(250);
         while self.playhead.applied() < self.sequence {
             if self.send.is_abandoned() || Instant::now() >= deadline {
                 return false;
             }
             self.reclaim();
-            thread::sleep(Duration::from_millis(1));
+            flush_simulated();
+            if self.playhead.applied() < self.sequence {
+                thread::sleep(Duration::from_millis(1));
+            }
         }
         true
     }

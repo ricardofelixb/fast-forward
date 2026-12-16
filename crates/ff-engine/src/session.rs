@@ -1482,8 +1482,7 @@ impl Session {
     }
 
     fn await_audio(&mut self) -> Result<(), RequestError> {
-        self.output.flush_simulated_controls();
-        if !self.engine.wait_for_transport() {
+        if !self.engine.wait_for_transport(|| self.output.flush_simulated_controls()) {
             return Err(audio_timeout());
         }
         self.engine.commit_recording(&mut self.document)?;
