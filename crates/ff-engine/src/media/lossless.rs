@@ -6,6 +6,9 @@ use hound::{SampleFormat, WavReader};
 
 use super::{Frames, LayoutAndLength, MediaError, Reader, Source};
 
+#[cfg(test)]
+mod tests;
+
 pub(super) fn wav(
     source: &Source,
     reader: impl Read,
