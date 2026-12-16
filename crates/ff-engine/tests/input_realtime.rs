@@ -28,7 +28,7 @@ fn producer_and_reader_neither_allocate_nor_free_across_overflow_xrun_and_releas
 
     // Warm the two paths and their caller-owned buffers before counting.
     fake.samples(0, |input| input.i16(&samples[..2]));
-    assert_eq!(reader.try_read(&mut out).unwrap().frames, 1);
+    let mut last_callback = reader.try_read(&mut out).unwrap().callback_at;
     for _ in 0..16 {
         fake.samples(0, |input| {
             allocation_free(|| {
@@ -40,6 +40,9 @@ fn producer_and_reader_neither_allocate_nor_free_across_overflow_xrun_and_releas
         allocation_free(|| {
             let span = reader.try_read(&mut out).unwrap();
             assert_eq!(span.frames, 8192);
+            assert_eq!(span.callback_frames, 8200);
+            assert!(span.callback_at >= last_callback);
+            last_callback = span.callback_at;
             assert!(reader.is_current(generation));
             assert!(reader.try_read(&mut out).is_none());
         });
