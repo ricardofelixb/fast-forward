@@ -103,6 +103,13 @@ pub(crate) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
 }
 
 fn run_routed(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
+    let history = matches!(command, Command::Listen { last: Some(_), .. });
+    if history {
+        command.validate()?;
+        if project.is_some() {
+            return Err(query::listen_live_only().into());
+        }
+    }
     let mut lease = if let Command::Listen { out, .. } = &mut command
         && out.is_none()
     {
@@ -129,6 +136,8 @@ fn run_routed(mut command: Command, project: Option<&Path>, json: bool) -> Resul
     } else if let Some(stream) = ipc::connect()? {
         let reply = ipc::send(stream, &request(command)?)?;
         (reply.result?, reply.soloed.or(reply.limiter))
+    } else if history {
+        return Err(query::listen_live_only().into());
     } else if let Some(reply) = query::standalone(&command) {
         (reply?, None)
     } else if let Some(error) =

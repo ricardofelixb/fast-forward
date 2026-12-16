@@ -1,0 +1,5 @@
+---
+source: crates/ff-cli/tests/listen.rs
+expression: stderr
+---
+{"error":{"code":"listen_no_history","hint":"Start fast-forward serve without --no-audio.","message":"This session has no audio output, so nothing was captured."}}

@@ -227,8 +227,10 @@ fn open_host(
         buffer: None,
         errors: 0,
     };
-    let (engine, input) = LiveEngine::new_with_audio(project, rate, Arc::clone(meters), path);
-    let engine = engine.with_eq_tap(Arc::clone(eq_tap));
+    let (engine, mut input) = LiveEngine::new_with_audio(project, rate, Arc::clone(meters), path);
+    let engine = engine
+        .with_eq_tap(Arc::clone(eq_tap))
+        .with_history(&mut input);
     let output = DeviceOutput::start(info, engine, buffer, move |buffer_size, mut callback| {
         let config = cpal::StreamConfig {
             channels: 2,
@@ -268,8 +270,9 @@ impl DeviceOutput {
     ) -> Result<Self> {
         let engine = Arc::new(Mutex::new(Some(Box::new(engine))));
         // At launch, audio on the host default is better than no audio at all.
-        let running = RunningStream::open(&open, &engine, cpal::BufferSize::Fixed(buffer))
-            .or_else(|_| RunningStream::open(&open, &engine, cpal::BufferSize::Default))?;
+        let launch = |size| RunningStream::open(&open, &engine, size, false);
+        let running = launch(cpal::BufferSize::Fixed(buffer))
+            .or_else(|_| launch(cpal::BufferSize::Default))?;
         running.state.active.store(true, Ordering::Release);
         Ok(Self {
             running,
@@ -281,7 +284,12 @@ impl DeviceOutput {
 
     fn reopen(&mut self, buffer: u32, save: impl FnOnce() -> Result<()>) -> Result<()> {
         // On a live change the old stream is the fallback. Do not replace it with Default.
-        let next = RunningStream::open(&*self.open, &self.engine, cpal::BufferSize::Fixed(buffer))?;
+        let next = RunningStream::open(
+            &*self.open,
+            &self.engine,
+            cpal::BufferSize::Fixed(buffer),
+            true,
+        )?;
         next.wait_until_ready()?;
         save()?;
         drop(std::mem::replace(&mut self.running, next));
@@ -335,7 +343,12 @@ impl CallbackState {
 }
 
 impl RunningStream {
-    fn open(open: &OpenStream, slot: &EngineSlot, size: cpal::BufferSize) -> Result<Self> {
+    fn open(
+        open: &OpenStream,
+        slot: &EngineSlot,
+        size: cpal::BufferSize,
+        reset_history: bool,
+    ) -> Result<Self> {
         let state = Arc::new(CallbackState::default());
         let stream = open(
             size,
@@ -343,6 +356,7 @@ impl RunningStream {
                 engine: None,
                 slot: Arc::clone(slot),
                 state: Arc::clone(&state),
+                reset_history,
             },
         )?;
         Ok(Self {
@@ -385,6 +399,7 @@ struct OutputCallback {
     engine: Option<Box<LiveEngine>>,
     slot: EngineSlot,
     state: Arc<CallbackState>,
+    reset_history: bool,
 }
 
 impl OutputCallback {
@@ -406,6 +421,9 @@ impl OutputCallback {
             self.engine = slot.take();
         }
         if let Some(engine) = &mut self.engine {
+            if std::mem::take(&mut self.reset_history) {
+                engine.reset_history();
+            }
             engine.process(out);
             // PipeWire treats Fixed as node.latency, not a guarantee. Measure only
             // callbacks carrying the engine, not those from the staged stream.

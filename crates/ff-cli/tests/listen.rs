@@ -150,6 +150,46 @@ fn muted_track_text_still_describes_audible_pcm() {
 }
 
 #[test]
+fn last_reports_its_own_errors_without_leaving_a_wav() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    for (args, code) in [
+        (&["--last", "0"][..], "invalid_last"),
+        (&["--last", "31"][..], "invalid_last"),
+        (&["--last", "-1"][..], "invalid_last"),
+        (
+            &["--last", "5", "--track", "t1"][..],
+            "listen_history_master_only",
+        ),
+        (&["--last", "30"][..], "listen_live_only"),
+    ] {
+        assert_eq!(error(dir, args)["code"], code);
+    }
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+    let reply = ff(dir, &["-p", "song.ffp", "listen", "--last", "30"])
+        .output()
+        .unwrap();
+    assert_eq!(reply.status.code(), Some(1));
+    insta::assert_snapshot!(
+        "history_disk_text",
+        String::from_utf8(reply.stderr).unwrap()
+    );
+    let _server = server::Live::spawn(
+        ff(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"]),
+        dir,
+    );
+    let reply = ff(dir, &["listen", "--last", "30", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(reply.status.code(), Some(1));
+    let stderr = String::from_utf8(reply.stderr).unwrap();
+    let body: Value = serde_json::from_str(&stderr).unwrap();
+    assert_eq!(body["error"]["code"], "listen_no_history");
+    insta::assert_snapshot!("history_no_output_json", stderr);
+}
+
+#[test]
 fn defaults_errors_and_tail_limits() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
@@ -233,6 +273,64 @@ fn live_matches_disk_and_uses_the_audition_side_without_trim() {
     let a = json(dir, &["listen", "--out", "a.wav"]);
     assert_eq!(a["project"]["ab"]["side"], "a");
     assert_eq!(baseline, fs::read(wav(&a)).unwrap());
+}
+
+#[test]
+fn captured_wav_uses_the_temporary_lease_without_consuming_history() {
+    use ff_engine::{
+        Session,
+        input::{InputBackend, InputDevice, InputFailure, OpenedInput},
+        ipc,
+    };
+    struct NoInput;
+    impl InputBackend for NoInput {
+        fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
+            Ok(vec![])
+        }
+        fn open(&mut self, _: &str) -> Result<OpenedInput, InputFailure> {
+            Err(InputFailure::NotFound)
+        }
+    }
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    let session = Session::start_with_input(None, false, NoInput).unwrap();
+    let server = ipc::Server::bind(&dir.join("fast-forward/ff.sock")).unwrap();
+    let owner = session.clone();
+    let thread = thread::spawn(move || server.run(&owner));
+    run(dir, &["play"]);
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        if session.status().transport.position >= 0.2 {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    run(dir, &["stop"]);
+    let first = json(dir, &["listen", "--last", "30"]);
+    assert_eq!(first["source"], "history");
+    assert_eq!(first["audio"]["rate"], 48_000);
+    let file = Path::new(wav(&first));
+    assert_eq!(
+        fs::metadata(file.parent().unwrap())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o700
+    );
+    let pcm = fs::read(file).unwrap();
+    fs::remove_file(file).unwrap();
+    let text =
+        String::from_utf8(run(dir, &["listen", "--last", "30", "--out", "keep.wav"])).unwrap();
+    assert!(text.starts_with(
+        "Captured master output (actual playback, after A/B trim, before click and count-in):"
+    ));
+    assert!(text.contains("revision 0, play"));
+    assert!(text.contains("Silent: peak below -90 dBFS."));
+    assert_eq!(fs::read(dir.join("keep.wav")).unwrap(), pcm);
+    run(dir, &["quit", "--force"]);
+    thread.join().unwrap().unwrap();
 }
 
 #[test]

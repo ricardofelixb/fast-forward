@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::{Assignments, RequestError, Session, prepare_snapshot, query};
+use crate::history::{Ab, Stamp};
 
 pub(super) const RESOLVE_HINT: &str =
     "Run fast-forward ab keep or fast-forward ab discard before saving.";
@@ -28,7 +29,20 @@ pub struct AbStatus {
 pub(super) struct AbComparison {
     status: AbStatus,
     was_dirty: bool,
+    base_revision: u64,
     b_trim_db: f64,
+}
+
+impl AbComparison {
+    fn refresh_gain(&mut self) {
+        self.status.match_gain_db = self
+            .status
+            .loudness_match
+            .then_some(match self.status.side {
+                AbSide::A => 0.0,
+                AbSide::B => self.b_trim_db,
+            });
+    }
 }
 
 pub(super) fn audition_project<'a>(
@@ -45,6 +59,21 @@ pub(super) fn audition_project<'a>(
 impl Session {
     pub(super) fn ab_status(&self) -> Option<&AbStatus> {
         self.ab.as_ref().map(|ab| &ab.status)
+    }
+
+    pub(super) fn playback_stamp(&self) -> Stamp {
+        let revision = self
+            .ab
+            .as_ref()
+            .filter(|ab| ab.status.side == AbSide::A)
+            .map_or_else(|| self.document.revision(), |ab| ab.base_revision);
+        Stamp {
+            revision,
+            ab: self.ab_status().map(|ab| Ab {
+                side: ab.side,
+                match_gain_db: ab.match_gain_db,
+            }),
+        }
     }
 
     pub(super) fn ab_reply(&self) -> Value {
@@ -85,8 +114,10 @@ impl Session {
                     match_gain_db: None,
                 },
                 was_dirty,
+                base_revision: self.document.revision(),
                 b_trim_db: 0.0,
             });
+            self.apply_ab_trim();
         }
         Ok(self.ab_reply())
     }
@@ -106,7 +137,6 @@ impl Session {
             if captured || revision != self.document.revision() {
                 self.refresh_ab_match();
             }
-            self.apply_ab_trim();
         }
         Ok(())
     }
@@ -126,8 +156,10 @@ impl Session {
         };
         let mut assignments = Assignments::new();
         prepare_snapshot(&mut self.engine, before, after, &mut assignments, discard)?;
-        self.engine.update_prepared(after, assignments);
         ab.status.side = side;
+        ab.refresh_gain();
+        let stamp = self.playback_stamp();
+        self.engine.update_prepared(after, assignments, stamp);
         Ok(())
     }
 
@@ -159,15 +191,10 @@ impl Session {
     }
 
     fn apply_ab_trim(&mut self) {
-        let gain = self.ab.as_mut().and_then(|ab| {
-            let status = &mut ab.status;
-            status.match_gain_db = status.loudness_match.then_some(match status.side {
-                AbSide::A => 0.0,
-                AbSide::B => ab.b_trim_db,
-            });
-            status.match_gain_db
-        });
-        self.engine.set_audition_trim(gain.unwrap_or(0.0));
+        if let Some(ab) = &mut self.ab {
+            ab.refresh_gain();
+        }
+        self.engine.set_playback_stamp(self.playback_stamp());
     }
 
     pub(super) fn ab_finish(&mut self, keep: bool) -> Result<Value, RequestError> {
@@ -262,8 +289,10 @@ impl Session {
                 }
             }
         }
-        engine.update_prepared(project, assignments);
         ab.status.side = AbSide::B;
+        ab.refresh_gain();
+        let stamp = self.playback_stamp();
+        self.engine.update_prepared(project, assignments, stamp);
         Ok(changed)
     }
 }

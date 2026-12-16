@@ -859,6 +859,17 @@ exit_code: 0
         },
         {
           "default": null,
+          "help": "Write the live master as it played in the last SECONDS (at most 30) instead of rendering",
+          "max": 30.0,
+          "min": 0.0,
+          "name": "last",
+          "required": false,
+          "type": "float",
+          "unit": "seconds",
+          "values": null
+        },
+        {
+          "default": null,
           "help": "Keep the WAV at this path instead of using a temporary file",
           "max": null,
           "min": null,

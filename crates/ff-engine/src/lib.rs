@@ -6,6 +6,7 @@ mod click;
 pub mod controller;
 mod edits;
 mod folders;
+mod history;
 pub mod input;
 pub mod ipc;
 pub mod live;

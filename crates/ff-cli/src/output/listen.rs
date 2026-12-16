@@ -11,15 +11,45 @@ pub(super) fn report(data: Value, json: bool) -> Result<()> {
     if json {
         return write_json(out, &ordered_listen(data)?);
     }
-    let first = &data["range"]["from"];
-    let last = &data["range"]["to"];
-    let number = |v: &Value| v.as_f64().expect("listen report contains this number");
-    let bars = bar_range(
-        number(&first["bar"]),
-        number(&last["bar"]) - f64::from(last["beat_in_bar"] == 1.0),
+    if data["source"] == "history" {
+        history(&mut out, &data)?;
+    } else {
+        render(&mut out, &data)?;
+    }
+    let audio = &data["audio"];
+    let path = audio["file"]
+        .as_str()
+        .expect("listen report has a WAV path");
+    writeln!(
+        out,
+        "WAV {}, {:.3} s, {} Hz, {}-bit stereo.",
+        path.escape_debug(),
+        number(&audio["duration_s"]),
+        audio["rate"],
+        audio["bits"]
+    )?;
+    measurement(out, &data["measured"])
+}
+
+fn number(value: &Value) -> f64 {
+    value.as_f64().expect("listen report contains this number")
+}
+
+fn bars(range: &Value) -> String {
+    let first = &range["from"];
+    let last = &range["to"];
+    let first_bar = number(&first["bar"]);
+    let end_bar = number(&last["bar"]) - f64::from(last["beat_in_bar"] == 1.0);
+    bar_range(
+        first_bar,
+        end_bar.max(first_bar),
         number(&first["beat"]),
         number(&last["beat"]),
-    );
+    )
+}
+
+fn render(mut out: impl Write, data: &Value) -> Result<()> {
+    let bars = bars(&data["range"]);
     let scope = data["scope"].as_str().expect("listen report has a scope");
     let label = if scope == "mix" { "the mix" } else { scope };
     let tempo = number(&data["tempo_bpm"]);
@@ -35,20 +65,7 @@ pub(super) fn report(data: Value, json: bool) -> Result<()> {
         write!(out, ", truncated")?;
     }
     writeln!(out, ".")?;
-    let project = &data["project"];
-    let file = project["file"].as_str().unwrap_or("(no file)");
-    write!(out, "Project {}", file.escape_debug())?;
-    if let Some(revision) = project["revision"].as_u64() {
-        write!(out, ", revision {revision}")?;
-        if project["dirty"] == true {
-            write!(out, " (unsaved)")?;
-        }
-    }
-    if let Some(side) = project["ab"]["side"].as_str() {
-        let title = project["ab"]["title"].as_str().expect("A/B has a title");
-        write!(out, ", A/B side {side} \"{}\"", title.escape_debug())?;
-    }
-    writeln!(out, ".")?;
+    project_line(&mut out, &data["project"])?;
     let tracks = data["tracks"].as_array().expect("listen report has tracks");
     write!(out, "Tracks:")?;
     if tracks.is_empty() {
@@ -81,19 +98,54 @@ pub(super) fn report(data: Value, json: bool) -> Result<()> {
     if scope != "mix" && tracks.first().is_some_and(|track| track["muted"] == true) {
         writeln!(out, "{scope} is muted in the mix; this plays it alone.")?;
     }
-    let audio = &data["audio"];
-    let path = audio["file"]
-        .as_str()
-        .expect("listen report has a WAV path");
+    Ok(())
+}
+
+fn history(mut out: impl Write, data: &Value) -> Result<()> {
     writeln!(
         out,
-        "WAV {}, {:.3} s, {} Hz, {}-bit stereo.",
-        path.escape_debug(),
-        number(&audio["duration_s"]),
-        audio["rate"],
-        audio["bits"]
+        "Captured master output (actual playback, after A/B trim, before click and count-in): last {:.1} s of {} s requested, ended {:.1} s ago.",
+        number(&data["captured_s"]),
+        number(&data["requested_s"]),
+        number(&data["ended_ago_s"])
     )?;
-    measurement(out, &data["measured"])
+    project_line(&mut out, &data["project"])?;
+    let segments = data["segments"]
+        .as_array()
+        .expect("history report has segments");
+    for segment in segments.iter().take(8) {
+        let start = number(&segment["start_s"]);
+        let end = start + number(&segment["duration_s"]);
+        let cause = segment["cause"].as_str().expect("segment has a cause");
+        writeln!(
+            out,
+            "{start:.3}–{end:.3} s, {}, {} BPM, revision {}, {cause}",
+            bars(segment),
+            number(&segment["tempo_bpm"]),
+            segment["revision"]
+        )?;
+    }
+    if segments.len() > 8 {
+        writeln!(out, "+{} more segments; use --json.", segments.len() - 8)?;
+    }
+    Ok(())
+}
+
+fn project_line(mut out: impl Write, project: &Value) -> Result<()> {
+    let file = project["file"].as_str().unwrap_or("(no file)");
+    write!(out, "Project {}", file.escape_debug())?;
+    if let Some(revision) = project["revision"].as_u64() {
+        write!(out, ", revision {revision}")?;
+        if project["dirty"] == true {
+            write!(out, " (unsaved)")?;
+        }
+    }
+    if let Some(side) = project["ab"]["side"].as_str() {
+        let title = project["ab"]["title"].as_str().expect("A/B has a title");
+        write!(out, ", A/B side {side} \"{}\"", title.escape_debug())?;
+    }
+    writeln!(out, ".")?;
+    Ok(())
 }
 
 fn measurement(mut out: impl Write, measured: &Value) -> Result<()> {
@@ -117,7 +169,7 @@ fn measurement(mut out: impl Write, measured: &Value) -> Result<()> {
             level("rms_dbfs", "dBFS"),
             level("lufs", "LUFS")
         )?;
-        if measured.get("limiter_reduction_db").is_some() {
+        if measured["limiter_reduction_db"].is_number() {
             write!(out, ", limiter {}", level("limiter_reduction_db", "dB"))?;
         }
         writeln!(out, ", {} clipped samples.", measured["clipped_samples"])?;
