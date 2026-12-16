@@ -1,0 +1,28 @@
+---
+source: crates/ff-cli/tests/cli.rs
+info:
+  program: fast-forward
+  args:
+    - listen
+    - "--help"
+---
+success: true
+exit_code: 0
+----- stdout -----
+Render and measure a passage to hear
+
+Usage: fast-forward listen [OPTIONS]
+
+Options:
+  -p, --project <FILE>  Edit a project file
+      --track <T>       Fresh render of one track even if muted; defaults to the mix
+      --from <B>        First beat to keep; omit to use the passage default
+      --json            Print JSON instead of text
+      --to <B>          End beat before the tail; omit to use the passage default
+      --tail <SECONDS>  Override the automatic release tail
+      --out <WAV>       Keep the WAV at this path instead of using a temporary file
+  -h, --help            Print help
+
+Example: fast-forward listen --from 0 --to 4
+
+----- stderr -----

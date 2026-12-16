@@ -48,12 +48,11 @@ In the timeline, Shift+click adds or removes clips from the selection. Ctrl+C co
 @ note remove
 @ note clear
 ## Scale and tuning
-Set the song's scale without changing notes or audio. `state --json` includes `scale` only when set. `scale set` lists its pitch classes from the root using sharps. Use `scale check --json` to find off-scale notes without editing them; it skips kits and ignores audio tracks. To snap notes, run `scale fix t1` for a whole track or `scale fix t1 n7 n9` for selected IDs. Ties snap down unless you pass `--round up`. Fixes affect every repeat of a clip. To fix several tracks in one undo step, batch one `scale fix` per flagged track. See [scale and tuning](scale.md) for pitch and tuning replies and worked examples.
+Set the song's scale without changing notes or audio. `state --json` includes `scale` only when set. `scale set` lists its pitch classes from the root using sharps. Use `scale check --json` to find off-scale notes without editing them; it skips kits and ignores audio tracks. To snap notes, run `scale fix t1` for a whole track or `scale fix t1 n7 n9` for selected IDs. Ties snap down unless you pass `--round up`. Fixes affect every repeat of a clip. To fix several tracks in one undo step, batch one `scale fix` per flagged track. See [scale and tuning](scale.md) for pitch and tuning replies and worked examples. Use `scale detect c1 --json` for the key and confidence of one clip or track. It reads stored notes or one pass of trimmed audio, not the rendered instrument or mix. Track detection excludes muted clips; you can still inspect them by ID. `scale report --json` lists kits and muted clips under `skipped`. `overall` estimates a song key from the played durations without counting track summaries twice. With a song scale set, `match` is `same`, `relative` (same pitch classes, different root), `near` (one changed degree), `clash`, or `unknown` if there is no reliable key. Note rows also count `off_scale` stored notes. Without a song scale, use `overall` to choose one.
 @ scale set
 @ scale clear
 @ scale check
 @ scale fix
-Use `scale detect c1 --json` for the key and confidence of one clip or track. It reads stored notes or one pass of trimmed audio, not the rendered instrument or mix. Track detection excludes muted clips; you can still inspect them by ID. `scale report --json` lists kits and muted clips under `skipped`. `overall` estimates a song key from the played durations without counting track summaries twice. With a song scale set, `match` is `same`, `relative` (same pitch classes, different root), `near` (one changed degree), `clash`, or `unknown` if there is no reliable key. Note rows also count `off_scale` stored notes. Without a song scale, use `overall` to choose one.
 @ scale detect
 @ scale report
 @ audio scale
@@ -166,6 +165,7 @@ Mix section by section with `overview --json`; it renders the mix once and each 
 @ loop off
 @ stop
 @ meters
+@ listen
 @ measure
 @ spectrum
 @ clash

@@ -93,7 +93,10 @@ pub(super) fn report(data: Value, json: bool) -> Result<()> {
         audio["rate"],
         audio["bits"]
     )?;
-    let measured = &data["measured"];
+    measurement(out, &data["measured"])
+}
+
+fn measurement(mut out: impl Write, measured: &Value) -> Result<()> {
     if measured["silent"] == true {
         writeln!(out, "Silent: peak below -90 dBFS.")?;
     } else {

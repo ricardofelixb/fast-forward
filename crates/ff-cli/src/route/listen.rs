@@ -14,7 +14,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 
 pub(crate) const WORKER: &str = "--internal-listen-lease";
-const LEASE: Duration = Duration::from_secs(15 * 60);
+const LEASE: Duration = Duration::from_mins(15);
 
 pub(super) struct Lease {
     child: Child,
@@ -76,7 +76,9 @@ pub(crate) fn worker() -> Result<()> {
         .prefix("fast-forward-listen-")
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()?;
-    let dir = std::path::absolute(dir.keep())?;
+    let path = std::path::absolute(dir.path())?;
+    let _private_dir = dir.keep();
+    let dir = path;
     let file = dir.join("passage.wav");
     let stdout = io::stdout();
     let mut reply = stdout.lock();
@@ -86,7 +88,12 @@ pub(crate) fn worker() -> Result<()> {
         serde_json::to_writer(&mut reply, &file)?;
         reply.write_all(b"\n")?;
         reply.flush()?;
-        control.read_exact(&mut go)?;
+        if control.read_exact(&mut go).is_err() {
+            // The client may have exited during live rendering. Wait for publication
+            // or remove the empty directory so the server cannot publish afterward.
+            discard_unpublished(&dir, &file);
+            return Ok(());
+        }
         // Pin the inode before exposing the path. An export at a reused name is not ours.
         let wav = fs::File::open(&file)?;
         let identity = wav.metadata()?;
@@ -103,6 +110,26 @@ pub(crate) fn worker() -> Result<()> {
     // Remove only the empty directory, never any other files added by a user.
     drop(fs::remove_dir(dir));
     result
+}
+
+fn discard_unpublished(dir: &Path, file: &Path) {
+    let until = Instant::now() + LEASE;
+    loop {
+        if let Ok(wav) = fs::File::open(file) {
+            if let Ok(identity) = wav.metadata() {
+                remove_original(file, &identity);
+            }
+            break;
+        }
+        match fs::remove_dir(dir) {
+            Err(error)
+                if error.kind() == io::ErrorKind::DirectoryNotEmpty && Instant::now() < until =>
+            {
+                thread::sleep(Duration::from_millis(50));
+            }
+            _ => break,
+        }
+    }
 }
 
 fn is_original(file: &Path, identity: &fs::Metadata) -> bool {
@@ -126,5 +153,27 @@ fn wait_for_expiry(file: &Path, identity: &fs::Metadata, lease: Duration) {
             break;
         }
         thread::sleep(left.min(Duration::from_secs(1)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expiry_removes_only_the_original_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("passage.wav");
+        fs::write(&file, b"original WAV").unwrap();
+        let opened = fs::File::open(&file).unwrap();
+        let identity = opened.metadata().unwrap();
+        let lease = Duration::from_millis(10);
+        let start = Instant::now();
+        wait_for_expiry(&file, &identity, lease);
+        assert!(start.elapsed() >= lease);
+        assert!(!file.exists());
+        fs::write(&file, b"user export").unwrap();
+        wait_for_expiry(&file, &identity, Duration::ZERO);
+        assert_eq!(fs::read(&file).unwrap(), b"user export");
     }
 }

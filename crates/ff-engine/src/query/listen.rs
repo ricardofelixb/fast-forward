@@ -139,8 +139,13 @@ pub(crate) fn read(
     )?;
     let mut render = render.cap_tail(2.0);
     let max_frames = render.max_frames();
-    let measured = encode_and_measure(|buffer| render.try_read(buffer), &file, max_frames)
-        .with_context(|| format!("could not render {}", file.display()))?;
+    let measured = encode_and_measure(
+        |buffer| render.try_read(buffer),
+        &file,
+        SAMPLE_RATE,
+        max_frames,
+    )
+    .with_context(|| format!("could not render {}", file.display()))?;
     let at = |beat: Ticks| frames(beat.beats() * (60.0 / project.tempo()), SAMPLE_RATE);
     let body = at(to).saturating_sub(at(from)) as f64 / f64::from(SAMPLE_RATE);
     let db = |value: f64| round(value, 10.0);
@@ -289,7 +294,7 @@ fn tracks(project: &Project, track: Option<&str>, from: Ticks, to: Ticks) -> Vec
                 .clips()
                 .iter()
                 .find(|clip| clip.start() < to && from < clip.end());
-            if !track.map_or(clip.is_some(), |id| row.id() == id) {
+            if !track.map_or_else(|| clip.is_some(), |id| row.id() == id) {
                 return None;
             }
             let (kind, sound) = match row.kind() {

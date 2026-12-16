@@ -1,0 +1,10 @@
+---
+source: crates/ff-cli/tests/listen.rs
+expression: "text.replace(path.to_str().unwrap(), \"[WAV]\")"
+---
+Fresh render of t1, bars 1–1 (beats 0–4), 120 BPM, 4/4, tail 0.2 s.
+Project song.ffp.
+Tracks: t1 MIDI (factory:pluck, muted).
+t1 is muted in the mix; this plays it alone.
+WAV [WAV], 2.200 s, 48000 Hz, 16-bit stereo.
+Measured from this WAV: peak -23.3 dBFS, true peak -23.3 dBTP, RMS -40.5 dBFS, -34.1 LUFS, centroid 1121.5 Hz, 0 clipped samples.

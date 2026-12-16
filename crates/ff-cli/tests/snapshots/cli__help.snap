@@ -35,6 +35,7 @@ Commands:
   clash       Find frequency ranges two tracks share
   overview    Show sections, playing tracks, levels and automation
   render      Render a stereo WAV
+  listen      Render and measure a passage to hear
   ab          ab commands
   audio       audio commands
   automation  automation commands

@@ -1,0 +1,31 @@
+story_id: e21s01
+title: "Listen to a passage before and after a creative edit"
+spec: e21s01-listen.md
+status: failing
+bcps: 8
+verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test plugin_render --test session && cargo nextest run -p ff-cli --locked --test listen --test notes_to_wav --test measure --test live_session && cargo nextest run -p ff-cli --no-default-features --locked --test listen && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings && grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s01-blind-listen.md"
+tasks:
+  - id: 1
+    description: "Render one bounded range of the mix or one track into a bounded buffer, write a 48 kHz 16-bit WAV atomically and measure the same dequantized samples (`encode_and_measure` in crates/ff-engine/src/query_wav.rs). Apply the range defaults, 30 s limit, tail cap and errors; route disk and live (sound_query with the A/B side and plugin state, no live trim)."
+    status: passing
+    risk: P1
+    allure: {severity: critical, categories: [audio, analysis]}
+    verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test plugin_render --test session"
+  - id: 2
+    description: "Register `listen`, claim and prune managed files in `<cache>/listen/` from the CLI, refuse the project file as --out, and print the JSON and text replies with the same facts and no base64. Snapshot disk, track, default-range, error, live/disk equivalence, cleanup and text-only cases in crates/ff-cli/tests/listen.rs."
+    status: passing
+    risk: P1
+    allure: {severity: critical, categories: [cli]}
+    verify: "cargo nextest run -p ff-cli --locked --test listen --test notes_to_wav --test measure --test live_session && cargo nextest run -p ff-cli --no-default-features --locked --test listen && cargo clippy -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings"
+  - id: 3
+    description: "Teach the skill: `@ listen` in commands.md within 200 lines, new linked references/listening.md (before/after the same passage, audio compare, A/B controls, host audio tool route, text-only fallback, user decides), SKILL.md step 4 and listening rule, workflow.md section 4. Add `skill_listening_teaches_text_only_fallback`; review catalog and help snapshots."
+    status: passing
+    risk: P2
+    allure: {severity: normal, categories: [skill]}
+    verify: "cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
+  - id: 4
+    description: "Run the blind audio trial and the text-only trial from the Verification Script in a host with an audio input tool and one without, and commit the evidence file with its Result line."
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [acceptance]}
+    verify: "grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s01-blind-listen.md"

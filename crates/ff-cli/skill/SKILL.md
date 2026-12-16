@@ -19,7 +19,7 @@ This skill is version `{{version}}`. At the start of a session, run `fast-forwar
 - Read the relevant state before writing, then read it back to verify the edit.
 - Use `fast-forward batch` for many edits, so they apply together or not at all.
 - Never discard the user's unsaved work.
-- Say what you measured and ask the user to listen. Don't claim the result sounds good.
+- Say what you measured and ask the user to listen. Never say you heard audio unless an audio tool delivered it.
 
 Run `fast-forward commands --json` for the full machine-readable command list, including parameters and examples.
 
@@ -28,7 +28,7 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 1. Brief: Before running commands for a new song, write down the tempo, key, length, sections, track roles and assumptions.
 2. Project: Create the `.ffp`, set the tempo and assign each track a sound, such as `factory:drums`, `factory:bass` or `factory:pad`.
 3. Draft: Create clips, read their IDs, then batch notes and repeat clips where needed.
-4. Listen: Render a draft and share its path, or play the song in a live session with audio.
+4. Listen: Run `fast-forward listen` on the passage you will change, before and after the edit. Pass the WAV to your audio tool if you have one; a path is not hearing.
 5. Check: Confirm the length and levels, then ask the user to listen.
 6. Revise: Change one thing at a time by ID and check the result again.
 7. Export: Render a WAV, check for clipping and keep the editable `.ffp` beside it.
@@ -37,6 +37,7 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 
 - The [command reference](references/commands.md) is generated from this binary. Add `--help` to a command to see its usage.
 - The [song workflow](references/workflow.md) takes a brief from a first draft to a WAV export.
+- The [listening guide](references/listening.md) shows how to compare a passage, deliver the WAV to an audio tool, and handle a text-only host.
 - In a live session, run `fast-forward ab start 'Tame the drums'` before a multi-edit mix turn and leave the comparison open for the user to review. See the [live session guide](references/session.md) for switching sides and saving after review.
 - The [controller guide](references/controllers.md) covers Komplete Kontrol setup, buttons and knobs.
 - The [mixing guide](references/mixing.md) shows how to pick meters, balance a song by role and set final loudness.

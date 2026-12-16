@@ -24,6 +24,11 @@ fn measure_help() {
 }
 
 #[test]
+fn listen_help() {
+    assert_cmd_snapshot!(fast_forward().args(["listen", "--help"]));
+}
+
+#[test]
 fn track_help() {
     assert_cmd_snapshot!(fast_forward().args(["track", "--help"]));
 }

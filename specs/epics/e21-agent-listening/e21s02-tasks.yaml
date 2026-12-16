@@ -1,0 +1,25 @@
+story_id: e21s02
+title: "Hear the last 30 seconds that actually played"
+spec: e21s02-last-30-seconds.md
+status: failing
+bcps: 8
+verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test realtime --test session --test click --test count_in --test transport --test clip_loops --test live_master --test meters && cargo nextest run -p ff-cli --locked --test listen --test meters --test transport && cargo nextest run -p ff-cli --no-default-features --locked --test listen && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings"
+tasks:
+  - id: 1
+    description: "Tap each playing master frame after `trim_audition` and before count-in and click into preallocated rtrb sample and span rings with a dropped-frame counter; no allocation, lock or I/O in `Processor::process`. Prove frame-to-beat mapping across wraps, seeks, tempo changes, stop/play, A/B trim and click/count-in exclusion by driving `process` directly."
+    status: failing
+    risk: P0
+    allure: {severity: blocker, categories: [realtime, audio]}
+    verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test realtime --test click --test count_in --test transport --test clip_loops --test live_master --test meters"
+  - id: 2
+    description: "Add the owner-side `MasterHistory` (30 s at the device rate, bounded segments, gap fill, generation), drain it in the owner loop, reset it on project open and output reopen, and answer a history copy off the owner thread through e21s01's `encode_and_measure`."
+    status: failing
+    risk: P1
+    allure: {severity: critical, categories: [audio, session]}
+    verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test session --test realtime"
+  - id: 3
+    description: "Add `listen --last SECONDS` with its live-only, no-history, invalid and master-only errors, the labelled JSON and text replies and segment lines; update listening.md and the command snapshots."
+    status: failing
+    risk: P1
+    allure: {severity: normal, categories: [cli, skill]}
+    verify: "cargo nextest run -p ff-cli --locked --test listen --test meters --test transport && cargo nextest run -p ff-cli --no-default-features --locked --test listen && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings"

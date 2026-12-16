@@ -391,7 +391,8 @@ fn skill_listening_teaches_text_only_fallback() {
         "audio.file",
         "audio.mime_type",
         "I couldn't hear this here",
-        "ask the user to listen",
+        "don't substitute reading the project, inspecting MIDI notes, or inferring an answer from measurements",
+        "Ask the user to listen",
         "even if delivery or comparison fails",
         "15 minutes",
     ] {
