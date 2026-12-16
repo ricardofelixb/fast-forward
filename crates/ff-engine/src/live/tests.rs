@@ -26,18 +26,19 @@ fn audition_tone(name: &str) -> Document {
 fn history_maps_each_frame_in_the_latest_thirty_seconds_across_loops() {
     let mut doc = audition_tone("looped playback");
     for (name, args) in [("loop set", &["0", "4"][..]), ("loop on", &[][..])] {
-        doc.execute(Command::parse_text(name, args).unwrap()).unwrap();
+        doc.execute(Command::parse_text(name, args).unwrap())
+            .unwrap();
     }
     let rate = 8_000;
     let (engine, mut input) = LiveEngine::new(doc.project(), rate, Arc::default());
-    let (mut engine, mut history) = engine.with_history(rate);
+    let mut engine = engine.with_history(&mut input);
     input.transport(super::TransportCommand::Play);
-    let mut out = [0.0; 256];
-    for _ in 0..(45 * rate / 128) {
+    let mut out = [0.0; 128];
+    for _ in 0..(45 * rate / 64) {
         engine.process(&mut out);
-        history.drain();
+        input.reclaim();
     }
-    let window = history.window(30.0).unwrap();
+    let window = input.history.as_mut().unwrap().window(30.0).unwrap();
     assert_eq!(window.samples.len(), 30 * rate as usize);
     let mut frame = 15 * rate as usize;
     assert_eq!(window.segments.len(), 16);

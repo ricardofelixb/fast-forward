@@ -26,6 +26,7 @@ use rtrb::{Consumer, Producer, PushError, RingBuffer};
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::{Click, CountIn},
+    history::{self, Cause, HistoryTap, MasterHistory, Stamp},
     media::{self, AudioCache, Peaks},
     midi::{MidiClock, MidiNote, MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take},
@@ -48,7 +49,7 @@ enum Message {
     Edit(LiveChange, Option<Commit>),
     UpdateFence,
     Audition(Audition),
-    AuditionTrim { gain: f64, frames: usize },
+    PlaybackStamp(Stamp, f64, usize),
     DiscardPreview(Range<u64>),
     Midi(Box<Source>),
     Hum(Box<HumOutput>),
@@ -148,6 +149,8 @@ pub struct LiveEngine {
     count_in: Option<CountIn>,
     plugin_overloads: u64,
     audition_gain: Ramp<1>,
+    playback_stamp: Stamp,
+    history: Option<HistoryTap>,
 }
 
 /// Prepares and sends changes from the session thread.
@@ -174,6 +177,7 @@ pub struct EngineInput {
     recording: bool,
     metronome: MetronomeSettings,
     plugins: Option<Plugins>,
+    pub(crate) history: Option<MasterHistory>,
 }
 
 #[derive(Debug, Default)]
@@ -297,6 +301,8 @@ impl LiveEngine {
                 count_in: None,
                 plugin_overloads: 0,
                 audition_gain: Ramp::new([1.0]),
+                playback_stamp: Stamp::default(),
+                history: None,
             },
             EngineInput {
                 send,
@@ -320,6 +326,7 @@ impl LiveEngine {
                 recording: false,
                 metronome: MetronomeSettings::default(),
                 plugins,
+                history: None,
             },
         )
     }
@@ -329,6 +336,21 @@ impl LiveEngine {
     pub fn with_eq_tap(mut self, eq_tap: Arc<EqSpectrumTap>) -> Self {
         self.eq_tap = eq_tap;
         self
+    }
+
+    /// Attaches a master playback history to this engine and its input owner.
+    #[must_use]
+    pub fn with_history(mut self, input: &mut EngineInput) -> Self {
+        let (tap, history) = history::channel(input.rate);
+        self.history = Some(tap);
+        input.history = Some(history);
+        self
+    }
+
+    pub(crate) fn reset_history(&mut self) {
+        if let Some(history) = &mut self.history {
+            history.reset();
+        }
     }
 
     /// Returns a handle to this engine's live watched-EQ spectrum tap.
@@ -362,6 +384,18 @@ impl LiveEngine {
             }
             let (span, rest) = stereo.split_at_mut(len);
             stereo = rest;
+            let mut capture = self
+                .history
+                .as_mut()
+                .filter(|_| playing && self.count_in.is_none())
+                .and_then(|tap| {
+                    let time = transport.block_time(transport.frame);
+                    tap.begin(len, time.beat, time.tempo, self.playback_stamp)
+                });
+            let mut slots = capture.as_mut().map(|(chunk, _)| {
+                let (first, second) = chunk.as_mut_slices();
+                first.iter_mut().chain(second)
+            });
             self.plugin_overloads += self.state.mixer.refill_hosted(
                 len,
                 transport.project_frame(),
@@ -376,7 +410,10 @@ impl LiveEngine {
                     self.state.transport.project_frame(),
                     self.state.transport.block_time(self.state.transport.frame),
                 );
-                self.trim_audition(frame);
+                Self::trim_audition(&mut self.audition_gain, frame);
+                if let Some(slot) = slots.as_mut().and_then(Iterator::next) {
+                    *slot = *frame;
+                }
                 if let Some(count_in) = &mut self.count_in {
                     count_in.mix(frame);
                 } else if playing && self.metronome.playback {
@@ -384,11 +421,19 @@ impl LiveEngine {
                 }
                 self.state.transport.advance();
             }
+            if let Some((chunk, descriptor)) = capture.take() {
+                chunk.commit_all();
+                descriptor.commit();
+            }
+            drop(capture);
             self.wrap();
             if self.count_in.as_ref().is_some_and(CountIn::finished) {
                 self.count_in = None;
                 self.start_capture(Some(self.state.transport.beat()));
             }
+        }
+        if let Some(history) = &mut self.history {
+            history.finish();
         }
         remainder.fill(0.0);
         self.state.mixer.publish_meters(&self.meters, frames);
@@ -413,11 +458,8 @@ impl LiveEngine {
         clippy::cast_possible_truncation,
         reason = "the bounded gain is applied to f32 samples"
     )]
-    fn trim_audition(&mut self, frame: &mut [f32; 2]) {
-        let [gain] = self
-            .audition_gain
-            .step()
-            .unwrap_or_else(|| self.audition_gain.current());
+    fn trim_audition(trim: &mut Ramp<1>, frame: &mut [f32; 2]) {
+        let [gain] = trim.step().unwrap_or_else(|| trim.current());
         for sample in frame {
             *sample *= gain as f32;
         }
@@ -505,7 +547,12 @@ impl LiveEngine {
                     self.state.mixer.audition(audition);
                     self.retire(Returned::AuditionStarted);
                 }
-                Message::AuditionTrim { gain, frames } => self.audition_gain.set([gain], frames),
+                Message::PlaybackStamp(stamp, gain, frames) => {
+                    self.playback_stamp = stamp;
+                    if frames != 0 {
+                        self.audition_gain.set([gain], frames);
+                    }
+                }
                 Message::DiscardPreview(serials) => self.acknowledge(&serials),
             }
         }
@@ -522,6 +569,8 @@ impl LiveEngine {
         self.stop_hosted();
         mem::swap(&mut self.state, &mut *state);
         self.audition_gain = Ramp::new([1.0]);
+        self.playback_stamp = Stamp::default();
+        self.reset_history();
         self.capture.discard_previews();
         self.click.silence();
         self.click.sync(&self.state.transport);
@@ -533,6 +582,7 @@ impl LiveEngine {
 
     fn start_capture(&mut self, floor: Option<f64>) {
         if !self.state.transport.playing {
+            self.split_history(Cause::Play);
             self.click.sync(&self.state.transport);
             self.restart_live_sources();
         }
@@ -556,6 +606,12 @@ impl LiveEngine {
         let was_playing = self.state.transport.playing;
         // Stopping a count-in releases voices like Stop, but does not rewind.
         let jumped = canceled || self.state.transport.command(command);
+        match command {
+            TransportCommand::Stop => self.split_history(Cause::Play),
+            TransportCommand::Play if !was_playing => self.split_history(Cause::Play),
+            TransportCommand::Seek(_) if was_playing => self.split_history(Cause::Seek),
+            _ => {}
+        }
         if jumped {
             self.invalidate_hum(self.state.transport.beat());
             // A stopped seek moves the automation read position without cutting monitored keys.
@@ -786,8 +842,15 @@ impl LiveEngine {
             .restart_live_sources(self.state.transport.project_frame());
     }
 
+    fn split_history(&mut self, cause: Cause) {
+        if let Some(history) = &mut self.history {
+            history.split(cause);
+        }
+    }
+
     fn wrap(&mut self) {
         if let Some(end) = self.state.transport.wrap() {
+            self.split_history(Cause::Loop);
             self.invalidate_hum(end);
             self.capture.wrap(end, self.state.armed);
             self.click.sync(&self.state.transport);
@@ -1203,6 +1266,9 @@ impl EngineInput {
 
     /// Replaces the live project and clears any audition.
     pub fn reset(&mut self, project: &Project) {
+        if let Some(history) = &mut self.history {
+            history.invalidate();
+        }
         self.audition_waiting = None;
         self.audition_trim_db = 0.0;
         self.finish_recording();
@@ -1744,6 +1810,9 @@ impl EngineInput {
 
     /// Destroys data returned from the audio thread and forwards waiting controls.
     pub fn reclaim(&mut self) {
+        if let Some(history) = &mut self.history {
+            history.drain();
+        }
         while let Ok(returned) = self.retired.pop() {
             match returned {
                 Returned::AuditionStarted => self.audition_in_flight = false,
@@ -1812,10 +1881,11 @@ impl EngineInput {
     pub(crate) fn set_audition_trim(&mut self, db: f64) {
         if self.audition_trim_db.to_bits() != db.to_bits() {
             self.audition_trim_db = db;
-            self.push(Message::AuditionTrim {
-                gain: 10.0_f64.powf(db / 20.0),
-                frames: (self.rate / 100) as usize,
-            });
+            self.push(Message::PlaybackStamp(
+                Stamp::default(),
+                10.0_f64.powf(db / 20.0),
+                (self.rate / 100) as usize,
+            ));
         }
     }
 
