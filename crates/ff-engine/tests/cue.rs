@@ -87,6 +87,18 @@ impl Rig {
     }
 
     fn feed(&mut self, blocks: usize, speech: f32, bleed: f32, skip: usize) {
+        self.feed_signal(blocks, bleed, |block, i, noise| {
+            let volume = if block == 0 && i < skip { 0.0 } else { speech };
+            noise * (0.0001 + volume)
+        });
+    }
+
+    fn feed_signal(
+        &mut self,
+        blocks: usize,
+        bleed: f32,
+        signal: impl Fn(usize, usize, f32) -> f32,
+    ) {
         let mut speaker = [0.0; BLOCK * 2];
         let mut mic = [0.0; BLOCK * 2];
         for block in 0..blocks {
@@ -107,8 +119,7 @@ impl Rig {
                     .wrapping_mul(1_664_525)
                     .wrapping_add(1_013_904_223);
                 let noise = f32::from((self.seed >> 16) as u16) / 32768.0 - 1.0;
-                let volume = if block == 0 && i < skip { 0.0 } else { speech };
-                pair[0] = noise * (0.0001 + volume) + delayed[2 * i] * bleed;
+                pair[0] = signal(block, i, noise) + delayed[2 * i] * bleed;
             }
             self.fake.samples(0, |input| input.f32_at(&mic, end));
             // The owner runs its poll before answering; no sleeps or wall-clock races.
@@ -353,6 +364,34 @@ fn opt_in_shares_only_the_reader_and_leaves_midi_armed() {
     rig.command("cue disable", &[]);
     assert_eq!(rig.cues()["cues"], serde_json::json!([]));
     assert_eq!(rig.error("listen", &["--cue", "q1"]).code, "cue_disabled");
+}
+
+#[test]
+fn aligned_but_independent_input_is_not_playback_bleed() {
+    let mut rig = Rig::new();
+    rig.command("track add", &["Trial"]);
+    rig.command("tempo set", &["120"]);
+    for i in 0..10 {
+        let beat = (2 + i * 4).to_string();
+        rig.command("note add", &["t1", "G3", &beat, "0.5"]);
+    }
+    select(&rig.session);
+    rig.command("cue enable", &[]);
+    rig.command("play", &[]);
+    rig.step(101, false);
+    for i in 0..10 {
+        rig.feed_signal(35, 0.0, |block, frame, noise| {
+            let phase = (block * BLOCK + frame) as f32 / RATE as f32;
+            noise * 0.0001 + (std::f32::consts::TAU * 760.0 * phase).sin() * 0.2
+        });
+        let list = rig.cues();
+        let cues = list["cues"].as_array().unwrap();
+        assert_eq!(cues.len(), i + 1, "{list}");
+        let beat = cues[i]["onset"]["beat"].as_f64().unwrap();
+        assert!((beat - (2 + i * 4) as f64).abs() < 0.05, "{list}");
+        assert_eq!(list["rejected"]["bleed"], 0, "{list}");
+        rig.step(165, false);
+    }
 }
 
 #[test]
