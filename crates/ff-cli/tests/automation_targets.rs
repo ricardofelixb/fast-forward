@@ -78,6 +78,40 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
 }
 
 #[test]
+fn mixer_lanes_survive_disk_edits_and_read_back_at_a_beat() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    run(dir, "return add Echo");
+    for (owner, target, start, end) in [
+        ("t1", "pan", "-1", "1"),
+        ("r1", "volume", "-18", "-6"),
+        ("r1", "pan", "-1", "1"),
+        ("master", "volume", "-18", "-6"),
+        ("master", "limiter.gain", "0", "12"),
+    ] {
+        run(dir, &format!("automation set {owner} {target} 0 {start}"));
+        run(dir, &format!("automation set {owner} {target} 8 {end}"));
+        let lane = |beat| {
+            query(
+                dir,
+                &format!("automation list {owner} --target {target} --at {beat}"),
+            )["tracks"][0]["lanes"][0]
+                .clone()
+        };
+        let midpoint = (start.parse::<f64>().unwrap() + end.parse::<f64>().unwrap()) / 2.0;
+        assert_eq!(lane(4)["value"], midpoint);
+        run(dir, &format!("automation move {owner} {target} 8 --to 4"));
+        assert_eq!(lane(4)["value"], end.parse::<f64>().unwrap());
+        run(dir, &format!("automation enable {owner} {target} off"));
+        assert_eq!(lane(4)["status"], "disabled");
+        run(dir, &format!("automation remove {owner} {target} 0"));
+        run(dir, &format!("automation clear {owner} {target}"));
+        assert!(lane(4).is_null());
+    }
+}
+
+#[test]
 fn cutoff_list_reports_exponential_values_or_unresolved_status() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
