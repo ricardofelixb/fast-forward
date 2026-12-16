@@ -18,10 +18,10 @@ use crate::{
         AutomationFrame, BlockLanes, EqLane, ParamLane, block_lanes, cutoff_lane, enabled_eq_lanes,
         owner_params, prepare_eq_lanes, prepare_owner_params, prepare_params, resolved_params,
     },
-    blocks::{BlockDsp, same_osc_unison},
+    blocks::{BlockDsp, osc_pitch, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
     frames, graph,
-    inserts::{InsertChain, InsertEdit, insert_number, same_clap_assignment},
+    inserts::{InsertChain, InsertEdit, compressor_lanes, insert_number, same_clap_assignment},
     instrument::Instrument,
     master::master_gains,
     ramp::Ramp,
@@ -302,7 +302,8 @@ enum Change {
     // None names the track's instrument; Some names a stable insert ID.
     Params(usize, Option<u64>, Option<Arc<[ParamLane]>>),
     EqLanes(usize, u64, Box<[EqLane]>),
-    Block(usize, usize, [f64; 6]),
+    CompLanes(usize, u64, BlockLanes),
+    Block(usize, usize, [f64; 6], [f64; 3]),
     Cutoff(usize, usize, Option<Arc<Lane>>),
     Notes(usize, Arc<Track>),
     Audio(usize, Box<AudioLane>),
@@ -313,7 +314,7 @@ enum Change {
     PanLane(usize, Option<Arc<Lane>>),
     ReturnGain(usize, ReturnFader),
     MasterEffects(EffectChain),
-    EffectLanes(usize, usize, BlockLanes),
+    NativeLanes(usize, usize, BlockLanes),
     BusBlock(Option<usize>, usize, BusSettings),
     BusLanes(Option<usize>, usize, BlockLanes),
     BusParams(Option<usize>, usize, Option<Arc<[ParamLane]>>),
@@ -907,9 +908,10 @@ impl Mixer {
             | Change::PanLane(index, _)
             | Change::Params(index, ..)
             | Change::EqLanes(index, ..)
+            | Change::CompLanes(index, ..)
             | Change::Block(index, ..)
             | Change::Cutoff(index, ..)
-            | Change::EffectLanes(index, ..)
+            | Change::NativeLanes(index, ..)
             | Change::Notes(index, _)
             | Change::Audio(index, _)
             | Change::Inserts(index, _)
@@ -1016,30 +1018,12 @@ impl Mixer {
                     _data: Change::Sends(index, sends),
                 });
             }
-            Change::Block(_, block, values) => {
-                if let Instrument::Plain(graph) = &mut track.instrument {
-                    graph.configure(block, values, self.fade_frames);
-                }
-            }
-            Change::EffectLanes(_, block, mut lanes) => {
-                if let Instrument::Plain(graph) = &mut track.instrument {
-                    graph.change_effect_lanes(block, &mut lanes);
-                }
-                return (!lanes.is_empty()).then_some(Retired {
-                    _data: Change::EffectLanes(index, block, lanes),
-                });
-            }
-            Change::Cutoff(_, block, mut lane) => {
-                if let Instrument::Plain(graph) = &mut track.instrument {
-                    let time = AutomationFrame {
-                        project_frame,
-                        frames_per_beat: self.frames_per_beat,
-                    };
-                    graph.change_cutoff(block, &mut lane, time, self.fade_frames);
-                }
-                return lane.map(|lane| Retired {
-                    _data: Change::Cutoff(index, block, Some(lane)),
-                });
+            Change::Block(..) | Change::NativeLanes(..) | Change::Cutoff(..) => {
+                let time = AutomationFrame {
+                    project_frame,
+                    frames_per_beat: self.frames_per_beat,
+                };
+                return change_graph(&mut track.instrument, change, time, self.fade_frames);
             }
             Change::Notes(_, notes) => {
                 let old = mem::replace(&mut live.track, notes);
@@ -1059,7 +1043,9 @@ impl Mixer {
                     _data: Change::Audio(index, old),
                 });
             }
-            Change::Inserts(..) | Change::EqLanes(..) => return track.change_inserts(change),
+            Change::Inserts(..) | Change::EqLanes(..) | Change::CompLanes(..) => {
+                return track.change_inserts(change);
+            }
             Change::Patch(_, patch) => {
                 if live.fading.is_some() {
                     return Some(Retired {
@@ -1133,9 +1119,10 @@ impl LiveSchedule {
             self.lane_fade = None;
         }
         if let Some(pan) = pan {
-            let volume = self.lane.as_deref().map_or(f64::from(self.base), |lane| {
-                automated_gain(lane, time.project_frame, time.frames_per_beat)
-            });
+            let volume = self.lane.as_deref().map_or_else(
+                || f64::from(self.base),
+                |lane| automated_gain(lane, time.project_frame, time.frames_per_beat),
+            );
             return crate::strip::apply_volume(out, pan, volume * self.audible.value[0]);
         }
         let gains = self.gains_at(time.project_frame, time.frames_per_beat, next);
@@ -1145,7 +1132,7 @@ impl LiveSchedule {
     fn change_strip(&mut self, strip: &StripChange, fade_frames: usize) {
         if let Some(pan) = strip.pan {
             self.pan.set(pan.map(f64::from), fade_frames);
-            self.audible.set([f64::from(pan != [0.0; 2])], fade_frames);
+            self.audible.set(audible_gain(pan), fade_frames);
         }
         if let Some(gain) = strip.static_gain {
             self.static_gain.set(gain.map(f64::from), fade_frames);
@@ -1216,6 +1203,12 @@ impl TrackMixer {
     fn change_inserts(&mut self, mut change: Change) -> Option<Retired> {
         match &mut change {
             Change::Inserts(_, edit) => self.inserts.replace(edit),
+            Change::CompLanes(_, insert, lanes) => {
+                self.inserts.replace_compressor_lanes(*insert, lanes);
+                if lanes.is_empty() {
+                    return None;
+                }
+            }
             Change::EqLanes(_, insert, lanes) => {
                 self.inserts.replace_eq_lanes(*insert, lanes);
                 if lanes.is_empty() {
@@ -1237,7 +1230,7 @@ impl TrackMixer {
             track: Arc::clone(track),
             next: track.seek(|_| false),
             pan: Ramp::new(pan.map(f64::from)),
-            audible: Ramp::new([f64::from(pan != [0.0; 2])]),
+            audible: Ramp::new(audible_gain(pan)),
             static_gain: Ramp::new(pan.map(|gain| f64::from(gain * base))),
             base,
             lane: prepared_lane(track),
@@ -1516,6 +1509,15 @@ fn insert_changes(
         return;
     }
     for insert in track.inserts() {
+        if matches!(insert.effect(), ff_core::InsertEffect::Compressor { .. })
+            && compressor_lanes(old, insert.id()).ne(compressor_lanes(track, insert.id()))
+        {
+            send(Change::CompLanes(
+                index,
+                insert_number(insert),
+                BlockLanes::prepare(compressor_lanes(track, insert.id())),
+            ));
+        }
         if enabled_eq_lanes(old, insert).ne(enabled_eq_lanes(track, insert)) {
             send(Change::EqLanes(
                 index,
@@ -1583,14 +1585,13 @@ fn instrument_changes(
                     } else {
                         BlockDsp::at_rate(b, rate, None).settings()
                     };
-                    send(Change::Block(index, block, values));
+                    send(Change::Block(index, block, values, osc_pitch(b)));
                 }
                 let owners = (ControlOwner::Track(old), ControlOwner::Track(track));
-                if b.kind().spec().scope == "track"
-                    && owners.0.lanes() != owners.1.lanes()
+                if owners.0.lanes() != owners.1.lanes()
                     && block_lanes(owners.0, a).ne(block_lanes(owners.1, b))
                 {
-                    send(Change::EffectLanes(
+                    send(Change::NativeLanes(
                         index,
                         block,
                         BlockLanes::new(owners.1, b),
@@ -1837,6 +1838,42 @@ fn strip_change(
     };
     (change.pan.is_some() || change.static_gain.is_some() || base.to_bits() != old_base.to_bits())
         .then_some(change)
+}
+
+/// Applies a block edit to a plain instrument, returning any replaced lanes for the session thread.
+fn change_graph(
+    instrument: &mut Instrument,
+    change: Change,
+    time: AutomationFrame,
+    fade_frames: usize,
+) -> Option<Retired> {
+    let Instrument::Plain(graph) = instrument else {
+        return Some(Retired { _data: change });
+    };
+    match change {
+        Change::Block(_, block, values, pitch) => {
+            graph.configure(block, values, pitch, fade_frames);
+            None
+        }
+        Change::NativeLanes(index, block, mut lanes) => {
+            graph.change_block_lanes(block, &mut lanes);
+            (!lanes.is_empty()).then_some(Retired {
+                _data: Change::NativeLanes(index, block, lanes),
+            })
+        }
+        Change::Cutoff(index, block, mut lane) => {
+            graph.change_cutoff(block, &mut lane, time, fade_frames);
+            lane.map(|lane| Retired {
+                _data: Change::Cutoff(index, block, Some(lane)),
+            })
+        }
+        _ => unreachable!("only block edits reach this function"),
+    }
+}
+
+/// One while a pan lane may play the track, zero for a muted or unsoloed track.
+fn audible_gain(pan: Stereo) -> [f64; 1] {
+    [f64::from(pan.iter().any(|gain| *gain > 0.0))]
 }
 
 fn audible_pan(project: &Project, track: &Track) -> Stereo {

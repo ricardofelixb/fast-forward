@@ -90,8 +90,14 @@ fn live_automation_discovers_and_creates_lanes_without_opening_another_instance(
     let session = open(dir.path());
     assert_eq!(fixture_instances(), (1, 0));
     let targets = execute(&session, &["automation targets", "t1"]).unwrap();
-    assert_eq!(targets["targets"][1]["name"], "Level");
-    assert_eq!(targets["targets"][1]["automated"], false);
+    let level = targets["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["name"] == "Level")
+        .expect("Level target");
+    assert_eq!(level["target"], "param:1");
+    assert_eq!(level["automated"], false);
     let set = execute(
         &session,
         &["automation set", "t1", "param:Level", "0", "0.25"],

@@ -195,6 +195,15 @@ fn eq_settings(gains: [f64; 3], rate: u32) -> EqSettings {
 }
 
 impl EffectChain {
+    /// Compiles the master chain only for a render that reaches the full mix.
+    pub(crate) fn master(project: &ff_core::Project, mix: bool, rate: u32) -> Self {
+        if mix {
+            Self::compile(ControlOwner::Master(project.master()), None, rate)
+        } else {
+            Self::default()
+        }
+    }
+
     pub(crate) fn compile(
         owner: ControlOwner<'_>,
         old: Option<&[ReturnEffect]>,
@@ -376,7 +385,7 @@ impl EffectChain {
                     for (band, name) in [(0, "low_gain"), (3, "mid_gain"), (7, "high_gain")] {
                         values[band].gain_db = stage.lanes.value(name, automation);
                     }
-                    eq.automate(values);
+                    eq.automate(&values);
                     eq.process(frame)
                 }
                 Stage::Compressor { dsp, base } => {

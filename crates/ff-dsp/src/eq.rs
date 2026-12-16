@@ -43,6 +43,7 @@ type BandCoefficients = [Option<Coefficients>; MAX_SECTIONS];
 pub(crate) struct BandValues {
     pub(crate) frequency_hz: Option<f64>,
     pub(crate) gain_db: Option<f64>,
+    pub(crate) q: Option<f64>,
 }
 
 pub(crate) type EqValues = [BandValues; BAND_COUNT];
@@ -250,7 +251,10 @@ impl EqSettings {
             EqBandKind::HighPass { .. } | EqBandKind::LowPass { .. } => None,
             _ => value.gain_db,
         };
-        if value.frequency_hz.is_none() && gain.is_none() {
+        let q = matches!(band.kind, EqBandKind::Peak { .. })
+            .then_some(value.q)
+            .flatten();
+        if value.frequency_hz.is_none() && gain.is_none() && q.is_none() {
             return self.coefficients[index];
         }
         if let Some(hz) = value.frequency_hz {
@@ -258,6 +262,11 @@ impl EqSettings {
         }
         if let Some(db) = gain {
             band.gain_db = db.clamp(-24.0, 24.0);
+        }
+        if let Some(q) = q {
+            band.kind = EqBandKind::Peak {
+                q: q.clamp(*PEAK_Q.start(), *PEAK_Q.end()),
+            };
         }
         let mut coefficients = band
             .coefficients(rate, index)
@@ -461,8 +470,8 @@ impl Equalizer {
         }
     }
 
-    pub(crate) fn automate(&mut self, values: EqValues) {
-        for (index, (old, value)) in self.values.iter_mut().zip(values).enumerate() {
+    pub(crate) fn automate(&mut self, values: &EqValues) {
+        for (index, (old, &value)) in self.values.iter_mut().zip(values).enumerate() {
             if *old != value {
                 self.cascade
                     .update_band(index, self.settings.band_coefficients(index, value));

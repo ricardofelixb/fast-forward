@@ -23,11 +23,19 @@ pub(crate) fn block_lanes<'a>(
     owner: ControlOwner<'a>,
     block: &Block,
 ) -> impl Iterator<Item = (&'static str, &'a Lane)> {
-    block.kind().spec().params.iter().filter_map(move |param| {
-        if param.name == "cutoff" || block_automation_limit(block.kind(), param.name).is_some() {
+    native_lanes(owner, block.id(), block.kind())
+}
+
+pub(crate) fn native_lanes<'a>(
+    owner: ControlOwner<'a>,
+    id: &str,
+    kind: BlockKind,
+) -> impl Iterator<Item = (&'static str, &'a Lane)> {
+    kind.spec().params.iter().filter_map(move |param| {
+        if param.name == "cutoff" || block_automation_limit(kind, param.name).is_some() {
             return None;
         }
-        let id = format!("{}.{}", block.id(), param.name);
+        let id = format!("{id}.{}", param.name);
         Some((
             param.name,
             owner
@@ -43,15 +51,19 @@ pub(crate) struct BlockLanes(Box<[(&'static str, Lane)]>);
 
 impl BlockLanes {
     pub(crate) fn new(owner: ControlOwner<'_>, block: &Block) -> Self {
-        Self(
-            block_lanes(owner, block)
-                .map(|(name, lane)| (name, lane.clone()))
-                .collect(),
-        )
+        Self::prepare(block_lanes(owner, block))
+    }
+
+    pub(crate) fn prepare<'a>(lanes: impl Iterator<Item = (&'static str, &'a Lane)>) -> Self {
+        Self(lanes.map(|(name, lane)| (name, lane.clone())).collect())
     }
 
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.iter().any(|(param, _)| *param == name)
     }
 
     pub(crate) fn value(&self, name: &str, time: AutomationFrame) -> Option<f64> {
@@ -238,6 +250,7 @@ pub(crate) fn eq_values(lanes: &[EqLane], time: AutomationFrame) -> EqValues {
                 AutomationScale::Exponential,
             ),
             EqControl::Gain => (&mut values[*band].gain_db, AutomationScale::Linear),
+            EqControl::Q => (&mut values[*band].q, AutomationScale::Linear),
         };
         *value = Some(value_at_frame(lane, time, scale));
     }

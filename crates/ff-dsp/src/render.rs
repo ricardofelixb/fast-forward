@@ -595,7 +595,7 @@ impl Render {
                 .tracks
                 .iter()
                 .flatten()
-                .any(|track| track.pending())
+                .any(|track| track.pending(start))
                 || self
                     .mixer
                     .returns

@@ -138,6 +138,44 @@ impl BlockDsp {
         Self(processor)
     }
 
+    pub(crate) fn automate(
+        self,
+        settings: &mut [f64; 6],
+        pitch: [f64; 3],
+        rate: u32,
+        value: impl Fn(&str) -> Option<f64>,
+    ) {
+        let get = |name, base| value(name).unwrap_or(base);
+        let stepped = |name, base| value(name).map_or(base, f64::round);
+        match self.0 {
+            Processor::Osc(_) => {
+                let [octave, semi, detune] = pitch;
+                settings[0] += (stepped("octave", octave) - octave) * 12.0
+                    + (stepped("semi", semi) - semi)
+                    + (get("detune", detune) - detune) / 100.0;
+                settings[1] = get("level", settings[1]);
+            }
+            Processor::Noise(_) => settings[0] = get("level", settings[0]),
+            Processor::Filter(_) => {
+                settings[1] = get("resonance", settings[1]);
+                settings[2] = get("keytrack", settings[2]);
+            }
+            Processor::Env(_) => {
+                let rate = f64::from(rate);
+                for (i, key) in [(0, "attack"), (1, "decay"), (3, "release")] {
+                    if let Some(seconds) = value(key) {
+                        settings[i] = (seconds * rate).round().max(1.0);
+                    }
+                }
+                settings[2] = get("sustain", settings[2]);
+                settings[4] = get("velocity", settings[4]);
+            }
+            Processor::Lfo(_) => settings[0] = get("rate", settings[0]),
+            Processor::Amp(_) => settings[0] = get("gain", settings[0]),
+            Processor::Sampler(_) => settings[0] = stepped("key", settings[0]),
+        }
+    }
+
     pub(crate) fn settings(self) -> [f64; 6] {
         match self.0 {
             Processor::Osc(o) => [
@@ -263,6 +301,19 @@ impl BlockDsp {
             Processor::Sampler(sampler) => sampler.sample(note.midi, samples),
         };
         sample.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
+    }
+}
+
+pub(crate) fn osc_pitch(block: &Block) -> [f64; 3] {
+    if block.kind() == BlockKind::Osc {
+        ["octave", "semi", "detune"].map(|name| {
+            block
+                .value(name)
+                .and_then(|value| value.as_f64())
+                .expect("oscillator pitch is numeric")
+        })
+    } else {
+        [0.0; 3]
     }
 }
 

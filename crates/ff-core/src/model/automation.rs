@@ -4,8 +4,9 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::value::RawValue;
 
 use super::{
-    EQ_BAND_COUNT, EqBand, FileError, InsertEffect, Master, Project, Return, Track, TrackKind,
-    inserts::{EQ_FREQUENCY_HZ, EQ_GAIN_DB},
+    CompressorSettings, EQ_BAND_COUNT, EqBand, EqBandKind, FileError, InsertEffect, Master,
+    Project, Return, Track, TrackKind,
+    inserts::{EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q},
 };
 use crate::{
     Block, BlockKind, BlockParamType, CatalogPayload, ClapSound, CommandError, Patch, Ticks,
@@ -22,11 +23,11 @@ pub fn block_automation_limit(kind: BlockKind, name: &str) -> Option<&'static st
         (_, _, BlockParamType::Modulation) => Some("Modulation input; connect a cable instead"),
         (_, _, BlockParamType::Sample { .. }) => Some("Loads a sample asset"),
         (_, _, BlockParamType::Choice { .. }) => Some("Selects a discrete voice algorithm or mode"),
-        (BlockKind::Osc, "unison", _) => Some("Changes the voice allocation"),
+        (BlockKind::Osc, "unison" | "spread", _) => {
+            Some("Rebuilds the oscillator's unison phase bank")
+        }
         (BlockKind::Reverb, "size", _) => Some("Changes the lengths of the room delay lines"),
-        (BlockKind::Filter, "cutoff", _) => None,
-        (kind, _, _) if kind.spec().scope != "voice" => None,
-        _ => Some("Voice parameter has no timeline binding yet"),
+        (_, _, BlockParamType::Float { .. } | BlockParamType::Integer { .. }) => None,
     }
 }
 
@@ -37,20 +38,20 @@ fn block_target(block: &Block, name: &str) -> Option<AutomationTarget> {
     block_automation_limit(block.kind(), name)
         .is_none()
         .then_some(())?;
-    let param = block
-        .kind()
-        .spec()
-        .params
-        .iter()
-        .find(|param| param.name == name)?;
-    let BlockParamType::Float { min, max, .. } = param.ty else {
-        return None;
+    numeric_target(block.kind(), name, block.value(name)?.as_f64()?)
+}
+
+fn numeric_target(kind: BlockKind, name: &str, base: f64) -> Option<AutomationTarget> {
+    let param = kind.spec().params.iter().find(|param| param.name == name)?;
+    let (min, max, stepped) = match param.ty {
+        BlockParamType::Float { min, max, .. } => (min, max, false),
+        BlockParamType::Integer { min, max, .. } => (f64::from(min), f64::from(max), true),
+        _ => return None,
     };
-    Some(linear_target(
-        block.value(name)?.as_f64()?,
-        &(min..=max),
-        param.unit,
-    ))
+    Some(AutomationTarget {
+        stepped,
+        ..linear_target(base, &(min..=max), param.unit)
+    })
 }
 
 fn block_targets(block: &Block) -> impl Iterator<Item = (String, AutomationTarget)> + '_ {
@@ -158,6 +159,8 @@ pub enum EqControl {
     Frequency,
     /// Boost or cut in dB, unavailable on pass filters.
     Gain,
+    /// Quality factor, available only on peak filters.
+    Q,
 }
 
 impl EqControl {
@@ -165,6 +168,7 @@ impl EqControl {
         match self {
             Self::Frequency => "frequency",
             Self::Gain => "gain",
+            Self::Q => "q",
         }
     }
 
@@ -173,6 +177,10 @@ impl EqControl {
             Self::Frequency => band.frequency_hz,
             Self::Gain if !band.kind.shape().is_pass() => band.gain_db,
             Self::Gain => return None,
+            Self::Q => match band.kind {
+                EqBandKind::Peak { q } => q,
+                _ => return None,
+            },
         };
         Some(self.target(Some(base)))
     }
@@ -181,6 +189,7 @@ impl EqControl {
         let (unit, range, scale, default) = match self {
             Self::Frequency => ("Hz", EQ_FREQUENCY_HZ, AutomationScale::Exponential, 20.0),
             Self::Gain => ("dB", EQ_GAIN_DB, AutomationScale::Linear, 0.0),
+            Self::Q => ("", EQ_Q, AutomationScale::Linear, 1.0),
         };
         AutomationTarget {
             unit,
@@ -191,6 +200,18 @@ impl EqControl {
             stepped: false,
         }
     }
+}
+
+fn compressor_target(settings: CompressorSettings, name: &str) -> Option<AutomationTarget> {
+    let base = match name {
+        "threshold" => settings.threshold_db,
+        "ratio" => settings.ratio,
+        "attack" => settings.attack_ms,
+        "release" => settings.release_ms,
+        "makeup" => settings.makeup_db,
+        _ => return None,
+    };
+    numeric_target(BlockKind::Compressor, name, base)
 }
 
 /// Splits an EQ automation target into its insert ID, zero-based band and control.
@@ -208,6 +229,7 @@ pub fn split_eq_target(target: &str) -> Option<(&str, usize, EqControl)> {
     let control = match control {
         "frequency" => EqControl::Frequency,
         "gain" => EqControl::Gain,
+        "q" => EqControl::Q,
         _ => return None,
     };
     Some((insert, usize::from(band - 1), control))
@@ -321,7 +343,7 @@ impl Project {
         match id.as_bytes().first() {
             _ if id == "master" => Ok(ControlOwner::Master(&self.master)),
             Some(b'r') => self.return_bus(id).map(|ret| ControlOwner::Return(ret)),
-            _ => self.track(id).map(|track| ControlOwner::Track(track)),
+            _ => self.track(id).map(ControlOwner::Track),
         }
     }
 
@@ -341,6 +363,21 @@ impl Project {
             _ => &mut self.track_mut(id)?.automation,
         };
         Ok(LanesMut { id, automation })
+    }
+
+    /// The assigned patch or effect-chain blocks for a mixer strip.
+    pub fn control_blocks<'a>(
+        &'a self,
+        owner: ControlOwner<'a>,
+    ) -> impl Iterator<Item = &'a Block> {
+        let patch = match owner {
+            ControlOwner::Track(track) => self.automation_patch(track),
+            _ => None,
+        };
+        patch
+            .into_iter()
+            .flat_map(Patch::blocks)
+            .chain(owner.bus_blocks())
     }
 
     /// Resolves a target on any mixer strip.
@@ -404,6 +441,11 @@ impl Project {
             return control.resolve(bands[band]);
         }
         let (id, name) = target.split_once('.')?;
+        if let Some(insert) = track.inserts().iter().find(|insert| insert.id() == id)
+            && let InsertEffect::Compressor { settings, .. } = insert.effect()
+        {
+            return compressor_target(*settings, name);
+        }
         let block = self
             .automation_patch(track)?
             .blocks()
@@ -417,17 +459,34 @@ impl Project {
         &'a self,
         track: &'a Track,
     ) -> impl Iterator<Item = (String, AutomationTarget)> + 'a {
-        let blocks = self
-            .automation_patch(track)
-            .into_iter()
-            .flat_map(|patch| patch.blocks().iter().flat_map(block_targets));
+        let blocks = || {
+            self.automation_patch(track)
+                .into_iter()
+                .flat_map(|patch| patch.blocks().iter().flat_map(block_targets))
+        };
+        let cutoff = |(id, _): &(String, AutomationTarget)| id.ends_with(".cutoff");
+        let compressors = track.inserts().iter().flat_map(|insert| {
+            BlockKind::Compressor
+                .spec()
+                .params
+                .iter()
+                .filter_map(move |param| {
+                    let InsertEffect::Compressor { settings, .. } = insert.effect() else {
+                        return None;
+                    };
+                    Some((
+                        format!("{}.{}", insert.id(), param.name),
+                        compressor_target(*settings, param.name)?,
+                    ))
+                })
+        });
         let eq_bands = track.inserts().iter().flat_map(|insert| {
             let bands = match insert.effect() {
                 InsertEffect::Eq { bands } => bands.as_slice(),
                 _ => &[],
             };
             bands.iter().enumerate().flat_map(move |(index, &band)| {
-                [EqControl::Frequency, EqControl::Gain]
+                [EqControl::Frequency, EqControl::Gain, EqControl::Q]
                     .into_iter()
                     .filter_map(move |control| {
                         let target = control.resolve(band)?;
@@ -436,18 +495,16 @@ impl Project {
                     })
             })
         });
-        std::iter::once(String::from("volume"))
-            .chain(
-                self.returns()
-                    .iter()
-                    .map(|ret| format!("send.{}", ret.id())),
-            )
-            .filter_map(|target| {
-                self.resolve_automation_target(track, &target)
-                    .map(|control| (target, control))
-            })
-            .chain(blocks)
+        std::iter::once((String::from("volume"), level_target(track.volume_db())))
+            .chain(blocks().filter(cutoff))
+            .chain(self.returns().iter().filter_map(|ret| {
+                let id = format!("send.{}", ret.id());
+                let control = self.resolve_automation_target(track, &id)?;
+                Some((id, control))
+            }))
             .chain(eq_bands)
+            .chain(compressors)
+            .chain(blocks().filter(move |row| !cutoff(row)))
             .chain(
                 ControlOwner::Track(track)
                     .mixer_targets()

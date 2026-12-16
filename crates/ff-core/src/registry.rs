@@ -321,7 +321,7 @@ const PLUGIN_TARGET: ParamSpec = param(
     true,
     None,
     Positional,
-    "Track ID for an instrument, or effect ID for a track insert or return effect",
+    "Track ID for an instrument, or effect ID for a track, return or master effect",
 );
 const EQ_BAND: ParamSpec = param(
     "band",
@@ -1214,7 +1214,8 @@ commands! {
     } => "automation list", Query, "List automation lanes", "fast-forward automation list t1 --at 16";
     AutomationTargets {
         track: String => AUTOMATION_OWNER,
-    } => "automation targets", Query, "List the controls a mixer strip can automate", "fast-forward automation targets t1";
+        all: bool => param("all", OnOff, false, Some("off"), Argument::Switch, "Include non-automatable block and CLAP controls with reasons"),
+    } => "automation targets", Query, "Discover controls on a mixer strip", "fast-forward automation targets t1 --all";
 }
 
 /// Lists all commands and their documentation.
@@ -2002,6 +2003,15 @@ impl ParamSpec {
             .map_err(|error| self.invalid(error.message()))
     }
 
+    fn control_owner(&self, text: &str) -> Result<(), CommandError> {
+        let strip = ['t', 'r']
+            .into_iter()
+            .any(|prefix| id_number(text, prefix).is_some());
+        (text == "master" || strip)
+            .then_some(())
+            .ok_or_else(|| self.invalid("expected tN, rN or master"))
+    }
+
     fn scalar(&self, input: Value) -> Result<Value, CommandError> {
         let text = match &input {
             Value::String(text) => text.as_str(),
@@ -2034,17 +2044,7 @@ impl ParamSpec {
         };
         match self.ty {
             TrackId => self.id(input, 't'),
-            ParamType::ControlOwner => {
-                if text == "master"
-                    || ['t', 'r']
-                        .into_iter()
-                        .any(|prefix| id_number(text, prefix).is_some())
-                {
-                    Ok(input)
-                } else {
-                    Err(self.invalid("expected tN, rN or master"))
-                }
-            }
+            ParamType::ControlOwner => self.control_owner(text).map(|()| input),
             ParamType::InsertId => self.id(input, 'i'),
             ParamType::PluginTarget => self.plugin_target(text).map(|()| input),
             ParamType::TrackOrClip => self.track_or_clip(input),

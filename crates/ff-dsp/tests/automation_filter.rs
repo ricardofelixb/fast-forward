@@ -79,6 +79,24 @@ fn sweep(doc: &mut Document) {
 }
 
 #[test]
+fn an_automated_envelope_release_extends_the_render_without_editing_the_shared_patch() {
+    let mut doc = song();
+    let dry = track(&doc, "t1");
+    let other = track(&doc, "t2");
+    edit(&mut doc, &["automation set t1 env1.release 0 1"]);
+    let released = track(&doc, "t1");
+    assert!(released.len() > dry.len());
+    assert!(
+        released[dry.len()..]
+            .iter()
+            .any(|sample| sample.abs() > 1e-3)
+    );
+    assert_identical(&track(&doc, "t2"), &other);
+    edit(&mut doc, &["automation enable t1 env1.release off"]);
+    assert_identical(&track(&doc, "t1"), &dry);
+}
+
+#[test]
 fn each_repeat_of_the_sweep_is_brighter_on_the_automated_track_only() {
     let mut doc = song();
     let dry = track(&doc, "t1");

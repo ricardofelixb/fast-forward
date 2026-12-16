@@ -130,6 +130,7 @@ fn discovery_follows_the_tracks_patch_and_block_order() {
         let project = doc.project();
         project
             .automation_targets(project.track(track).unwrap())
+            .filter(|(target, _)| target == "volume" || target.ends_with(".cutoff"))
             .map(|(target, control)| (target, control.base))
             .collect::<Vec<_>>()
     };
@@ -173,19 +174,21 @@ fn send_targets_follow_returns_and_keep_lanes_after_removal() {
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<Vec<_>>(),
-        ["volume", "send.r1", "send.r2"]
+        ["volume", "send.r1", "send.r2", "pan"]
     );
     let volume = targets[0].1;
-    for ((_, control), base) in targets[1..].iter().zip([-12.0, -60.0]) {
+    for ((_, control), base) in targets[1..3].iter().zip([-12.0, -60.0]) {
         assert_eq!(*control, ff_core::AutomationTarget { base, ..volume });
     }
     let notes = project.track("t1").unwrap();
-    assert!(project.automation_targets(notes).map(|(name, _)| name).eq([
-        "volume",
-        "filter1.cutoff",
-        "send.r1",
-        "send.r2",
-    ]));
+    // Sends follow the patch's cutoff and precede its other voice controls.
+    assert!(
+        project
+            .automation_targets(notes)
+            .map(|(name, _)| name)
+            .take(4)
+            .eq(["volume", "filter1.cutoff", "send.r1", "send.r2",])
+    );
 
     edit(&mut doc, "automation set t2 send.r2 0 -60");
     let lanes = doc.project().tracks()[1].automation().to_vec();
@@ -230,8 +233,16 @@ fn eq_band_targets_follow_insert_order_and_keep_unresolved_lanes() {
         for band in 1..=8 {
             expected.push(format!("{insert}.band{band}.frequency"));
             expected.push(format!("{insert}.band{band}.gain"));
+            // Only the peaking bands between the shelves take a Q lane.
+            if (2..=7).contains(&band) {
+                expected.push(format!("{insert}.band{band}.q"));
+            }
         }
     }
+    for control in ["threshold", "ratio", "attack", "release", "makeup"] {
+        expected.push(format!("i2.{control}"));
+    }
+    expected.push("pan".to_owned());
     assert_eq!(targets(&doc), expected);
 
     edit(
@@ -332,9 +343,10 @@ fn a_filter_named_send_keeps_its_cutoff_target() {
         .map(|(name, _)| name)
         .collect();
     assert_eq!(
-        targets,
+        targets[..4],
         ["volume", "filter1.cutoff", "send.cutoff", "send.r1"]
     );
+    assert!(targets.contains(&"send.resonance".to_owned()));
     edit(&mut doc, "automation set t1 send.cutoff 0 200");
 }
 
@@ -388,11 +400,9 @@ fn cutoff_edits_check_the_current_target_and_its_range() {
             "automation move t1 filter1.cutoff 12 --value 19",
             "invalid_value",
         ),
-        ("automation set t1 osc1.level 0 200", "unknown_target"),
-        (
-            "automation set t1 filter1.resonance 0 200",
-            "unknown_target",
-        ),
+        ("automation set t1 osc1.level 0 200", "invalid_value"),
+        ("automation set t1 filter1.resonance 0 200", "invalid_value"),
+        ("automation set t1 osc1.wave 0 1", "unknown_target"),
         ("automation set t1 nosuch.cutoff 0 200", "unknown_target"),
         ("automation set t2 filter1.cutoff 0 200", "unknown_target"),
     ] {

@@ -1,7 +1,7 @@
 use ff_clap::{ParamLookup, StateHandle, find_param};
 use ff_core::{
     AutomationParam, ClapSound, Command, CommandError, ControlOwner, Project, Ticks,
-    split_param_target,
+    block_automation_limit, split_param_target,
 };
 use serde_json::{Value, json};
 
@@ -14,9 +14,9 @@ pub(super) fn execute<'a>(
     live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Option<Result<Value, RequestError>> {
     Some(match command {
-        Command::AutomationTargets { track } => project
+        Command::AutomationTargets { track, all } => project
             .control_owner(track)
-            .map(|owner| targets(project, owner, live))
+            .map(|owner| targets(project, owner, *all, live))
             .map_err(Into::into),
         Command::AutomationList { track, target, at } => (|| {
             command.validate()?;
@@ -29,6 +29,7 @@ pub(super) fn execute<'a>(
 fn targets<'a>(
     project: &Project,
     owner: ControlOwner<'_>,
+    all: bool,
     live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Value {
     let automated = |target: &str| owner.lanes().iter().any(|lane| lane.target() == target);
@@ -45,6 +46,18 @@ fn targets<'a>(
             row
         })
         .collect();
+    if all {
+        targets.extend(project.control_blocks(owner).flat_map(|block| {
+            block.kind().spec().params.iter().filter_map(|param| {
+                let reason = block_automation_limit(block.kind(), param.name)?;
+                let mut row = json!(param);
+                row["target"] = json!(format!("{}.{}", block.id(), param.name));
+                row["base"] = json!(block.value(param.name));
+                row["reason"] = json!(reason);
+                Some(row)
+            })
+        }));
+    }
     for (_, id, sound) in project
         .clap_targets()
         .filter(|(strip, _, _)| *strip == owner.id())
@@ -55,6 +68,9 @@ fn targets<'a>(
             if let Some(id) = insert {
                 row["insert"] = json!(id);
             }
+            if all {
+                row["plugin"] = json!(sound.clap_id());
+            }
             row
         };
         if let Ok(mut params) = plugin_params::parameters(&source, sound, live(source.id(), sound))
@@ -63,14 +79,26 @@ fn targets<'a>(
             targets.extend(
                 params
                     .iter()
-                    .filter(|param| plugin_params::eligible(param))
+                    .filter(|param| !param.flags.hidden && (all || plugin_params::eligible(param)))
                     .map(|param| {
                         let target = param_target(insert, param.id);
-                        with_insert(json!({
-                            "target": target, "name": param.name, "module": param.module,
-                            "min": param.min, "max": param.max, "default": param.default,
-                            "stepped": param.flags.stepped, "automated": automated(&target),
-                        }))
+                        let mut row = if all {
+                            plugin_params::row(param)
+                        } else {
+                            json!({"name": param.name, "module": param.module,
+                                "min": param.min, "max": param.max, "default": param.default})
+                        };
+                        row["target"] = json!(target);
+                        row["stepped"] = json!(param.flags.stepped);
+                        row["automated"] = json!(automated(&target));
+                        if !plugin_params::eligible(param) {
+                            row["reason"] = json!(if param.flags.read_only {
+                                "Plugin reports a read-only parameter"
+                            } else {
+                                "Plugin does not advertise automation for this parameter"
+                            });
+                        }
+                        with_insert(row)
                     }),
             );
         } else {
@@ -121,7 +149,12 @@ fn list<'a>(
                     let mut data = json!(control);
                     data["status"] = json!(if lane.enabled() { "active" } else { "off" });
                     if let Some(beat) = at {
-                        data["value"] = json!(lane.value_at(beat.beats(), control.scale));
+                        let value = lane.value_at(beat.beats(), control.scale);
+                        data["value"] = json!(if control.stepped {
+                            value.round()
+                        } else {
+                            value
+                        });
                     }
                     data
                 } else {
@@ -145,8 +178,8 @@ fn list<'a>(
         None if target.is_some() => {
             return Err(CommandError::new(
                 "track_required",
-                "--target requires a track for automation list.",
-                "Use fast-forward automation list <track> --target <target>.",
+                "--target requires a mixer strip ID for automation list.",
+                "Use fast-forward automation list <track|return|master> --target <target>.",
             ));
         }
         None => project
@@ -182,10 +215,10 @@ pub(crate) fn prepare_target(
         }
     }
     let sound = strip.clap(insert).ok_or_else(|| {
-        if let (None, ControlOwner::Track(track)) = (insert, strip) {
-            if let Err(error) = Target::Track(track).require_sound() {
-                return error;
-            }
+        if let (None, ControlOwner::Track(track)) = (insert, strip)
+            && let Err(error) = Target::Track(track).require_sound()
+        {
+            return error;
         }
         CommandError::new(
             "unknown_target",

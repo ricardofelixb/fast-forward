@@ -92,7 +92,12 @@ fn refusals_make_no_edit_or_undo_step() {
     let history = doc.history_depths();
     let revision = doc.revision();
     for (name, args, code, message) in [
-        ("set", &["t1", "pan", "0", "0"][..], "unknown_target", "pan"),
+        (
+            "set",
+            &["t1", "nosuch", "0", "0"][..],
+            "unknown_target",
+            "nosuch",
+        ),
         (
             "set",
             &["t1", "volume", "0", "-61"],

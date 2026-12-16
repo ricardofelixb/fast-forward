@@ -186,15 +186,9 @@ impl Mixer {
                     TrackMixer::compile(project, track, rate, end, gain, pool, schedule);
                 mixer.routed = routed;
                 if routed {
-                    mixer.inserts = InsertChain::compile(project, track, rate);
+                    mixer.route_strip(project, track, rate);
                 }
                 mixer.volume_lane = lane.cloned();
-                if routed {
-                    mixer.pan_lane = mixer_lane(ff_core::ControlOwner::Track(track), "pan")
-                        .cloned()
-                        .map(Arc::new);
-                }
-                mixer.base_gain = if routed { strip::base_gain(track) } else { 0.0 };
                 mixer.sends = sends;
                 Some(Box::new(mixer))
             })
@@ -245,11 +239,7 @@ impl Mixer {
                 .collect(),
             audition: AuditionSlot::default(),
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
-            master_effects: if matches!(scope, Scope::Mix) {
-                EffectChain::compile(ff_core::ControlOwner::Master(project.master()), None, rate)
-            } else {
-                EffectChain::default()
-            },
+            master_effects: EffectChain::master(project, matches!(scope, Scope::Mix), rate),
             telemetry: None,
             rate,
             tempo: project.tempo(),
@@ -449,6 +439,15 @@ struct Event {
 }
 
 impl TrackMixer {
+    /// Prepares the inserts, pan lane and base gain of a track that reaches the mix.
+    fn route_strip(&mut self, project: &Project, track: &Track, rate: u32) {
+        self.inserts = InsertChain::compile(project, track, rate);
+        self.pan_lane = mixer_lane(ff_core::ControlOwner::Track(track), "pan")
+            .cloned()
+            .map(Arc::new);
+        self.base_gain = strip::base_gain(track);
+    }
+
     fn compile(
         project: &Project,
         track: &Track,
@@ -629,12 +628,10 @@ impl TrackMixer {
         if let Some(live) = &mut self.live {
             live.apply_strip(out, frame, time, pan)
         } else if let Some(pan) = pan {
-            let volume = self
-                .volume_lane
-                .as_ref()
-                .map_or(f64::from(self.base_gain), |lane| {
-                    automated_gain(lane, time.project_frame, time.frames_per_beat)
-                });
+            let volume = self.volume_lane.as_ref().map_or_else(
+                || f64::from(self.base_gain),
+                |lane| automated_gain(lane, time.project_frame, time.frames_per_beat),
+            );
             apply_volume(out, pan, volume)
         } else if let Some(lane) = &self.volume_lane {
             apply_volume(
@@ -647,10 +644,11 @@ impl TrackMixer {
         }
     }
 
-    fn pending(&self) -> bool {
+    fn pending(&self, frame: usize) -> bool {
         // The pan gains of an audible automated strip are never both zero.
         self.gain.iter().any(|&gain| gain != 0.0)
-            && (self.instrument.pending()
+            && (!self.instrument.voices_free(frame)
+                || self.instrument.pending()
                 || self.hosted.as_deref().is_some_and(Hosted::pending)
                 || self.inserts.pending())
     }

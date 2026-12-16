@@ -136,7 +136,14 @@ impl Instrument {
     }
 
     pub(crate) fn start(&mut self, graph: usize, slot: usize, note: NoteOn) {
-        self.graph_mut(graph).start(slot, note);
+        let graph = self.graph_mut(graph);
+        if graph.has_release_lane() {
+            // Lane-driven release changes when a voice becomes free. Use the
+            // same allocator as live playback rather than the static slots.
+            graph.trigger(note, note.start);
+        } else {
+            graph.start(slot, note);
+        }
     }
 
     fn graph_mut(&mut self, graph: usize) -> &mut CompiledPatch {
