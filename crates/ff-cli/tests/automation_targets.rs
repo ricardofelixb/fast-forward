@@ -78,6 +78,48 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
 }
 
 #[test]
+fn native_effect_controls_are_reachable_on_each_bus() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    run(dir, "return add Echo");
+    for (owner, command) in [
+        ("r1", "return effect add r1"),
+        ("master", "master effect add"),
+    ] {
+        for spec in ff_core::block_catalog()
+            .iter()
+            .filter(|spec| spec.scope != "voice")
+        {
+            run(dir, &format!("{command} {} --id probe", spec.name));
+            let targets = query(dir, &format!("automation targets {owner}"));
+            for param in spec.params {
+                let target = format!("probe.{}", param.name);
+                let exposed = targets["targets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["target"] == target);
+                if (spec.name, param.name) == ("reverb", "size") {
+                    assert!(!exposed, "room size allocates delay lines");
+                    continue;
+                }
+                assert!(exposed, "missing {owner} {target}");
+                let value = param.ty.default_value().unwrap();
+                run(dir, &format!("automation set {owner} {target} 0 {value}"));
+                run(dir, &format!("automation clear {owner} {target}"));
+            }
+            let remove = if owner == "master" {
+                "master effect remove"
+            } else {
+                "return effect remove r1"
+            };
+            run(dir, &format!("{remove} probe"));
+        }
+    }
+}
+
+#[test]
 fn mixer_lanes_survive_disk_edits_and_read_back_at_a_beat() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
