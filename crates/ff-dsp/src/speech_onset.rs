@@ -94,7 +94,7 @@ struct Candidate {
     loud: u32,
 }
 
-/// Phrase onset detector with a slow-rising, fast-falling noise floor.
+/// Phrase onset detector with a slow-rising noise floor that smooths brief dips.
 #[derive(Debug)]
 pub struct SpeechOnset {
     band: BandEnvelope,
@@ -168,18 +168,20 @@ impl SpeechOnset {
             .unwrap_or_else(|| self.frame - u64::from(self.band.hop));
         let floor = self.floor.unwrap_or(level);
         let threshold = (floor + RISE_DB).max(MIN_LEVEL_DBFS);
-        let next_floor = level.min(floor + 3.0 * f64::from(HOP_MS) / 1000.0);
+        // A single quiet hop must not drag the floor down for the next several seconds.
+        let next_floor = (floor + (level - floor) / 8.0)
+            .min(floor + 3.0 * f64::from(HOP_MS) / 1000.0);
         self.floor = Some(next_floor);
         self.amplitude = 10.0_f64.powf((next_floor + RISE_DB).max(MIN_LEVEL_DBFS) / 20.0);
         let was_rising = std::mem::replace(&mut self.rising, level >= threshold);
-        if level < floor + 6.0 {
+        if level < (floor + 6.0).max(MIN_LEVEL_DBFS) {
             self.quiet_hops = (self.quiet_hops + 1).min(400 / HOP_MS);
-            if self.quiet_hops == 400 / HOP_MS {
-                self.armed = true;
-                self.quiet_counted = false;
-            }
+            self.armed |= self.quiet_hops == 400 / HOP_MS;
         } else {
             self.quiet_hops = 0;
+        }
+        if level < floor + 6.0 {
+            self.quiet_counted = false;
         }
         if let Some(candidate) = &mut self.candidate {
             candidate.hops += 1;
@@ -201,7 +203,6 @@ impl SpeechOnset {
                 })
             {
                 self.rejected.refractory += 1;
-                self.armed = false;
             } else {
                 self.candidate = Some(Candidate {
                     onset: Onset {
