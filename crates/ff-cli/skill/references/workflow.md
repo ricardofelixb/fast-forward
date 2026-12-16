@@ -22,9 +22,7 @@ Use `fast-forward -p song.ffp clip span c1 10` to stop a four-beat clip halfway 
 
 ## 4. Listen
 
-Run `fast-forward -p song.ffp render draft.wav` and give the user the path to `draft.wav` for their player. An unchanged project rendered with the same settings gives the same samples.
-
-In a live session with audio enabled, use `fast-forward seek 0`, then `fast-forward play`. To audition a section on repeat, set its beat range with `fast-forward loop set 0 16` and enable it with `fast-forward loop on`. Use `fast-forward stop` to stop playback.
+Run `fast-forward -p song.ffp listen --from 0 --to 4 --json` on the passage you will change, before and after the edit. Drop `-p` for a live session. Pass the WAV to your audio tool if you have one; a path is not hearing. Follow the [listening guide](listening.md) for text-only replies and temporary WAV cleanup.
 
 ## 5. Check
 
@@ -40,7 +38,7 @@ These checks tell you that the file exists, matches the planned length, isn't si
 
 ## 6. Revise
 
-Make one change at a time, using IDs from `fast-forward -p song.ffp clip list --json` or `fast-forward -p song.ffp note list t1 --json`. For example, run `fast-forward -p song.ffp track volume t1 -3` to set the kit level to -3 dB. Measure and render again after the change so the user can compare.
+Make one change at a time, using IDs from `fast-forward -p song.ffp clip list --json` or `fast-forward -p song.ffp note list t1 --json`. For example, run `fast-forward -p song.ffp track volume t1 -3` to set the kit level to -3 dB. Listen again with the same bounds and scope.
 
 See the [sound and mix reference](sound-and-mix.md) for adjusting sounds and levels. For other edits, use the [command reference](commands.md).
 

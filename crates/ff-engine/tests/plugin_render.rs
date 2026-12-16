@@ -144,6 +144,28 @@ fn gated_instruments_follow_the_sample_timeline_and_strip() {
         &ff_dsp::measure(first.frames.as_flattened(), 48_000),
     );
     assert_eq!(ff_clap::fixture_instances(), (2, 2));
+    let listen = dir.path().join("listen.wav");
+    let reply = execute(
+        &one,
+        "listen",
+        &["--out", name(&listen), "--track", "t1", "--tail", "0.001"],
+    )
+    .unwrap();
+    let reference = expected(48_000, false);
+    let audio = media::decode(&listen).unwrap();
+    assert_eq!(audio.frames.len(), reference.len());
+    assert!(
+        audio
+            .frames
+            .iter()
+            .zip(reference)
+            .all(|(actual, expected)| {
+                (actual[0] - expected[0]).abs() <= 0.5 / 32768.0
+                    && (actual[1] - expected[1]).abs() <= 0.5 / 32768.0
+            })
+    );
+    assert_eq!(reply["scope"], "t1");
+    assert_eq!(ff_clap::fixture_instances(), (3, 3));
     assert!(execute(&one, "measure", &["--track", "t2"]).is_err());
 
     wire["tracks"][1]["patch"] = json!({"clap_id":"ff.fixture"});

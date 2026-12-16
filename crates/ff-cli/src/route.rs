@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use crate::output;
 
 mod generate;
+pub(crate) mod listen;
 mod serve;
 mod shutdown_signals;
 #[cfg(test)]
@@ -51,7 +52,7 @@ impl Confirmation {
     }
 }
 
-pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
+pub(crate) fn run(command: Command, project: Option<&Path>, json: bool) -> Result<()> {
     if command == Command::Commands {
         return output::commands(json);
     }
@@ -98,6 +99,20 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
             |session| (!no_midi).then(|| Controller::start(session, ControllerOptions::default())),
         );
     }
+    run_routed(command, project, json)
+}
+
+fn run_routed(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
+    let mut lease = if let Command::Listen { out, .. } = &mut command
+        && out.is_none()
+    {
+        let mut path = String::new();
+        let lease = listen::Lease::claim(&mut path)?;
+        *out = Some(path);
+        Some(lease)
+    } else {
+        None
+    };
     let spec = command.spec();
     let original = absolute_file(&mut command)?;
     if project.is_none() && matches!(command, Command::Open { .. }) {
@@ -145,7 +160,12 @@ pub(crate) fn run(mut command: Command, project: Option<&Path>, json: bool) -> R
     {
         result["file"] = Value::String(file);
     }
-    output::result(spec.name, result, json)
+    let print = || output::result(spec.name, result, json);
+    if let Some(lease) = &mut lease {
+        lease.publish(print)
+    } else {
+        print()
+    }
 }
 
 #[cfg(feature = "ui")]
@@ -335,7 +355,8 @@ pub(crate) fn absolute_file(command: &mut Command) -> Result<Option<String>> {
     let file = if let Command::Save { file }
     | Command::Open { file, .. }
     | Command::PatchExport { file, .. }
-    | Command::KitExport { file, .. } = command
+    | Command::KitExport { file, .. }
+    | Command::Listen { out: file, .. } = command
     {
         file.as_mut()
     } else if let Command::SampleSet { file, .. } = command {

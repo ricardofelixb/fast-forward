@@ -1475,6 +1475,7 @@ impl Project {
             | Command::SkillInstall
             | Command::ProjectNew { .. }
             | Command::Render { .. }
+            | Command::Listen { .. }
             | Command::Measure { .. }
             | Command::Spectrum { .. }
             | Command::Clash { .. }

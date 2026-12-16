@@ -41,6 +41,7 @@ tempfile.workspace = true
 [dev-dependencies]
 ff-clap = { workspace = true, features = ["test-synth"] }
 ff-dsp.workspace = true
+insta.workspace = true
 insta-cmd.workspace = true
 pulldown-cmark.workspace = true
 shlex.workspace = true

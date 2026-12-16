@@ -376,6 +376,31 @@ fn skill_workflow_skill_summarizes_seven_steps() {
 }
 
 #[test]
+fn skill_listening_teaches_text_only_fallback() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    assert!(run(root, &["skill"]).contains("](references/listening.md)"));
+    let text = run(root, &["skill", "--reference", "listening"]);
+    for rule in [
+        "Before a creative audio edit",
+        "After the edit, run the same range",
+        "audio compare BEFORE.wav AFTER.wav",
+        "ab start",
+        "ab switch",
+        "leave `ab keep` and `ab discard` to the user",
+        "audio.file",
+        "audio.mime_type",
+        "I couldn't hear this here",
+        "don't substitute reading the project, inspecting MIDI notes, or inferring an answer from measurements",
+        "Ask the user to listen",
+        "even if delivery or comparison fails",
+        "15 minutes",
+    ] {
+        assert!(text.contains(rule), "missing listening rule: {rule}");
+    }
+}
+
+#[test]
 fn skill_session_prints_the_linked_guide() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

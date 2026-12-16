@@ -342,6 +342,22 @@ impl Render {
         self.beat_range
     }
 
+    /// Caps the remaining release tail of an explicitly bounded render.
+    #[must_use]
+    pub fn cap_tail(mut self, seconds: f64) -> Self {
+        if let Some(cutoff) = self.cutoff {
+            self.limit = self
+                .limit
+                .min(cutoff.saturating_add(frames(seconds, self.rate)));
+        }
+        self
+    }
+
+    /// Largest limiter attenuation in dB, expressed like a gain change.
+    pub fn limiter_reduction_db(&self) -> f64 {
+        20.0 * self.min_limiter_gain.log10()
+    }
+
     /// Measures the remaining audio of a native-only render without keeping all samples.
     ///
     /// # Panics
@@ -360,7 +376,7 @@ impl Render {
         let rate = self.rate;
         self.min_limiter_gain = 1.0;
         let mut measurement = measure::render(&mut self, rate)?;
-        measurement.limiter_reduction_db = 20.0 * self.min_limiter_gain.log10();
+        measurement.limiter_reduction_db = self.limiter_reduction_db();
         Ok(measurement)
     }
 

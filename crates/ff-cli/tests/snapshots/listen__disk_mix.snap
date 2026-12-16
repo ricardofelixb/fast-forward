@@ -1,0 +1,5 @@
+---
+source: crates/ff-cli/tests/listen.rs
+expression: "text.replace(file, \"[WAV]\")"
+---
+{"source":"render","scope":"mix","project":{"file":"song.ffp","live":false,"revision":null,"dirty":null,"ab":null},"range":{"from":{"beat":0.0,"bar":1,"beat_in_bar":1.0},"to":{"beat":4.0,"bar":2,"beat_in_bar":1.0},"default":null,"truncated":false},"tempo_bpm":120.0,"beats_per_bar":4,"tail_s":0.25,"tracks":[{"id":"t1","name":"MIDI","kind":"note","sound":"init","muted":false,"soloed":false}],"audio":{"file":"[WAV]","mime_type":"audio/wav","rate":48000,"channels":2,"bits":16,"duration_s":2.25},"measured":{"peak_dbfs":-13.7,"true_peak_dbtp":-13.7,"rms_dbfs":-23.2,"lufs":-20.2,"centroid_hz":3829.4,"clipped_samples":0,"limiter_reduction_db":0.0,"silent":false}}

@@ -214,6 +214,35 @@ fn ab_restores_live_clap_and_routes_editor_edits_to_b() {
     gain(96);
 }
 
+fn listen(dir: &Path, name: &str) -> (std::path::PathBuf, Command) {
+    let wav = dir.join(name);
+    let command = Command::parse_text(
+        "listen",
+        &[
+            "--out",
+            wav.to_str().expect("UTF-8 test path"),
+            "--tail",
+            "0",
+        ],
+    )
+    .expect("valid listen command");
+    (wav, command)
+}
+
+fn assert_matches_saved_listen(file: &Path, saved: &Project, live_wav: &Path, live: &Value) {
+    let (saved_wav, command) = listen(
+        file.parent().expect("test project directory"),
+        "saved-listen.wav",
+    );
+    let disk =
+        ff_engine::query::execute(saved, Some(file), 0, &command).expect("listen to saved state");
+    assert_eq!(disk["measured"], live["measured"]);
+    assert_eq!(
+        fs::read(saved_wav).expect("saved WAV"),
+        fs::read(live_wav).expect("live WAV")
+    );
+}
+
 #[test]
 fn playing_gain_edit_survives_export_history_and_reopen() {
     if !plugin::in_fixture("playing_gain_edit_survives_export_history_and_reopen") {
@@ -279,6 +308,10 @@ fn playing_gain_edit_survives_export_history_and_reopen() {
     assert_eq!(fs::read(&file).unwrap(), original);
     assert!(session.status().dirty);
 
+    let (live_wav, command) = listen(dir.path(), "live-listen.wav");
+    let live = execute(&session, command).unwrap();
+    assert_eq!(live["project"]["dirty"], true);
+
     execute(
         &session,
         Command::TrackVolume {
@@ -308,6 +341,7 @@ fn playing_gain_edit_survives_export_history_and_reopen() {
     assert_eq!(fs::read(&file).unwrap(), saved_bytes);
     drop(headless);
     let saved = Project::load(&file).unwrap();
+    assert_matches_saved_listen(&file, &saved, &live_wav, &live);
     for (track, gain) in saved.tracks().iter().zip([64, 32]) {
         assert_eq!(track.clap_state().unwrap().as_ref(), fixture_state(gain));
     }

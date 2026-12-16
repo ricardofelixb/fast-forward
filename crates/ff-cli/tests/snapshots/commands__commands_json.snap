@@ -807,6 +807,72 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward listen --from 0 --to 4",
+      "group": "",
+      "kind": "session",
+      "name": "listen",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Fresh render of one track even if muted; defaults to the mix",
+          "max": null,
+          "min": null,
+          "name": "track",
+          "required": false,
+          "type": "track_id",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "First beat to keep; omit to use the passage default",
+          "max": null,
+          "min": null,
+          "name": "from",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "End beat before the tail; omit to use the passage default",
+          "max": null,
+          "min": null,
+          "name": "to",
+          "required": false,
+          "type": "beats",
+          "unit": "beats",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Override the automatic release tail",
+          "max": 2.0,
+          "min": 0.0,
+          "name": "tail",
+          "required": false,
+          "type": "float",
+          "unit": "seconds",
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Keep the WAV at this path instead of using a temporary file",
+          "max": null,
+          "min": null,
+          "name": "out",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Render and measure a passage to hear",
+      "undoable": false
+    },
+    {
       "example": "fast-forward ab start Drums",
       "group": "ab",
       "kind": "session",

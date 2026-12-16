@@ -1,0 +1,34 @@
+id: e21
+slug: agent-listening
+title: "Let the agent listen"
+scope: specs/epics/e21-agent-listening/scope.yaml
+status: planned
+bcps: 24
+stories:
+  - id: e21s01
+    title: "Listen to a passage before and after a creative edit"
+    spec: e21s01-listen.md
+    bcps: 8
+    risk: P1
+    status: planned
+    depends_on: []
+    delta: ADDED
+    verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test plugin_render --test session && cargo nextest run -p ff-cli --locked --test listen --test notes_to_wav --test measure --test live_session && cargo nextest run -p ff-cli --no-default-features --locked --test listen && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings && grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s01-blind-listen.md"
+  - id: e21s02
+    title: "Hear the last 30 seconds that actually played"
+    spec: e21s02-last-30-seconds.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e21s01]
+    delta: MODIFIED
+    verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test realtime --test session --test click --test count_in --test transport --test clip_loops --test live_master --test meters && cargo nextest run -p ff-cli --locked --test listen --test meters --test transport && cargo nextest run -p ff-cli --no-default-features --locked --test listen && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings"
+  - id: e21s03
+    title: "Mark \"right there\" from the user's voice and hear what preceded it"
+    spec: e21s03-speech-cue.md
+    bcps: 8
+    risk: P0
+    status: planned
+    depends_on: [e21s02]
+    delta: ADDED
+    verify: "cargo nextest run -p ff-dsp --locked --test speech_onset && cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test cue --test input_feed --test input_realtime --test input_channel --test hum --test hum_route --test realtime && cargo nextest run -p ff-cli --locked --test cue --test input_feed --test listen && cargo nextest run -p ff-cli --no-default-features --locked --test cue && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-dsp -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings && grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s03-hardware-cue.md"

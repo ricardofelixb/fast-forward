@@ -2,7 +2,7 @@ use std::{fs::File, io::BufWriter, path::Path};
 
 use anyhow::{Result, bail, ensure};
 use ff_core::{Project, Ticks, write_atomic};
-use ff_dsp::{AudioPool, Render};
+use ff_dsp::{AudioPool, Measurement, Render, measure};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +73,44 @@ pub(crate) fn render(
     })
 }
 
+// Read frames once. Measure exactly the PCM values the consumer will decode.
+pub(crate) fn encode_and_measure(
+    mut read: impl FnMut(&mut [f32]) -> Result<usize, ff_core::CommandError>,
+    path: &Path,
+    rate: u32,
+    max_frames: usize,
+) -> Result<Measurement> {
+    let limit = max_frames.min(32 * rate as usize) * CHANNELS;
+    let mut samples = Vec::with_capacity(limit);
+    write_atomic(path, false, |file| -> Result<()> {
+        let mut wav = WavWriter::new(
+            BufWriter::new(file),
+            WavSpec {
+                channels: 2,
+                sample_rate: rate,
+                bits_per_sample: 16,
+                sample_format: SampleFormat::Int,
+            },
+        )?;
+        let mut block = [0.0; 1024 * CHANNELS];
+        while samples.len() < limit {
+            let len = block.len().min(limit - samples.len());
+            let frames = read(&mut block[..len])?;
+            if frames == 0 {
+                break;
+            }
+            for &sample in &block[..frames * CHANNELS] {
+                let pcm = quantize(sample, 32768);
+                wav.write_sample(pcm)?;
+                samples.push(pcm as f32 / 32768.0);
+            }
+        }
+        wav.finalize()?;
+        Ok(())
+    })?;
+    Ok(measure(&samples, rate))
+}
+
 fn write_samples(
     file: &mut File,
     render: &mut Render,
@@ -114,4 +152,37 @@ fn write_samples(
 fn quantize(sample: f32, scale: i32) -> i32 {
     let pcm = (f64::from(sample) * f64::from(scale)).round() as i32;
     pcm.clamp(-scale, scale - 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ff_dsp::SAMPLE_RATE;
+
+    #[test]
+    fn encode_measures_the_dequantized_counter_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.wav");
+        let mut counter = 0_u16;
+        let report = encode_and_measure(
+            |buffer| {
+                for sample in &mut *buffer {
+                    counter += 1;
+                    *sample = f32::from(counter) / 18001.0;
+                }
+                Ok(buffer.len() / CHANNELS)
+            },
+            &path,
+            SAMPLE_RATE,
+            8000,
+        )
+        .unwrap();
+        assert_eq!(counter, 16000);
+        let pcm: Vec<_> = hound::WavReader::open(path)
+            .unwrap()
+            .samples::<i16>()
+            .map(|sample| f32::from(sample.expect("valid PCM")) / 32768.0)
+            .collect();
+        assert_eq!(report, measure(&pcm, SAMPLE_RATE));
+    }
 }

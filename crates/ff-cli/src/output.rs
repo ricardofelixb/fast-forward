@@ -29,6 +29,7 @@ use crate::{
 };
 
 pub(crate) mod controller;
+mod listen;
 pub(crate) mod patches;
 
 fn write_json(mut out: impl Write, value: &impl Serialize) -> Result<()> {
@@ -199,6 +200,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "measure" => measured(&serde_json::from_value(data)?, json),
         "spectrum" => spectrum(&serde_json::from_value(data)?, json),
         "render" => rendered(&serde_json::from_value(data)?, json),
+        "listen" => listen::report(data, json),
         "status" => status(&serde_json::from_value(data)?, json),
         _ if json => write_json(io::stdout().lock(), &data),
         "ab start" | "ab switch" | "ab match" | "ab status" | "ab keep" | "ab discard" => {
@@ -1595,6 +1597,10 @@ fn measured(report: &MeasureReport, json: bool) -> Result<()> {
     measurement_rows(out, scope, &report.measurement)
 }
 
+fn bar_range(first: f64, last: f64, from: f64, to: f64) -> String {
+    format!("bars {first}–{last} (beats {from}–{to})")
+}
+
 fn overview(report: &Overview) -> Result<()> {
     let mut out = io::stdout().lock();
     let level = |db: Option<f64>| db.map_or_else(|| "-inf".into(), |v| format!("{v:.1}"));
@@ -1604,9 +1610,8 @@ fn overview(report: &Overview) -> Result<()> {
         let last = first + section.bars as f64 - 1.0;
         writeln!(
             out,
-            "bars {first}–{last} (beats {}–{})  {}  mix {} dBFS  low {} dB",
-            section.start,
-            section.end,
+            "{}  {}  mix {} dBFS  low {} dB",
+            bar_range(first, last, section.start, section.end),
             section.reasons.join(", "),
             level(section.mix.rms_dbfs),
             level(section.mix.low_db),
