@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
     rc::Rc,
     sync::{Arc, mpsc},
+    thread,
 };
 
 use anyhow::Result;
@@ -15,7 +16,7 @@ use egui::{
 use ff_core::{Command, Project, Ticks, Track, TrackKey, TrackKind};
 use ff_dsp::MeterFrame;
 use ff_engine::{
-    HumMode, Request, SessionHandle, Status, UiKey, UiLink, UiRequest,
+    HumMode, Reply, Request, SessionHandle, Status, UiKey, UiLink, UiRequest,
     input::{InputState, TrackInputState},
 };
 use serde_json::Value;
@@ -142,6 +143,15 @@ struct PendingPick {
 }
 
 #[derive(Debug)]
+struct PendingOpen {
+    generation: u64,
+    label: String,
+    confirm: Option<Departure>,
+    resume_prompt: bool,
+    result: mpsc::Receiver<Reply>,
+}
+
+#[derive(Debug)]
 enum StripSelection {
     Track(TrackKey),
     Bus(String),
@@ -194,6 +204,7 @@ pub struct App {
     confirm_ab_save: Option<PendingSave>,
     file_picker: Box<dyn FilePicker>,
     pending_pick: Option<PendingPick>,
+    pending_open: Option<PendingOpen>,
     appearance: Option<(AppearanceWatch, mpsc::Receiver<AppearanceChange>)>,
     motion: Option<Motion>,
 }
@@ -254,6 +265,7 @@ impl App {
             confirm_ab_save: None,
             file_picker: Box::new(NativeFilePicker),
             pending_pick: None,
+            pending_open: None,
             appearance: None,
             motion: None,
         };
@@ -383,12 +395,14 @@ impl App {
 
     fn logic(&mut self, ctx: &Context) {
         self.update_appearance(ctx);
+        self.finish_open();
         self.finish_pick(ctx);
         if self.handle.is_quitting() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         } else if ctx.input(|input| input.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if self.pending_pick.is_none()
+                && self.pending_open.is_none()
                 && self.confirm_leave.is_none()
                 && self.confirm_ab_save.is_none()
             {
@@ -424,10 +438,12 @@ impl App {
             motion.frame(ctx.input(|input| input.time));
         }
         let (project, generation) = self.frame_snapshot(&ctx);
-        let status = self.handle.status();
+        let status = self.frame_status();
         let bar_height = self.size + 16.0;
         let body_height = (ui.available_height() - 2.0 * bar_height).max(0.0);
-        if let Some(picker) = &mut self.patch_picker {
+        if self.pending_open.is_none()
+            && let Some(picker) = &mut self.patch_picker
+        {
             picker.poll_presets(&ctx, &project, &self.handle);
         }
         self.input(&ctx, &project, &status, generation, body_height);
@@ -437,7 +453,7 @@ impl App {
         // Capture the generation before reading live track status so a route
         // edit cannot apply to a replacement project with the same IDs.
         let (before_status, generation) = self.handle.snapshot_with_generation();
-        let status = self.handle.status();
+        let status = self.frame_status();
         let (project, project_generation) = self.frame_snapshot(&ctx);
         self.timeline.params.sync(&project, project_generation);
         // If a publication raced the status read, let its wakeup deliver a matched pair.
@@ -471,6 +487,9 @@ impl App {
         let track_width = char_width * 36.0 + 16.0;
         let body_height = ui.available_height();
         self.body(ui, &project, &status, generation, track_width, char_width);
+        if self.pending_open.is_some() {
+            return;
+        }
         self.draw_param_search(&ctx, &project, project_generation);
         if let Some(picker) = &mut self.patch_picker
             && let Some(decision) = picker.draw(
@@ -510,6 +529,15 @@ impl App {
         }
     }
 
+    fn frame_status(&self) -> Status {
+        // A live status request queues behind Open on the session owner.
+        if self.pending_open.is_some() {
+            self.handle.snapshot_with_status().2
+        } else {
+            self.handle.status()
+        }
+    }
+
     fn top_bars(
         &mut self,
         ui: &mut Ui,
@@ -535,7 +563,8 @@ impl App {
         if let Some(ab) = &status.ab {
             let can_finish = self.confirm_ab_save.is_none()
                 && self.confirm_leave.is_none()
-                && self.pending_pick.is_none();
+                && self.pending_pick.is_none()
+                && self.pending_open.is_none();
             Panel::top("ab-audition")
                 .resizable(false)
                 .min_size(0.0)
@@ -870,6 +899,7 @@ impl App {
             || self.confirm_leave.is_some()
             || self.confirm_ab_save.is_some()
             || self.pending_pick.is_some()
+            || self.pending_open.is_some()
             || self.overlay.is_some()
             || self.info_panel.is_some()
             || self.patch_panel.pending.is_some()
@@ -886,7 +916,8 @@ impl App {
     ) {
         match click {
             Some(track_list::Click::Select(id))
-                if self.info_panel.is_none()
+                if self.pending_open.is_none()
+                    && self.info_panel.is_none()
                     && self.confirm_library_save.is_none()
                     && self.patch_panel.pending.is_none()
                     && self.patch_picker.is_none()
@@ -1115,6 +1146,13 @@ impl App {
                                 .unwrap_or_else(|| self.handle.snapshot_with_generation().1);
                             self.save(ui.ctx(), file, None, generation);
                         }
+                        Ok(Request::Command(command @ Command::Open { .. })) => {
+                            let generation = self
+                                .prompt
+                                .generation
+                                .unwrap_or_else(|| self.handle.snapshot_with_generation().1);
+                            self.start_open(ui.ctx(), command, generation, None);
+                        }
                         Ok(request) => {
                             if self
                                 .execute_with_message(request, None, self.prompt.generation)
@@ -1167,8 +1205,11 @@ impl App {
                     .pending
                     .as_ref()
                     .map(patch_panel::FactoryEdit::question);
-                let question = question
-                    .as_deref()
+                let question = self
+                    .pending_open
+                    .as_ref()
+                    .map(|open| open.label.as_str())
+                    .or(question.as_deref())
                     .or_else(|| self.patch_picker.as_ref()?.deletion_question());
                 let mut label = RichText::new(question.unwrap_or(&self.message));
                 if self.error && question.is_none() {
@@ -1190,7 +1231,7 @@ impl App {
         body_height: f32,
     ) {
         let editor = self.pane_input_enabled();
-        if keys::ab_switch_pressed(ctx) && status.ab.is_some() {
+        if self.pending_open.is_none() && keys::ab_switch_pressed(ctx) && status.ab.is_some() {
             self.execute_with_message(
                 Command::AbSwitch { side: None }.into(),
                 None,
@@ -1202,7 +1243,10 @@ impl App {
         }
         self.keyboard_midi
             .input(ctx, &self.handle, editor, self.detail_device_focused());
-        if self.modal_or_drag_input(ctx, project, generation) || self.effects_input(ctx, project) {
+        if self.pending_open.is_some()
+            || self.modal_or_drag_input(ctx, project, generation)
+            || self.effects_input(ctx, project)
+        {
             return;
         }
         if ctx.input_mut(|input| input.consume_key(egui::Modifiers::SHIFT, Key::Tab)) {
@@ -1692,6 +1736,9 @@ impl App {
 
     fn controller_input(&mut self, input: &mut RawInput) {
         while let Some(request) = self.controller.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            if self.pending_open.is_some() {
+                continue;
+            }
             match request {
                 UiRequest::Browser { track } => {
                     self.open_patch_picker(&self.handle.snapshot(), track.as_deref());
@@ -2001,6 +2048,9 @@ impl App {
     }
 
     fn leave(&mut self, ctx: &Context, departure: Departure, generation: u64, choice: LeaveChoice) {
+        if self.pending_open.is_some() {
+            return;
+        }
         if self.handle.snapshot_with_generation().1 != generation {
             self.fail("The project changed. Try again.".into());
             return;
@@ -2024,25 +2074,120 @@ impl App {
             return;
         }
         let discard = choice == LeaveChoice::Discard;
-        let command = match &departure {
-            Departure::Quit => Command::Quit { force: discard },
-            Departure::Open(file) => Command::Open {
-                file: file.clone(),
-                discard,
-                buffer: None,
-                no_audio: false,
-                no_midi: false,
-            },
+        match &departure {
+            Departure::Quit => {
+                if self
+                    .execute_with_message(
+                        Command::Quit { force: discard }.into(),
+                        None,
+                        Some(generation),
+                    )
+                    .is_none()
+                    && !discard
+                    && self.handle.status().dirty
+                    && self.handle.snapshot_with_generation().1 == generation
+                {
+                    self.confirm_leave = Some((departure, generation));
+                }
+            }
+            Departure::Open(file) => {
+                let command = Command::Open {
+                    file: file.clone(),
+                    discard,
+                    buffer: None,
+                    no_audio: false,
+                    no_midi: false,
+                };
+                self.start_open(ctx, command, generation, (!discard).then_some(departure));
+            }
+        }
+    }
+
+    fn start_open(
+        &mut self,
+        ctx: &Context,
+        command: Command,
+        generation: u64,
+        confirm: Option<Departure>,
+    ) {
+        if self.pending_open.is_some() {
+            return;
+        }
+        let Command::Open { file, .. } = &command else {
+            unreachable!("only Open uses the open worker");
         };
-        // Open and Quit finish active takes, which can make a clean song dirty.
+        let (project, _, status) = self.handle.snapshot_with_status();
+        if let Some(motion) = &mut self.motion {
+            motion.observe(project, &status);
+        }
+        let path = file
+            .as_deref()
+            .map(Path::new)
+            .or(status.project_path.as_deref());
+        let name = path
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str());
+        let label = format!("Opening {}…", name.unwrap_or(&status.name));
+        let handle = self.handle.clone();
+        let repaint = ctx.clone();
+        let (send, result) = mpsc::channel();
+        match thread::Builder::new()
+            .name("open song".into())
+            .spawn(move || {
+                let reply = handle.execute_in_generation(command.into(), generation);
+                if send.send(reply).is_ok() {
+                    repaint.request_repaint();
+                }
+            }) {
+            Ok(_) => {
+                self.pending_open = Some(PendingOpen {
+                    generation,
+                    label,
+                    confirm,
+                    resume_prompt: std::mem::take(&mut self.prompt.active),
+                    result,
+                });
+                ctx.memory_mut(egui::Memory::stop_text_input);
+                ctx.request_repaint();
+            }
+            Err(error) => self.fail(format!("Could not start opening the song: {error}")),
+        }
+    }
+
+    fn finish_open(&mut self) {
+        let Some(pending) = &self.pending_open else {
+            return;
+        };
+        let result = pending.result.try_recv();
+        if matches!(result, Err(mpsc::TryRecvError::Empty)) {
+            return;
+        }
+        let pending = self.pending_open.take().expect("pending open");
+        let (project, generation, status) = self.handle.snapshot_with_status();
+        // A successful open advances the generation once. An error leaves it unchanged.
+        let opened = result.as_ref().is_ok_and(|reply| reply.result.is_ok());
+        if generation != pending.generation + u64::from(opened) {
+            return;
+        }
+        let Ok(reply) = result else {
+            self.prompt.active = pending.resume_prompt;
+            self.fail("The open worker closed without a result.".into());
+            return;
+        };
+        if opened && let Some(motion) = &mut self.motion {
+            motion.accept_local(project, &status, true);
+        }
         if self
-            .execute_with_message(command.into(), None, Some(generation))
+            .apply_reply(reply, "open", None, Some(pending.generation), false)
             .is_none()
-            && !discard
-            && self.handle.status().dirty
-            && self.handle.snapshot_with_generation().1 == generation
         {
-            self.confirm_leave = Some((departure, generation));
+            self.prompt.active = pending.resume_prompt;
+            // Finishing a take can make a previously clean project dirty.
+            if status.dirty
+                && let Some(departure) = pending.confirm
+            {
+                self.confirm_leave = Some((departure, generation));
+            }
         }
     }
 
@@ -2569,6 +2714,9 @@ impl App {
         message: Option<String>,
         generation: Option<u64>,
     ) -> Option<Value> {
+        if self.pending_open.is_some() {
+            return None;
+        }
         let name = match &request {
             Request::Command(command) => command.spec().name,
             Request::Batch(_) => "batch",
@@ -2591,14 +2739,26 @@ impl App {
         } else {
             self.handle.execute(request)
         };
+        if reply.result.is_ok()
+            && let Some(motion) = &mut self.motion
+            && !motion.is_revision(reply.revision)
+        {
+            let status = self.handle.status();
+            motion.accept_local(self.handle.snapshot(), &status, false);
+        }
+        self.apply_reply(reply, name, message, generation, adds_audio)
+    }
+
+    fn apply_reply(
+        &mut self,
+        reply: Reply,
+        name: &str,
+        message: Option<String>,
+        generation: Option<u64>,
+        adds_audio: bool,
+    ) -> Option<Value> {
         match reply.result {
             Ok(value) => {
-                if let Some(motion) = &mut self.motion
-                    && (name == "open" || !motion.is_revision(reply.revision))
-                {
-                    let status = self.handle.status();
-                    motion.accept_local(self.handle.snapshot(), &status, name == "open");
-                }
                 self.error = false;
                 if adds_audio {
                     self.select_added_audio(value["track"].as_str());

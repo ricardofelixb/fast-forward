@@ -390,8 +390,16 @@ run_shot() {
     if [[ -f tools/shot/$scene.ffp ]]; then
         run cp -- "tools/shot/$scene.ffp" "$scratch/fixture.ffp" || { fail 'could not copy scene project'; return 1; }
     fi
+    if [[ $scene == opening ]]; then
+        # Hold the project read until both the input steps and the capture have run.
+        run mkfifo "$scratch/Demo.ffp" || { fail 'could not make held-open project'; return 1; }
+    fi
     capture_scene || shot_status=1
     line_no=0
+    if [[ $scene == opening ]]; then
+        run timeout --foreground 2s dd if=tools/shot/empty.ffp of="$scratch/Demo.ffp" status=none \
+            || { fail 'could not release held-open project'; return 1; }
+    fi
     if [[ -v pointer_fd ]]; then
         exec {pointer_fd}>&-
         wait "$pointer_pid" || { fail 'pointer client failed'; shot_status=1; }

@@ -541,7 +541,7 @@ fn the_window_paints_and_ignores_song_input_during_open() {
         handle.status().project_path.as_deref(),
         Some(target.as_path())
     );
-    assert!(handle.snapshot().tracks().is_empty());
+    assert_eq!(handle.snapshot().tracks(), []);
     assert!(!handle.status().transport.playing);
 
     ui.key_press(Key::A);
