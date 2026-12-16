@@ -33,6 +33,71 @@ fn request(name: &str, args: &[&str]) -> Request {
         .into()
 }
 
+#[test]
+fn listen_history_survives_wav_consumption_and_stop_but_not_open() {
+    use ff_engine::input::{InputBackend, InputDevice, InputFailure, OpenedInput};
+    struct NoInput;
+    impl InputBackend for NoInput {
+        fn list(&mut self) -> Result<Vec<InputDevice>, InputFailure> {
+            Ok(vec![])
+        }
+        fn open(&mut self, _: &str) -> Result<OpenedInput, InputFailure> {
+            Err(InputFailure::NotFound)
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session::start_with_input(None, false, NoInput).unwrap();
+    let run = |name, args: &[&str]| session.execute(request(name, args)).result.unwrap();
+    let song = dir.path().join("song.ffp");
+    run("save", &[song.to_str().unwrap()]);
+    let wav = dir.path().join("capture.wav");
+    let wav = wav.to_str().unwrap();
+    let listen = || {
+        session
+            .execute(request("listen", &["--last", "30", "--out", wav]))
+            .result
+    };
+    assert_eq!(listen().unwrap_err().code, "listen_no_history");
+    let until = |beat| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while session.status().transport.position < beat {
+            assert!(
+                Instant::now() < deadline,
+                "transport did not reach beat {beat}"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    run("play", &[]);
+    until(2.0);
+    run("master volume", &["-6"]);
+    let revision = session.status().revision;
+    until(4.0);
+    run("stop", &[]);
+    let first = listen().unwrap();
+    assert_eq!(first["source"], "history");
+    assert_eq!(first["capture"], "master_post_ab_trim_pre_click");
+    assert_eq!(first["partial"], true);
+    assert_eq!(first["transport"]["playing"], false);
+    assert_eq!(first["measured"]["limiter_reduction_db"], Value::Null);
+    assert!(first["measured"].get("limiter_reduction_db").is_some());
+    assert!(first.get("range").is_none());
+    assert!((2.0..2.25).contains(&first["captured_s"].as_f64().unwrap()));
+    assert!((0.0..1.0).contains(&first["ended_ago_s"].as_f64().unwrap()));
+    assert_eq!(first["segments"][0]["cause"], "play");
+    assert_eq!(first["segments"][1]["cause"], "edit");
+    assert_eq!(first["segments"][1]["revision"], revision);
+    let pcm = std::fs::read(wav).unwrap();
+    std::fs::remove_file(wav).unwrap();
+    let second = listen().unwrap();
+    assert_eq!(first["segments"], second["segments"]);
+    assert_eq!(pcm, std::fs::read(wav).unwrap());
+    std::fs::remove_file(wav).unwrap();
+    run("open", &[song.to_str().unwrap(), "--discard"]);
+    assert_eq!(listen().unwrap_err().code, "listen_no_history");
+    assert!(!Path::new(wav).exists());
+}
+
 fn patch_usage(row: &Value) -> Value {
     json!({
         "id": row["id"], "name": row["name"], "factory": row["factory"],

@@ -41,6 +41,23 @@ fn assert_no_allocation(block: impl FnOnce()) {
 }
 
 #[test]
+fn history_does_not_allocate_when_drained_or_when_overflowing() {
+    let (live, mut input) = engine::new(&Project::new("master history"), 48_000);
+    let mut live = live.with_history(&mut input);
+    input.transport(TransportCommand::Play);
+    let mut out = [0.0; 512];
+    for _ in 0..4 {
+        process(&mut live, &mut out);
+        input.reclaim();
+    }
+    for _ in 0..400 {
+        process(&mut live, &mut out);
+    }
+    input.reclaim();
+    process(&mut live, &mut out);
+}
+
+#[test]
 fn count_in_starts_the_take_without_allocating_in_the_callback() {
     let mut doc = Document::new(Project::new("count-in"));
     edit(&mut doc, "tempo set", &["120"]);

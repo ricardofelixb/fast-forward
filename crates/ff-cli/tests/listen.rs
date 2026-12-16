@@ -150,6 +150,46 @@ fn muted_track_text_still_describes_audible_pcm() {
 }
 
 #[test]
+fn last_reports_its_own_errors_without_leaving_a_wav() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    run(dir, &["project", "new", "song.ffp"]);
+    for (args, code) in [
+        (&["--last", "0"][..], "invalid_last"),
+        (&["--last", "31"][..], "invalid_last"),
+        (&["--last", "-1"][..], "invalid_last"),
+        (
+            &["--last", "5", "--track", "t1"][..],
+            "listen_history_master_only",
+        ),
+        (&["--last", "30"][..], "listen_live_only"),
+    ] {
+        assert_eq!(error(dir, args)["code"], code);
+    }
+    assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+    let reply = ff(dir, &["-p", "song.ffp", "listen", "--last", "30"])
+        .output()
+        .unwrap();
+    assert_eq!(reply.status.code(), Some(1));
+    insta::assert_snapshot!(
+        "history_disk_text",
+        String::from_utf8(reply.stderr).unwrap()
+    );
+    let _server = server::Live::spawn(
+        ff(dir, &["serve", "song.ffp", "--no-audio", "--no-midi"]),
+        dir,
+    );
+    let reply = ff(dir, &["listen", "--last", "30", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(reply.status.code(), Some(1));
+    let stderr = String::from_utf8(reply.stderr).unwrap();
+    let body: Value = serde_json::from_str(&stderr).unwrap();
+    assert_eq!(body["error"]["code"], "listen_no_history");
+    insta::assert_snapshot!("history_no_output_json", stderr);
+}
+
+#[test]
 fn defaults_errors_and_tail_limits() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
