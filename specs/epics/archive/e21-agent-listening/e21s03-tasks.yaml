@@ -1,7 +1,7 @@
 story_id: e21s03
 title: "Mark \"right there\" from the user's voice and hear what preceded it"
 spec: e21s03-speech-cue.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run -p ff-dsp --locked --test speech_onset && cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test cue --test input_feed --test input_realtime --test input_channel --test hum --test hum_route --test realtime && cargo nextest run -p ff-cli --locked --test cue --test input_feed --test listen && cargo nextest run -p ff-cli --no-default-features --locked --test cue && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-dsp -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings && grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s03-hardware-cue.md"
 tasks:
@@ -31,7 +31,7 @@ tasks:
     verify: "cargo nextest run -p ff-cli --locked --test cue --test input_feed --test listen && cargo nextest run -p ff-cli --no-default-features --locked --test cue && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-dsp -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings"
   - id: 5
     description: "Run the hardware and stock Codex CLI trial from the Verification Script and commit the evidence file with its Result line."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [acceptance]}
     verify: "grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s03-hardware-cue.md"

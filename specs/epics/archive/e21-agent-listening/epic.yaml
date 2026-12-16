@@ -1,7 +1,7 @@
 id: e21
 slug: agent-listening
 title: "Let the agent listen"
-scope: specs/epics/e21-agent-listening/scope.yaml
+scope: specs/epics/archive/e21-agent-listening/scope.yaml
 status: planned
 bcps: 24
 stories:
