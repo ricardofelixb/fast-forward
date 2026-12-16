@@ -1147,6 +1147,13 @@ commands! {
         rate: String => param("rate", ParamType::OneOf { values: &["44100", "48000", "96000"] }, false, Some("48000"), Flag("HZ"), "Sample rate in Hz"),
         bits: String => param("bits", ParamType::OneOf { values: &["16", "24", "32f"] }, false, Some("32f"), Flag("BITS"), "WAV sample encoding"),
     } => "render", Session, "Render a stereo WAV", "fast-forward render out.wav";
+    Listen {
+        track: Option<String> => ParamSpec { help: "Fresh render of one track even if muted; defaults to the mix", ..MEASURE_TRACK },
+        from: Option<Ticks> => ParamSpec { help: "First beat to keep; omit to use the passage default", ..AUDIO_FROM },
+        to: Option<Ticks> => ParamSpec { help: "End beat before the tail; omit to use the passage default", ..AUDIO_TO },
+        tail: Option<f64> => ParamSpec { ty: Float { min: 0.0, max: Some(2.0), unit: "seconds" }, ..AUDIO_TAIL },
+        out: Option<String> => param("out", ParamType::FilePath, false, None, Flag("WAV"), "Keep the WAV at this path instead of using a temporary file"),
+    } => "listen", Session, "Render and measure a passage to hear", "fast-forward listen --from 0 --to 4";
 
     AutomationSet {
         track: String => TRACK,
@@ -1465,6 +1472,7 @@ impl Command {
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
+            | Self::Listen { from, to, .. }
             | Self::Measure { from, to, .. }
             | Self::Spectrum { from, to, .. }
             | Self::Clash { from, to, .. }

@@ -2,6 +2,7 @@
 
 pub(crate) mod automation;
 mod fundamental;
+pub(crate) mod listen;
 pub mod overview;
 pub(crate) mod plugin_params;
 pub(crate) mod plugin_target;
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use self::fundamental::pitch_summary;
+pub use self::listen::ordered_listen;
 use self::plugin_target::Target;
 pub use self::scale::{scale_match_summary, scale_summary};
 
@@ -320,6 +322,7 @@ pub(crate) fn handles(command: &Command) -> bool {
             | Command::Clash { .. }
             | Command::Overview { .. }
             | Command::Render { .. }
+            | Command::Listen { .. }
     )
 }
 
@@ -478,6 +481,7 @@ fn render_query(project: &Project, path: Option<&Path>, command: &Command) -> Re
                 *to
             )?)
         }
+        Command::Listen { .. } => listen::read(project, path, command, None)?,
         Command::Render {
             file,
             from,
@@ -760,12 +764,23 @@ pub(crate) fn mix_lufs(
 fn scoped_render(
     project: &Project,
     path: Option<&Path>,
-    (track, pad, ret): (Option<&str>, Option<&str>, Option<&str>),
+    scope: (Option<&str>, Option<&str>, Option<&str>),
     from: Ticks,
     to: Option<Ticks>,
     tail: Option<f64>,
 ) -> Result<(Render, String)> {
     let pool = render_pool(project, path, SAMPLE_RATE)?;
+    scoped_render_in(project, &pool, scope, from, to, tail)
+}
+
+fn scoped_render_in(
+    project: &Project,
+    pool: &AudioPool,
+    (track, pad, ret): (Option<&str>, Option<&str>, Option<&str>),
+    from: Ticks,
+    to: Option<Ticks>,
+    tail: Option<f64>,
+) -> Result<(Render, String)> {
     let (render, scope) = match (track, pad, ret) {
         (Some(id), Some(selector), None) => {
             let track = project.note_track(id)?;
@@ -778,18 +793,18 @@ fn scoped_render(
             })?;
             let (kit, _) = project.resolve_kit(reference)?;
             let pad = kit.pad(selector)?;
-            let render = Render::pad_with_audio(project, &pool, track, pad.note, from, to, tail)?;
+            let render = Render::pad_with_audio(project, pool, track, pad.note, from, to, tail)?;
             (
                 render,
                 format!("{id} pad {} ({})", pad.note.midi(), pad.label),
             )
         }
         (_, _, Some(ret)) => (
-            Render::return_with_audio(project, &pool, ret, from, to, tail, SAMPLE_RATE)?,
+            Render::return_with_audio(project, pool, ret, from, to, tail, SAMPLE_RATE)?,
             ret.into(),
         ),
         (track, _, None) => (
-            Render::with_audio(project, &pool, track, from, to, tail, SAMPLE_RATE)?,
+            Render::with_audio(project, pool, track, from, to, tail, SAMPLE_RATE)?,
             track.unwrap_or("mix").into(),
         ),
     };
@@ -803,15 +818,20 @@ fn render_wav(
     options: Options,
 ) -> Result<WavReport> {
     let output = Path::new(file);
+    render_target(path, output)?;
+    let pool = render_pool(project, path, options.rate)?;
+    query_wav::render(project, &pool, output, options)
+        .with_context(|| format!("could not render {file}"))
+}
+
+fn render_target(path: Option<&Path>, output: &Path) -> Result<()> {
     if output
         .canonicalize()
         .is_ok_and(|dest| path.and_then(|source| source.canonicalize().ok()) == Some(dest))
     {
         bail!("the WAV path must not be the project file.");
     }
-    let pool = render_pool(project, path, options.rate)?;
-    query_wav::render(project, &pool, output, options)
-        .with_context(|| format!("could not render {file}"))
+    Ok(())
 }
 
 fn render_pool(project: &Project, path: Option<&Path>, rate: u32) -> Result<AudioPool> {

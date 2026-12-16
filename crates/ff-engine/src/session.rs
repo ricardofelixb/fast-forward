@@ -1668,6 +1668,7 @@ impl SessionHandle {
             if matches!(
                 command,
                 Command::Render { .. }
+                    | Command::Listen { .. }
                     | Command::Measure { .. }
                     | Command::Spectrum { .. }
                     | Command::Clash { .. }
@@ -1718,16 +1719,15 @@ impl SessionHandle {
             .and_then(|()| receive.recv().map_err(|_closed| session_closed()))
             .and_then(std::convert::identity);
         let (revision, result) = match snapshot {
-            Ok(view) => (
-                view.status.revision,
-                query::execute(
-                    &view.project,
-                    view.status.project_path.as_deref(),
-                    view.status.revision,
-                    command,
-                )
-                .map_err(RequestError::from),
-            ),
+            Ok(view) => {
+                let path = view.status.project_path.as_deref();
+                let result = if matches!(command, Command::Listen { .. }) {
+                    query::listen::read(&view.project, path, command, Some(&view.status))
+                } else {
+                    query::execute(&view.project, path, view.status.revision, command)
+                };
+                (view.status.revision, result.map_err(RequestError::from))
+            }
             Err(error) => (self.view().status.revision, Err(error)),
         };
         Reply {

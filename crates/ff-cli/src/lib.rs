@@ -15,6 +15,13 @@ use std::{env, path::PathBuf, process::ExitCode};
 /// Run the command line with the current process arguments.
 pub fn run() -> ExitCode {
     let args: Vec<_> = env::args_os().collect();
+    if args.len() == 2 && args[1] == route::listen::WORKER {
+        return if route::listen::worker().is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        };
+    }
     let result = match cli::build().try_get_matches_from(&args) {
         Ok(matches) => {
             let json = matches.get_flag("json");

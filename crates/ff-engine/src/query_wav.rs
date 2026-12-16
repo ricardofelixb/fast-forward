@@ -2,7 +2,7 @@ use std::{fs::File, io::BufWriter, path::Path};
 
 use anyhow::{Result, bail, ensure};
 use ff_core::{Project, Ticks, write_atomic};
-use ff_dsp::{AudioPool, Render};
+use ff_dsp::{AudioPool, Measurement, Render, SAMPLE_RATE, measure};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +71,45 @@ pub(crate) fn render(
         peak_dbfs: (peak > 0.0).then(|| 20.0 * peak.log10()),
         clipped_samples,
     })
+}
+
+pub(crate) const LISTEN_FRAMES: usize = 32 * SAMPLE_RATE as usize;
+
+// Read frames once. Measure exactly the PCM values the consumer will decode.
+pub(crate) fn encode_and_measure(
+    mut read: impl FnMut(&mut [f32]) -> Result<usize, ff_core::CommandError>,
+    path: &Path,
+    max_frames: usize,
+) -> Result<Measurement> {
+    let limit = max_frames.min(LISTEN_FRAMES) * CHANNELS;
+    let mut samples = Vec::with_capacity(limit);
+    write_atomic(path, false, |file| -> Result<()> {
+        let mut wav = WavWriter::new(
+            BufWriter::new(file),
+            WavSpec {
+                channels: 2,
+                sample_rate: SAMPLE_RATE,
+                bits_per_sample: 16,
+                sample_format: SampleFormat::Int,
+            },
+        )?;
+        let mut block = [0.0; 1024 * CHANNELS];
+        while samples.len() < limit {
+            let len = block.len().min(limit - samples.len());
+            let frames = read(&mut block[..len])?;
+            if frames == 0 {
+                break;
+            }
+            for &sample in &block[..frames * CHANNELS] {
+                let pcm = quantize(sample, 32768);
+                wav.write_sample(pcm)?;
+                samples.push(pcm as f32 / 32768.0);
+            }
+        }
+        wav.finalize()?;
+        Ok(())
+    })?;
+    Ok(measure(&samples, SAMPLE_RATE))
 }
 
 fn write_samples(
