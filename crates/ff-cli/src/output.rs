@@ -232,6 +232,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         "input select" | "input off" | "input status" => {
             input_status(&serde_json::from_value(data)?)
         }
+        "cue enable" | "cue disable" | "cue list" => listen::cues(io::stdout().lock(), &data),
         "hum enable" | "hum disable" | "hum status" => {
             write_hum_status(io::stdout().lock(), &serde_json::from_value(data)?)?;
             Ok(())

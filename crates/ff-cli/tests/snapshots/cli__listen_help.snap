@@ -14,15 +14,16 @@ Render and measure a passage to hear
 Usage: fast-forward listen [OPTIONS]
 
 Options:
-  -p, --project <FILE>  Edit a project file
-      --track <T>       Fresh render of one track even if muted; defaults to the mix
-      --from <B>        First beat to keep; omit to use the passage default
-      --json            Print JSON instead of text
-      --to <B>          End beat before the tail; omit to use the passage default
-      --tail <SECONDS>  Override the automatic release tail
-      --last <SECONDS>  Write the live master as it played in the last SECONDS (at most 30) instead of rendering
-      --out <WAV>       Keep the WAV at this path instead of using a temporary file
-  -h, --help            Print help
+  -p, --project <FILE>   Edit a project file
+      --track <T>        Fresh render of one track even if muted; defaults to the mix
+      --from <B>         First beat to keep; omit to use the passage default
+      --json             Print JSON instead of text
+      --to <B>           End beat before the tail; omit to use the passage default
+      --tail <SECONDS>   Override the automatic release tail
+      --last <SECONDS>   Write the live master as it played in the last SECONDS (at most 30) instead of rendering
+      --cue <ID|latest>  Keep live master history around a speech cue; --last defaults to 8 seconds
+      --out <WAV>        Keep the WAV at this path instead of using a temporary file
+  -h, --help             Print help
 
 Example: fast-forward listen --from 0 --to 4
 

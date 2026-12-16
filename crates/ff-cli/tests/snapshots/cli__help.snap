@@ -45,6 +45,7 @@ Commands:
   clip        clip commands
   controller  controller commands
   count-in    count-in commands
+  cue         cue commands
   generate    Generate a local audio part as a WAV or clip
   hum         hum commands
   input       input commands

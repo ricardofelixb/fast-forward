@@ -89,6 +89,6 @@ fn disk_and_silent_session_return_cue_specific_replies() {
             .expect("test dir entry")
             .file_name()
             .to_string_lossy()
-            .starts_with("ff-listen")
+            .starts_with("fast-forward-listen-")
     }));
 }

@@ -1,0 +1,5 @@
+---
+source: crates/ff-cli/tests/cue.rs
+expression: text
+---
+{"error":{"code":"cue_disabled","hint":"With the user's consent, select an input and run fast-forward cue enable.","message":"Speech cues are disabled."}}

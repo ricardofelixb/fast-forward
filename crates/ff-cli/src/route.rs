@@ -103,7 +103,7 @@ pub(crate) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
 }
 
 fn run_routed(mut command: Command, project: Option<&Path>, json: bool) -> Result<()> {
-    let history = matches!(command, Command::Listen { last: Some(_), .. });
+    let history = command.listen_history().is_some();
     if history {
         command.validate()?;
         if project.is_some() {
@@ -196,6 +196,8 @@ fn routed_live_only(command: &str, hint: &str) -> Option<RequestError> {
         "input_live_only"
     } else if command.starts_with("hum ") {
         "hum_live_only"
+    } else if command.starts_with("cue ") {
+        "cue_live_only"
     } else if command.starts_with("ab ") {
         "ab_live_only"
     } else if command == "audio buffer" {

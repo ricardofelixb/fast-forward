@@ -1,0 +1,5 @@
+---
+source: crates/ff-cli/tests/cue.rs
+expression: text
+---
+{"error":{"code":"input_disabled","hint":"Start fast-forward serve without --no-audio.","message":"Audio input is disabled."}}
