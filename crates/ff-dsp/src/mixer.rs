@@ -1119,11 +1119,14 @@ impl LiveSchedule {
             self.lane_fade = None;
         }
         if let Some(pan) = pan {
-            let volume = self.lane.as_deref().map_or_else(
-                || f64::from(self.base),
-                |lane| automated_gain(lane, time.project_frame, time.frames_per_beat),
-            );
-            return crate::strip::apply_volume(out, pan, volume * self.audible.value[0]);
+            // A pan lane replaces only the pan: keep the fader ramp and lane fades.
+            let volume = self.lane_volume(time.project_frame, time.frames_per_beat, next);
+            return std::array::from_fn(|channel| {
+                (f64::from(out[channel])
+                    * f64::from(pan[channel])
+                    * volume[channel]
+                    * self.audible.value[0]) as f32
+            });
         }
         let gains = self.gains_at(time.project_frame, time.frames_per_beat, next);
         std::array::from_fn(|channel| (f64::from(out[channel]) * gains[channel]) as f32)
@@ -1149,6 +1152,11 @@ impl LiveSchedule {
     }
 
     fn lane_source(&self, project_frame: usize, frames_per_beat: f64, frame: usize) -> LaneSource {
+        LaneSource::Volume(self.lane_volume(project_frame, frames_per_beat, frame))
+    }
+
+    /// The volume before pan, following the fader ramp and any lane fade.
+    fn lane_volume(&self, project_frame: usize, frames_per_beat: f64, frame: usize) -> [f64; 2] {
         let target = if let Some(lane) = &self.lane {
             [automated_gain(lane, project_frame, frames_per_beat); 2]
         } else {
@@ -1157,13 +1165,13 @@ impl LiveSchedule {
             std::array::from_fn(|i| unpan(gains[i], self.pan.value[i], f64::from(self.base)))
         };
         let Some(fade) = self.lane_fade.as_ref().filter(|fade| frame < fade.end) else {
-            return LaneSource::Volume(target);
+            return target;
         };
         let left = f64::from(fade.gain(frame));
-        LaneSource::Volume(std::array::from_fn(|i| {
+        std::array::from_fn(|i| {
             let source = fade.source.volume(i, self.pan.value[i], target[i]);
             target[i] + (source - target[i]) * left
-        }))
+        })
     }
 
     fn gains_at(&self, project_frame: usize, frames_per_beat: f64, frame: usize) -> [f64; 2] {
