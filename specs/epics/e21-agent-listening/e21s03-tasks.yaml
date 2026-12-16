@@ -7,7 +7,7 @@ verify: "cargo nextest run -p ff-dsp --locked --test speech_onset && cargo nexte
 tasks:
   - id: 1
     description: "Write the speech onset detector in crates/ff-dsp/src/speech_onset.rs (band-pass, 10 ms envelope, adaptive floor, 12 dB rise over -55 dBFS for 120 ms, backdated onset, 1.5 s refractory) with seeded synthetic tests at two rates."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [dsp]}
     verify: "cargo nextest run -p ff-dsp --locked --test speech_onset"
