@@ -5,7 +5,7 @@ mod events;
 mod gate;
 mod gui;
 mod presets;
-pub use echo::fixture_edit_feedback;
+pub use echo::{FIXTURE_LIVE_ECHOES, fixture_edit_feedback};
 pub use events::{HostEvent, fixture_socket};
 pub use gate::{
     FIXTURE_CALLBACKS, FIXTURE_DEACTIVATIONS, FIXTURE_FAIL_LOAD, FIXTURE_FAIL_SAVE,

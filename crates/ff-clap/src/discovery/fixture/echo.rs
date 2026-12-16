@@ -3,7 +3,7 @@ use std::{
     ffi::CStr,
     fmt::{self, Write as _},
     io::{Read, Write},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicU32, AtomicU64, Ordering},
 };
 
 use clack_extensions::{
@@ -41,6 +41,9 @@ const PARAMS: [(ClapId, &[u8], f64); 2] = [
 ];
 static EDIT: AtomicU64 = AtomicU64::new(u64::MAX);
 
+/// Counts initialized echo fixture instances that have not been destroyed.
+pub static FIXTURE_LIVE_ECHOES: AtomicU32 = AtomicU32::new(0);
+
 /// Simulates a Feedback edit on the test echo that next processes audio.
 pub fn fixture_edit_feedback(value: f64) {
     if (0.0..=PARAMS[0].2).contains(&value) {
@@ -65,6 +68,7 @@ pub(super) fn instance<'a>(
         host,
         descriptor,
         move |_| {
+            FIXTURE_LIVE_ECHOES.fetch_add(1, Ordering::Relaxed);
             Ok(Controls {
                 values: [const { AtomicU64::new(0.5_f64.to_bits()) }; 2],
                 variant,
@@ -90,6 +94,13 @@ struct Controls {
     values: [AtomicU64; 2],
     variant: Variant,
 }
+
+impl Drop for Controls {
+    fn drop(&mut self) {
+        FIXTURE_LIVE_ECHOES.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 struct Main<'a>(&'a Controls, Cell<RenderMode>, HostMainThreadHandle<'a>);
 struct Processor<'a> {
     controls: &'a Controls,

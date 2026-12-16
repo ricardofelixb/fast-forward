@@ -12,7 +12,7 @@ use std::{
     path::Path,
     sync::{
         Arc,
-        atomic::Ordering::{Acquire, Release},
+        atomic::Ordering::{Relaxed, Release},
     },
     thread,
     time::{Duration, Instant},
@@ -60,6 +60,16 @@ fn open(file: &Path) -> SessionHandle {
         .expect("fixture session")
 }
 
+fn shutdown_without_leaking_echoes(session: SessionHandle) {
+    assert_ne!(ff_clap::FIXTURE_LIVE_ECHOES.load(Relaxed), 0);
+    session.shutdown_and_wait();
+    assert_eq!(
+        ff_clap::FIXTURE_LIVE_ECHOES.load(Relaxed),
+        0,
+        "shutdown returned with a live echo instance"
+    );
+}
+
 fn wait_for_dirty(session: &SessionHandle) -> bool {
     let deadline = Instant::now() + Duration::from_secs(2);
     while !session.status().dirty && Instant::now() < deadline {
@@ -91,7 +101,7 @@ fn saving_an_editor_change_preserves_feedback_and_playback() {
         .result
         .unwrap();
     assert!(!session.status().dirty);
-    drop(session);
+    shutdown_without_leaking_echoes(session);
 
     let saved = Project::load(&file).unwrap();
     assert_eq!(feedback(&saved, "i1"), Some(0.8_f64.to_le_bytes()));
@@ -447,12 +457,7 @@ fn live_return_state_survives_removal_undo_save_and_reopen() {
             .result
             .unwrap();
         assert!(!session.status().dirty);
-        let stops = ff_clap::FIXTURE_STOPS.load(Acquire);
-        session.shutdown_and_wait();
-        assert!(
-            ff_clap::FIXTURE_STOPS.load(Acquire) > stops,
-            "shutdown returned before the old echo stopped"
-        );
+        shutdown_without_leaking_echoes(session);
         session = open(&file);
         assert_eq!(
             feedback(&session.snapshot(), "i1"),
@@ -466,7 +471,7 @@ fn live_return_state_survives_removal_undo_save_and_reopen() {
         .result
         .unwrap();
     assert!(!session.status().dirty);
-    session.shutdown_and_wait();
+    shutdown_without_leaking_echoes(session);
     let reopened = open(&file);
     assert_eq!(
         feedback(&reopened.snapshot(), "i1"),
@@ -718,6 +723,11 @@ fn moving_and_bypassing_an_insert_preserves_the_running_echo_until_retirement() 
     assert!(
         handle.snapshot().is_err(),
         "reclaim disposed the removed effect"
+    );
+    assert_eq!(
+        ff_clap::FIXTURE_STOPS.load(Relaxed),
+        1,
+        "retirement stopped the running echo"
     );
 }
 
