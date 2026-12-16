@@ -1,8 +1,8 @@
-//! Parameter metadata is queried only when opening the timeline search.
+//! The timeline search combines native targets with CLAP metadata queried on demand.
 
 use std::collections::BTreeMap;
 
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use egui::{Button, Context, Id, Key, Modal, Modifiers, ScrollArea, TextStyle};
 use ff_core::{
     AutomationScale, AutomationTarget, Command, InsertEffect, Project, Track, split_param_target,
@@ -32,9 +32,9 @@ struct Param {
 }
 
 impl Param {
-    fn from_row(row: &Value) -> Option<Self> {
+    fn from_row(id: u32, row: &Value) -> Option<Self> {
         Some(Self {
-            id: u32::try_from(row["id"].as_u64()?).ok()?,
+            id,
             label: label(row["module"].as_str()?, row["name"].as_str()?),
             target: AutomationTarget {
                 unit: "",
@@ -42,10 +42,7 @@ impl Param {
                 min: row["min"].as_f64()?,
                 max: row["max"].as_f64()?,
                 base: row["default"].as_f64()?,
-                stepped: row["flags"]
-                    .as_array()?
-                    .iter()
-                    .any(|flag| flag == "stepped"),
+                stepped: row["stepped"].as_bool()?,
             },
         })
     }
@@ -91,18 +88,25 @@ impl ParamCatalog {
     pub(crate) fn open(
         &mut self,
         handle: &SessionHandle,
+        project: &Project,
         track: &Track,
         effects: &[Plugin],
     ) -> Result<ParamSearch> {
         let mut rows = Vec::new();
-        let mut first_error = None;
-        let mut plugins = Vec::new();
-        for (id, plugin) in sources(track) {
-            plugins.push((id.to_owned(), plugin.to_owned()));
-            let insert = (id != track.id()).then_some(id);
+        let plugins: Vec<_> = sources(track)
+            .map(|(id, plugin)| (id.to_owned(), plugin.to_owned()))
+            .collect();
+        if plugins
+            .iter()
+            .any(|(id, plugin)| self.listing(id, plugin).is_none())
+        {
+            self.load(handle, track.id(), &plugins)?;
+        }
+        for (id, plugin) in &plugins {
+            let insert = (id != track.id()).then_some(id.as_str());
             let name = insert.and_then(|_| Plugin::name_for(effects, plugin));
-            match self.load(handle, id, plugin) {
-                Ok(listing) => rows.extend(listing.params.iter().map(|param| {
+            if let Some(listing) = self.listing(id, plugin) {
+                rows.extend(listing.params.iter().map(|param| {
                     let key = insert.map_or_else(
                         || format!("param:{}", param.id),
                         |id| format!("{id}.param:{}", param.id),
@@ -112,32 +116,14 @@ impl ParamCatalog {
                         |name| insert_label(name, &param.label),
                     );
                     SearchRow::new(key, label)
-                })),
-                Err(_) if let Some(insert) = insert.filter(|_| name.is_none()) => {
-                    // A missing plugin can only list parameters recorded in saved lanes.
-                    rows.extend(track.automation().iter().filter_map(|lane| {
-                        let (Some(owner), _) = split_param_target(lane.target())? else {
-                            return None;
-                        };
-                        let param = lane.param()?;
-                        (owner == insert && param.plugin == plugin).then(|| {
-                            SearchRow::new(
-                                lane.target().to_owned(),
-                                insert_label(insert, &label(&param.module, &param.name)),
-                            )
-                        })
-                    }));
-                }
-                Err(error) => {
-                    first_error.get_or_insert(error);
-                }
+                }));
             }
         }
-        if rows.is_empty()
-            && let Some(error) = first_error
-        {
-            return Err(error);
-        }
+        rows.extend(project.automation_targets(track).filter_map(|(key, _)| {
+            split_param_target(&key)
+                .is_none()
+                .then(|| SearchRow::new(key.clone(), key))
+        }));
         let mut prompt = Prompt::default();
         prompt.open("", None, None);
         Ok(ParamSearch {
@@ -150,34 +136,44 @@ impl ParamCatalog {
         })
     }
 
-    fn load(&mut self, handle: &SessionHandle, id: &str, plugin: &str) -> Result<&Listing> {
-        if self.listing(id, plugin).is_none() {
-            let list = handle
-                .execute_in_generation(
-                    Command::PluginParamList {
-                        target: id.to_owned(),
-                        find: None,
-                        automatable: true,
-                    }
-                    .into(),
-                    self.generation,
-                )
-                .result?;
-            ensure!(list["plugin"] == plugin, "The plugin changed. Try again.");
+    fn load(
+        &mut self,
+        handle: &SessionHandle,
+        track: &str,
+        plugins: &[(String, String)],
+    ) -> Result<()> {
+        let list = handle
+            .execute_in_generation(
+                Command::AutomationTargets {
+                    track: track.to_owned(),
+                    all: true,
+                }
+                .into(),
+                self.generation,
+            )
+            .result?;
+        let targets = list["targets"].as_array().into_iter().flatten();
+        for (id, plugin) in plugins {
+            let params = targets
+                .clone()
+                .filter_map(|row| {
+                    let (insert, param) = split_param_target(row["target"].as_str()?)?;
+                    (insert.unwrap_or(track) == id
+                        && row["plugin"] == *plugin
+                        && row["reason"].is_null())
+                    .then_some(())?;
+                    Param::from_row(param.parse().ok()?, row)
+                })
+                .collect();
             self.targets.insert(
-                id.to_owned(),
+                id.clone(),
                 Listing {
-                    plugin: plugin.to_owned(),
-                    params: list["params"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Param::from_row)
-                        .collect(),
+                    plugin: plugin.clone(),
+                    params,
                 },
             );
         }
-        Ok(&self.targets[id])
+        Ok(())
     }
 
     fn listing(&self, id: &str, plugin: &str) -> Option<&Listing> {
@@ -263,7 +259,7 @@ impl ParamSearch {
             });
             let font = TextStyle::Monospace.resolve(ui.style());
             let width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'M')) * 40.0;
-            let heading = ui.label("Search plugin parameters");
+            let heading = ui.label("Search automation controls");
             let query = self.prompt.search(ui, width, heading.id).to_lowercase();
             let matches: Vec<_> = self
                 .rows

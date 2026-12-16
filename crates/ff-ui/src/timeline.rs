@@ -158,7 +158,20 @@ impl Timeline {
         // Stored lanes follow creation order. Keep instrument controls ahead of inserts.
         let (inserts, controls): (Vec<_>, Vec<_>) = project
             .automation_targets(track)
-            .map(|(name, _)| name)
+            // Keep the quick cycle short: the original shortcuts and any
+            // lanes already in the song. Search can reach the full catalog.
+            .filter_map(|(name, _)| {
+                let quick = match name.rsplit_once('.') {
+                    None => name == "volume",
+                    Some((owner, control)) => {
+                        control == "cutoff"
+                            || owner == "send"
+                            || (owner.contains(".band") && matches!(control, "frequency" | "gain"))
+                    }
+                };
+                (quick || track.automation().iter().any(|lane| lane.target() == name))
+                    .then_some(name)
+            })
             .partition(|name| split_param_target(name).is_some_and(|(id, _)| id.is_some()));
         let mut targets =
             controls

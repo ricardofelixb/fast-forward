@@ -101,7 +101,7 @@ fn search_edit_and_cycle_plugin_parameter_lanes() {
     assert_eq!(ff_clap::fixture_instances().0, instances + 1);
     let search = By::new()
         .role(Role::TextInput)
-        .label("Search plugin parameters");
+        .label("Search automation controls");
     assert!(ui.get(search.clone()).is_focused());
     ui.get_by_label("Amp/Level");
     assert!(ui.query_by_label("Gain").is_none());
@@ -259,6 +259,19 @@ fn insert_parameter_readout_keeps_precision_and_falls_back_after_clear() {
     execute(&handle, "automation clear", &["t1", "i1.param:1"]);
     ui.step();
     assert!(readout(&ui, "volume "));
+}
+
+#[test]
+fn search_on_a_native_track_can_edit_pan() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    key(&mut ui, Key::E);
+    press(&mut ui, Key::V, Modifiers::SHIFT);
+    ui.event(Event::Text("pan".into()));
+    ui.step();
+    ui.get_by_label("pan");
+    key(&mut ui, Key::Enter);
+    assert!(readout(&ui, "pan "));
 }
 
 #[test]
