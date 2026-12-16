@@ -42,6 +42,23 @@ pub(crate) enum Cause {
     Gap,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Transport {
+    Playing,
+    Stopped,
+    CountIn,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Callback {
+    pub(crate) at: Instant,
+    pub(crate) buffer: usize,
+    pub(crate) offset: usize,
+    pub(crate) frames: usize,
+    pub(crate) transport: Transport,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Span {
     pub(crate) first: usize,
@@ -52,6 +69,8 @@ pub(crate) struct Span {
     pub(crate) stamp: Stamp,
     pub(crate) cause: Option<Cause>,
     pub(crate) missing: bool,
+    callback: Option<Callback>,
+    generation: u64,
 }
 
 impl Span {
@@ -109,6 +128,7 @@ pub(crate) struct MasterHistory {
     rate: u32,
     ring: Box<[[f32; 2]]>,
     segments: VecDeque<Span>,
+    callbacks: VecDeque<Span>,
     end: usize,
     reset_at: usize,
     generation: u64,
@@ -152,6 +172,7 @@ pub(crate) fn channel(rate: u32) -> (HistoryTap, MasterHistory) {
             rate,
             ring: vec![[0.0; 2]; SECONDS as usize * rate as usize].into_boxed_slice(),
             segments: VecDeque::new(),
+            callbacks: VecDeque::new(),
             end: 0,
             reset_at: 0,
             generation: 0,
@@ -167,7 +188,7 @@ impl HistoryTap {
         self.reset_at = self.end;
         self.next = Some(Cause::Play);
         self.prior = None;
-        self.publish();
+        self.publish(None);
     }
 
     pub(crate) fn split(&mut self, cause: Cause) {
@@ -180,7 +201,14 @@ impl HistoryTap {
         }
     }
 
-    pub(crate) fn capture(&mut self, samples: &[[f32; 2]], beat: f64, tempo: f64, stamp: Stamp) {
+    pub(crate) fn capture(
+        &mut self,
+        samples: &[[f32; 2]],
+        beat: f64,
+        tempo: f64,
+        stamp: Stamp,
+        callback: Callback,
+    ) {
         let first = self.end;
         self.end += samples.len();
         if self.spans.is_full() || self.samples.push_entire_slice(samples).is_err() {
@@ -204,27 +232,47 @@ impl HistoryTap {
                 stamp,
                 cause,
                 missing: false,
+                callback: Some(callback),
+                generation: self.generation,
             })
             .expect("only this producer fills checked descriptor slots");
     }
 
-    pub(crate) fn finish(&mut self) {
+    pub(crate) fn idle(&mut self, callback: Callback) {
+        // This record describes what was heard but stores no stopped or count-in audio.
+        let _ = self.spans.push(Span {
+            first: self.end,
+            frames: 0,
+            beat: 0.0,
+            tempo: 0.0,
+            beats_per_frame: 0.0,
+            stamp: Stamp::default(),
+            cause: None,
+            missing: false,
+            callback: Some(callback),
+            generation: self.generation,
+        });
+    }
+
+    pub(crate) fn finish(&mut self, at: Instant) {
         if self.end != self.published {
-            self.publish();
+            self.publish(Some(at));
         }
     }
 
-    fn publish(&mut self) {
+    fn publish(&mut self, at: Option<Instant>) {
         let shared = &self.progress;
         shared.version.fetch_add(1, SeqCst);
         shared.reset_at.store(self.reset_at, SeqCst);
         shared.generation.store(self.generation, SeqCst);
         shared.copied.store(self.end - self.dropped, SeqCst);
         shared.dropped.store(self.dropped, SeqCst);
-        shared.nanos.store(
-            u64::try_from(self.epoch.elapsed().as_nanos()).unwrap_or(u64::MAX),
-            SeqCst,
-        );
+        if let Some(at) = at {
+            let nanos = at.saturating_duration_since(self.epoch).as_nanos();
+            shared
+                .nanos
+                .store(u64::try_from(nanos).unwrap_or(u64::MAX), SeqCst);
+        }
         shared.version.fetch_add(1, SeqCst);
         self.published = self.end;
     }
@@ -249,6 +297,7 @@ impl MasterHistory {
         if generation != self.generation {
             self.generation = generation;
             self.segments.clear();
+            self.callbacks.clear();
             self.end = reset_at;
             self.reset_at = reset_at;
         }
@@ -258,7 +307,13 @@ impl MasterHistory {
                 break;
             }
             let _ = self.spans.pop();
-            if span.end() <= start {
+            if span.generation == generation && (span.frames == 0 || span.end() > start) {
+                self.callbacks.push_back(span);
+            }
+            if span.frames == 0 {
+                continue;
+            }
+            if span.end() <= start || span.generation != generation {
                 self.samples
                     .read_chunk(span.frames)
                     .expect("descriptor follows its samples")
@@ -289,6 +344,21 @@ impl MasterHistory {
         if let Some(first) = self.segments.front_mut() {
             *first = first.clip(start);
         }
+        if let Some(at) = self
+            .callbacks
+            .back()
+            .and_then(|span| span.callback)
+            .map(|callback| callback.at)
+        {
+            while self.callbacks.front().is_some_and(|span| {
+                span.callback.is_some_and(|callback| {
+                    at.saturating_duration_since(callback.at)
+                        > Duration::from_secs(u64::from(SECONDS))
+                })
+            }) {
+                self.callbacks.pop_front();
+            }
+        }
         self.newest = Duration::from_nanos(nanos);
     }
 
@@ -307,12 +377,15 @@ impl MasterHistory {
             stamp: Stamp::default(),
             cause: Some(Cause::Gap),
             missing: true,
+            callback: None,
+            generation: self.generation,
         });
         gap.beat = prior.map_or(gap.beat, |span| span.beat_at(first - span.first));
         gap.first = first;
         gap.frames = to - first;
         gap.cause = Some(Cause::Gap);
         gap.missing = true;
+        gap.callback = None;
         store(
             &mut self.ring,
             first,

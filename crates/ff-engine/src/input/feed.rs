@@ -10,6 +10,7 @@ use std::{
             Ordering::{AcqRel, Acquire, Relaxed, Release},
         },
     },
+    time::Instant,
 };
 
 use ff_core::TrackKey;
@@ -67,6 +68,12 @@ pub struct InputSpan {
     pub first_frame: u64,
     /// Number of valid samples at the start of the buffer.
     pub frames: usize,
+    /// Monotonic instant at the start of the input callback.
+    pub callback_at: Instant,
+    /// Number of frames delivered by the callback, including any dropped tail.
+    pub callback_frames: usize,
+    /// Offset of the first valid sample within that callback.
+    pub callback_offset: usize,
     /// This is the first span of a generation or the first after a known gap.
     pub discontinuity: bool,
 }
@@ -133,7 +140,7 @@ impl InputReader {
         let mut shared = self.feed.0.try_lock().ok()?;
         let stream = shared.stream.as_mut()?;
         let generation = stream.errors.active()?.0;
-        let (first_frame, frames) =
+        let (first, frames) =
             match stream.copy(generation, self.not_before, max_age, out, &mut self.skipped)? {
                 Copied::Span(first, frames) => (first, frames),
                 Copied::Backlog(frames) => {
@@ -143,9 +150,12 @@ impl InputReader {
             };
         let span = InputSpan {
             generation,
-            first_frame,
+            first_frame: first.index,
             frames,
-            discontinuity: self.next != Some((generation, first_frame)),
+            callback_at: first.callback_at,
+            callback_frames: first.callback_frames,
+            callback_offset: first.callback_offset,
+            discontinuity: self.next != Some((generation, first.index)),
         };
         if stream
             .errors
@@ -153,6 +163,7 @@ impl InputReader {
             .is_none_or(|(current, _)| current != generation)
         {
             self.skipped += frames as u64;
+            out[..frames].fill(0.0);
             return None;
         }
         self.next = Some((generation, span.first_frame + span.frames as u64));
@@ -224,6 +235,7 @@ pub(super) struct Feed(Arc<Mutex<ReadSide>>);
 pub(super) struct ReadSide {
     pub(super) route: Option<InputRoute>,
     pub(super) track: Option<TrackKey>,
+    pub(super) direct_channel: Option<NonZeroU16>,
     pub(super) attached: bool,
     stream: Option<Receiver>,
     previous: Diagnostics,
@@ -283,7 +295,9 @@ impl ReadSide {
 
     pub(super) fn remove_stream(&mut self) {
         self.previous = self.diagnostics();
-        self.stream = None;
+        if let Some(mut stream) = self.stream.take() {
+            stream.discard();
+        }
     }
 
     pub(super) fn install(&mut self, stream: Receiver) {
@@ -303,7 +317,7 @@ pub(super) struct Receiver {
 }
 
 enum Copied {
-    Span(u64, usize),
+    Span(Frame, usize),
     Backlog(usize),
 }
 
@@ -316,18 +330,23 @@ impl Receiver {
         out: &mut [f32],
         skipped: &mut u64,
     ) -> Option<Copied> {
-        let chunk = self.read.read_chunk(self.read.slots()).ok()?;
-        let (head, tail) = chunk.as_slices();
-        let mut queued = head.iter().chain(tail).peekable();
+        let mut chunk = self.read.read_chunk(self.read.slots()).ok()?;
+        let (head, tail) = chunk.as_mut_slices();
+        let total = head.len() + tail.len();
+        let mut queued = head.iter_mut().chain(tail).peekable();
         let mut stale = 0;
-        while queued
-            .next_if(|frame| frame.generation < generation || frame.position < not_before)
-            .is_some()
+        while let Some(frame) =
+            queued.next_if(|frame| frame.generation < generation || frame.position < not_before)
         {
+            frame.value = 0.0;
             stale += 1;
         }
         *skipped += stale as u64;
-        let Some(first) = queued.peek().filter(|frame| frame.generation == generation) else {
+        let Some(first) = queued
+            .peek()
+            .filter(|frame| frame.generation == generation)
+            .map(|frame| **frame)
+        else {
             chunk.commit(stale);
             return None;
         };
@@ -339,17 +358,21 @@ impl Receiver {
             .saturating_sub(first.position)
             > max_age
         {
-            let discarded = head.len() + tail.len() - stale;
+            for frame in queued {
+                frame.value = 0.0;
+            }
             chunk.commit_all();
-            return Some(Copied::Backlog(discarded));
+            return Some(Copied::Backlog(total - stale));
         }
-        let first = first.index;
         let mut frames = 0;
         for (output, frame) in out.iter_mut().zip(queued) {
-            if frame.generation != generation || frame.index != first + frames as u64 {
+            if frame.generation != generation
+                || frame.index != first.index + frames as u64
+                || frame.callback_offset != first.callback_offset + frames
+            {
                 break;
             }
-            *output = frame.value;
+            *output = std::mem::take(&mut frame.value);
             frames += 1;
         }
         // Do not consume the first frame of the next span, even if it is from an xrun.
@@ -359,7 +382,11 @@ impl Receiver {
 
     fn discard(&mut self) -> usize {
         let slots = self.read.slots();
-        if let Ok(chunk) = self.read.read_chunk(slots) {
+        if let Ok(mut chunk) = self.read.read_chunk(slots) {
+            let (head, tail) = chunk.as_mut_slices();
+            for frame in head.iter_mut().chain(tail) {
+                frame.value = 0.0;
+            }
             chunk.commit_all();
             slots
         } else {
@@ -383,6 +410,9 @@ struct Frame {
     generation: u64,
     index: u64,
     position: u64,
+    callback_at: Instant,
+    callback_frames: usize,
+    callback_offset: usize,
     value: f32,
 }
 
@@ -417,6 +447,7 @@ impl Writer {
         &mut self,
         samples: &[T],
         channels: usize,
+        callback_at: Instant,
         amplitude: impl Fn(T) -> f32,
     ) {
         let Some((generation, selected)) = self.errors.active() else {
@@ -438,6 +469,9 @@ impl Writer {
                         generation,
                         index: first + i as u64,
                         position: position + i as u64,
+                        callback_at,
+                        callback_frames: frames,
+                        callback_offset: i,
                         value: if value.is_finite() { value } else { 0.0 },
                     }
                 },

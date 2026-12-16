@@ -1,8 +1,21 @@
 use super::*;
 
 fn send(tap: &mut HistoryTap, frames: usize, sample: f32) {
-    tap.capture(&vec![[sample; 2]; frames], 0.0, 120.0, Stamp::default());
-    tap.finish();
+    let at = Instant::now();
+    tap.capture(
+        &vec![[sample; 2]; frames],
+        0.0,
+        120.0,
+        Stamp::default(),
+        Callback {
+            at,
+            buffer: frames,
+            offset: 0,
+            frames,
+            transport: Transport::Playing,
+        },
+    );
+    tap.finish(at);
 }
 
 #[test]

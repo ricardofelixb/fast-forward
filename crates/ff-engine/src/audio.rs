@@ -404,6 +404,7 @@ struct OutputCallback {
 
 impl OutputCallback {
     fn process(&mut self, out: &mut [f32]) {
+        let at = Instant::now();
         if self.state.failed.load(Ordering::Acquire) {
             out.fill(0.0);
             return;
@@ -424,7 +425,7 @@ impl OutputCallback {
             if std::mem::take(&mut self.reset_history) {
                 engine.reset_history();
             }
-            engine.process(out);
+            engine.process_at(out, at);
             // PipeWire treats Fixed as node.latency, not a guarantee. Measure only
             // callbacks carrying the engine, not those from the staged stream.
             if let Ok(frames @ 1..) = u32::try_from(out.len() / 2) {
@@ -468,7 +469,7 @@ impl SilentClock {
                     if now < next {
                         thread::park_timeout(next - now);
                     } else {
-                        engine.process(&mut scratch);
+                        engine.process_at(&mut scratch, now);
                         next += period;
                         // Avoid a burst of callbacks after the machine sleeps.
                         if now > next + period {

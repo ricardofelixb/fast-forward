@@ -26,7 +26,9 @@ use rtrb::{Consumer, Producer, PushError, RingBuffer};
 pub use crate::transport::{Loop, TransportCommand, TransportStatus};
 use crate::{
     click::{Click, CountIn},
-    history::{self, Cause, HistoryTap, MasterHistory, Stamp},
+    history::{
+        self, Callback, Cause, HistoryTap, MasterHistory, Stamp, Transport as HistoryTransport,
+    },
     media::{self, AudioCache, Peaks},
     midi::{MidiClock, MidiNote, MidiRouter, Source},
     recorder::{self, Capture, Recorder, Take},
@@ -365,6 +367,11 @@ impl LiveEngine {
 
     /// Fills interleaved stereo audio without allocating, freeing, locking or doing IO.
     pub fn process(&mut self, out: &mut [f32]) {
+        self.process_at(out, Instant::now());
+    }
+
+    /// Fills interleaved stereo using the supplied monotonic callback start instant.
+    pub fn process_at(&mut self, out: &mut [f32], at: Instant) {
         self.read_controls();
         self.state.mixer.sync_eq_tap(&self.eq_tap);
         let (mut stereo, remainder) = out.as_chunks_mut::<2>();
@@ -387,6 +394,7 @@ impl LiveEngine {
                 // Put each preview into the hosted batch before processing its onset.
                 len = self.capture.preview_span(clock, transport.frame, len);
             }
+            let offset = frames - stereo.len();
             let (span, rest) = stereo.split_at_mut(len);
             stereo = rest;
             let origin = transport.frame;
@@ -407,15 +415,33 @@ impl LiveEngine {
                 self.trim_audition(frame);
                 self.state.transport.advance();
             }
+            if let Some(history) = &mut self.history {
+                let transport = if self.count_in.is_some() {
+                    HistoryTransport::CountIn
+                } else if playing {
+                    HistoryTransport::Playing
+                } else {
+                    HistoryTransport::Stopped
+                };
+                let callback = Callback {
+                    at,
+                    buffer: frames,
+                    offset,
+                    frames: len,
+                    transport,
+                };
+                if transport == HistoryTransport::Playing {
+                    let time = self.state.transport.block_time(origin);
+                    history.capture(span, time.beat, time.tempo, self.playback_stamp, callback);
+                } else {
+                    history.idle(callback);
+                }
+            }
             if let Some(count_in) = &mut self.count_in {
                 for frame in span {
                     count_in.mix(frame);
                 }
             } else if playing {
-                if let Some(history) = &mut self.history {
-                    let time = self.state.transport.block_time(origin);
-                    history.capture(span, time.beat, time.tempo, self.playback_stamp);
-                }
                 if self.metronome.playback {
                     for (offset, frame) in span.iter_mut().enumerate() {
                         self.click.mix(clock, origin + offset, frame);
@@ -429,7 +455,7 @@ impl LiveEngine {
             }
         }
         if let Some(history) = &mut self.history {
-            history.finish();
+            history.finish(at);
         }
         remainder.fill(0.0);
         self.state.mixer.publish_meters(&self.meters, frames);

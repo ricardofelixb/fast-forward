@@ -1,4 +1,9 @@
-use std::{cell::RefCell, f32::consts::TAU, sync::Arc, time::{Duration, Instant}};
+use std::{
+    cell::RefCell,
+    f32::consts::TAU,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use allocation_counter::measure;
 use ff_core::{Command, Document, Project};
@@ -18,7 +23,7 @@ fn hum_route_counts_in_flight_frames_discarded_at_a_reset() {
     }
     let reader = RefCell::new(feed.reader());
     // Pause this callback after it has claimed its positions, before it commits the ring.
-    writer.publish(&[0.5], 1, |sample| {
+    writer.publish(&[0.5], 1, Instant::now(), |sample| {
         assert_eq!(reader.borrow_mut().discard_pending(), 0);
         sample
     });
@@ -44,11 +49,28 @@ fn timestamped_reads_stop_at_callback_boundaries_even_without_a_gap() {
     capture.f32_at(&[0.75; 4], next);
     let mut samples = [0.0; 8];
     let prefix = reader.try_read(&mut samples[..2]).unwrap();
-    assert_eq!((prefix.callback_at, prefix.callback_offset, prefix.callback_frames), (first, 0, 3));
+    assert_eq!(
+        (
+            prefix.callback_at,
+            prefix.callback_offset,
+            prefix.callback_frames
+        ),
+        (first, 0, 3)
+    );
     let rest = reader.try_read(&mut samples).unwrap();
-    assert_eq!((rest.callback_at, rest.callback_offset, rest.frames), (first, 2, 1));
+    assert_eq!(
+        (rest.callback_at, rest.callback_offset, rest.frames),
+        (first, 2, 1)
+    );
     let following = reader.try_read(&mut samples).unwrap();
-    assert_eq!((following.callback_at, following.callback_offset, following.frames), (next, 0, 4));
+    assert_eq!(
+        (
+            following.callback_at,
+            following.callback_offset,
+            following.frames
+        ),
+        (next, 0, 4)
+    );
     assert!(!following.discontinuity);
 }
 

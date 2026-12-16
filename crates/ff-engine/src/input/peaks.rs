@@ -4,6 +4,7 @@ use std::{
         Arc,
         atomic::{AtomicU32, AtomicUsize, Ordering},
     },
+    time::Instant,
 };
 
 use super::feed::Writer;
@@ -53,24 +54,37 @@ pub(super) fn channel(channels: u16, feed: Writer) -> (InputSamples, Reader) {
 impl InputSamples {
     /// Publishes an interleaved floating-point callback.
     pub fn f32(&mut self, samples: &[f32]) {
-        self.publish(samples, |value| value);
+        self.f32_at(samples, Instant::now());
+    }
+
+    /// Publishes a floating-point block with its callback start instant.
+    pub fn f32_at(&mut self, samples: &[f32], callback_at: Instant) {
+        self.publish(samples, callback_at, |value| value);
     }
 
     /// Publishes an interleaved signed 16-bit callback.
     pub fn i16(&mut self, samples: &[i16]) {
-        self.publish(samples, |value| f32::from(value) / 32768.0);
+        self.publish(samples, Instant::now(), |value| f32::from(value) / 32768.0);
     }
 
     /// Publishes an interleaved unsigned 16-bit callback.
     pub fn u16(&mut self, samples: &[u16]) {
-        self.publish(samples, |value| (f32::from(value) - 32768.0) / 32768.0);
+        self.publish(samples, Instant::now(), |value| {
+            (f32::from(value) - 32768.0) / 32768.0
+        });
     }
 
-    fn publish<T: Copy>(&mut self, samples: &[T], amplitude: impl Fn(T) -> f32) {
+    fn publish<T: Copy>(
+        &mut self,
+        samples: &[T],
+        callback_at: Instant,
+        amplitude: impl Fn(T) -> f32,
+    ) {
         if samples.len() < self.scratch.len() {
             return;
         }
-        self.feed.publish(samples, self.scratch.len(), &amplitude);
+        self.feed
+            .publish(samples, self.scratch.len(), callback_at, &amplitude);
         self.scratch.fill(0.0);
         for frame in samples.chunks_exact(self.scratch.len()) {
             for (&value, peak) in frame.iter().zip(&mut self.scratch) {
