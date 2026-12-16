@@ -47,6 +47,37 @@ The user confirmed speaking and retried with a stronger signal. All ten still mi
 | 0 | Miss | Miss | −51.8 |
 | 4 | Miss | Miss | −50.5 |
 
-These are input peaks, not the detector's 10 ms in-band RMS levels. Cleanup passed after all runs. The speaker phase was deferred.
+These are input peaks, not the detector's 10 ms in-band RMS levels. Cleanup passed after all runs. The speaker phase was deferred. Both earlier hardware attempts failed acceptance.
 
-Result: fail
+## Retest with detector gain
+
+Fast Forward `9a03b603`, Omarchy, PipeWire `1.6.12`, 48 kHz with a 256-frame buffer. Steinberg UR28M Analog Surround 2.1 channel 1, with +20 dB detector-only gain. The isolated fixture ran at 120 BPM with loop `0..32`.
+
+### Headphones
+
+Playback started at beat 26. Stock Codex CLI `0.177.4` ran in text mode. A local helper invoked `listen --cue latest` for each trial. Concurrent Codex voice input and mic sharing remain unverified. Cue `q1` was not scored.
+
+| Target beat | Cue beat | Cue ID | Uncertainty in ms |
+| ---: | ---: | :--- | ---: |
+| 0 | 0.035 | `q2` | 21 |
+| 4 | 3.997 | `q3` | 21 |
+| 8 | 8.015 | `q4` | 21 |
+| 12 | 11.996 | `q5` | 21 |
+| 16 | 16.115 | `q6` | 21 |
+| 20 | 20.135 | `q7` | 21 |
+| 24 | 24.057 | `q8` | 21 |
+| 28 | 28.016 | `q9` | 21 |
+| 0 | 0.075 | `q10` | 21 |
+| 4 | 4.115 | `q11` | 21 |
+
+All ten landed within 0.5 beat. Rejected: 0 bleed, 15 quiet, 13 refractory, 0 short. The cue list cleared, no project or cache files changed, and no WAVs remained.
+
+A separate trial with independent PipeWire sinks used synthetic espeak-ng "right there" phrases at the measured low peaks and the same +20 dB detector gain. It detected ten of ten phrases.
+
+### Speakers
+
+The user confirmed speaker playback. PipeWire routed audio through Omarchy's parametric EQ to the Steinberg UR28M. The setup and +20 dB detector gain were unchanged. Playback started at beat 0 and ran continuously for 120 seconds with nobody speaking. The user checked distinct cue IDs every 10 seconds and found zero throughout. Rejected: 0 bleed, 0 quiet, 0 refractory, 1 short.
+
+`cue disable` cleared the cue list. No project or cache files changed, no WAVs remained, and the isolated server exited.
+
+Result: pass
