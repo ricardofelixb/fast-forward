@@ -27,7 +27,8 @@ pub use model::{
     Document, EQ_BAND_COUNT, EditPhase, EqBand, EqBandKind, EqControl, EqShape, FadeCurve,
     FileError, GestureId, Insert, InsertEffect, InsertKind, Kit, Lane, LoopRegion, Master, Note,
     Outcome, Pad, Point, PreparedTune, Project, Return, ReturnEffect, Send, Sounding, SwingGrid,
-    Track, TrackKey, TrackKind, TuneSetting, split_eq_target, split_param_target,
+    Track, TrackKey, TrackKind, TuneSetting, block_automation_limit, split_eq_target,
+    split_param_target,
 };
 pub use patch::{Block, Cable, Patch};
 pub use registry::{

@@ -3,7 +3,7 @@ use std::{mem, ops::Range, sync::Arc};
 use ff_clap::{AUTOMATION_EVENTS, BLOCK_FRAMES, ParamEdge};
 use ff_core::{
     AutomationScale, Block, BlockKind, ControlOwner, EqControl, Insert, InsertEffect, Lane, Track,
-    split_eq_target, split_param_target,
+    block_automation_limit, split_eq_target, split_param_target,
 };
 
 use crate::eq::EqValues;
@@ -17,6 +17,47 @@ pub(crate) struct AutomationFrame {
 /// Evaluates a lane at an absolute project frame, independent of the render range.
 pub(crate) fn value_at_frame(lane: &Lane, time: AutomationFrame, scale: AutomationScale) -> f64 {
     lane.value_at(time.project_frame as f64 / time.frames_per_beat, scale)
+}
+
+pub(crate) fn block_lanes<'a>(
+    owner: ControlOwner<'a>,
+    block: &Block,
+) -> impl Iterator<Item = (&'static str, &'a Lane)> {
+    block.kind().spec().params.iter().filter_map(move |param| {
+        if param.name == "cutoff" || block_automation_limit(block.kind(), param.name).is_some() {
+            return None;
+        }
+        let id = format!("{}.{}", block.id(), param.name);
+        Some((
+            param.name,
+            owner
+                .lanes()
+                .iter()
+                .find(|lane| lane.enabled() && lane.target() == id)?,
+        ))
+    })
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct BlockLanes(Box<[(&'static str, Lane)]>);
+
+impl BlockLanes {
+    pub(crate) fn new(owner: ControlOwner<'_>, block: &Block) -> Self {
+        Self(
+            block_lanes(owner, block)
+                .map(|(name, lane)| (name, lane.clone()))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn value(&self, name: &str, time: AutomationFrame) -> Option<f64> {
+        let (_, lane) = self.0.iter().find(|(param, _)| *param == name)?;
+        Some(value_at_frame(lane, time, AutomationScale::Linear))
+    }
 }
 
 pub(crate) fn song_block_end(frame: usize) -> usize {

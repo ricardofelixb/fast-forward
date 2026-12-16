@@ -4,7 +4,7 @@ use ff_core::{Block, BlockKind, Cable, Lane, NOTE_VELOCITY, Patch, Sounding, Tra
 
 use crate::{
     AudioPool, Pcm, SAMPLE_RATE,
-    automation::{AutomationFrame, Cutoff, cutoff_lane},
+    automation::{AutomationFrame, BlockLanes, Cutoff, cutoff_lane},
     blocks::BlockDsp,
     effects::{Effect, Stereo},
     frames,
@@ -44,6 +44,7 @@ pub(crate) struct Node {
 struct TrackNode {
     index: usize,
     effect: Effect,
+    lanes: BlockLanes,
     inputs: Vec<Route>,
     audible: bool,
 }
@@ -77,6 +78,12 @@ pub(crate) fn build_track(
     for node in &mut graph.nodes {
         node.cutoff.lane =
             cutoff_lane(track, &patch.blocks()[node.index]).map(|lane| Arc::new(lane.clone()));
+    }
+    for node in &mut graph.effects {
+        node.lanes = BlockLanes::new(
+            ff_core::ControlOwner::Track(track),
+            &patch.blocks()[node.index],
+        );
     }
     graph
 }
@@ -137,6 +144,7 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> Compi
             effects.push(TrackNode {
                 index,
                 effect: Effect::new(block, rate),
+                lanes: BlockLanes::default(),
                 inputs: incoming.into_iter().map(|(_, route)| route).collect(),
                 audible: false,
             });
@@ -296,6 +304,12 @@ impl CompiledPatch {
         }
     }
 
+    pub(crate) fn change_effect_lanes(&mut self, block: usize, lanes: &mut BlockLanes) {
+        if let Some(node) = self.effects.iter_mut().find(|node| node.index == block) {
+            std::mem::swap(&mut node.lanes, lanes);
+        }
+    }
+
     pub(crate) fn change_cutoff(
         &mut self,
         index: usize,
@@ -365,7 +379,8 @@ impl CompiledPatch {
         for (i, node) in self.effects.iter_mut().enumerate() {
             if node.audible {
                 let input = stereo_sum(&node.inputs, &self.stereo, 0.0);
-                self.stereo[self.voice_sum.len() + i] = node.effect.process(input);
+                self.stereo[self.voice_sum.len() + i] =
+                    node.effect.process(input, &node.lanes, time);
             }
         }
         stereo_sum(&self.wet_output, &self.stereo, dry)

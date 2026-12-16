@@ -130,6 +130,52 @@ fn one_return_handles_send_throws_with_changing_feedback() {
     }
 }
 
+#[test]
+fn master_clap_and_native_lanes_change_the_render_and_match_live() {
+    if !plugin::in_fixture("master_clap_and_native_lanes_change_the_render_and_match_live") {
+        return;
+    }
+    let mut doc = song("0.2");
+    edit(&mut doc, "master effect add", &["delay", "--id", "echo"]);
+    edit(
+        &mut doc,
+        "master effect add",
+        &["clap", "--plugin", "ff.effect"],
+    );
+    let render = |doc: &Document| {
+        let mut render = Render::new(doc.project(), Some(0.0))
+            .prepare_plugins()
+            .expect("fixture plugins");
+        let mut samples = vec![0.0; render.max_frames() * 2];
+        render.try_read(&mut samples).expect("render fixture");
+        samples
+    };
+    let baseline = render(&doc);
+    for (target, level) in [("echo.mix", "1"), ("i1.param:Feedback", "0.75")] {
+        edit(&mut doc, "automation set", &["master", target, "0", "0"]);
+        edit(&mut doc, "automation set", &["master", target, "16", level]);
+    }
+    let expected = render(&doc);
+    assert!(
+        expected
+            .iter()
+            .zip(&baseline)
+            .any(|(after, before)| (after - before).abs() > 0.1)
+    );
+    let (mut live, mut input) = engine::new(doc.project(), RATE);
+    input.transport(TransportCommand::Play);
+    let mut actual = vec![0.0; expected.len() + LOOKAHEAD];
+    for chunk in actual.chunks_mut(2 * 257) {
+        live.process(chunk);
+    }
+    assert!(
+        actual[LOOKAHEAD..]
+            .iter()
+            .zip(&expected)
+            .all(|(a, b)| a.to_bits() == b.to_bits())
+    );
+}
+
 fn echo_song() -> Document {
     let mut doc = song("1");
     edit(

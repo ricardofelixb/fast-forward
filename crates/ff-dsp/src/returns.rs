@@ -5,7 +5,7 @@ use ff_core::{Block, BlockKind, CommandError, ControlOwner, Return, ReturnEffect
 
 use crate::{
     Compressor, CompressorSettings,
-    automation::{AutomationFrame, ParamLane, prepare_owner_params},
+    automation::{AutomationFrame, BlockLanes, ParamLane, prepare_owner_params},
     clap_effect::{ClapSlot, PrepareEffect},
     effects::{Effect, Stereo},
     eq::{EqSettings, Equalizer, FLAT_BANDS, frequency_ceiling},
@@ -130,6 +130,7 @@ struct EffectStage {
     is_compressor: bool,
     previous: Option<usize>,
     kind: Stage,
+    lanes: BlockLanes,
 }
 
 #[derive(Debug)]
@@ -137,8 +138,14 @@ enum Stage {
     Bypassed,
     Native(Effect),
     Eq(Box<Equalizer>),
-    Compressor(Compressor),
-    Clap { slot: ClapSlot, bypassed: bool },
+    Compressor {
+        dsp: Compressor,
+        base: CompressorSettings,
+    },
+    Clap {
+        slot: ClapSlot,
+        bypassed: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -187,13 +194,6 @@ fn eq_settings(gains: [f64; 3], rate: u32) -> EqSettings {
     .expect("bus EQ gains and frequencies are bounded")
 }
 
-pub(crate) fn active_blocks(effects: &[ReturnEffect]) -> impl Iterator<Item = &Block> {
-    effects
-        .iter()
-        .filter(|effect| !effect.bypassed())
-        .filter_map(ReturnEffect::block)
-}
-
 impl EffectChain {
     pub(crate) fn compile(
         owner: ControlOwner<'_>,
@@ -232,9 +232,10 @@ impl EffectChain {
                                     BusSettings::Eq(gains) => Stage::Eq(Box::new(Equalizer::new(
                                         &eq_settings(gains, rate),
                                     ))),
-                                    BusSettings::Compressor(settings) => {
-                                        Stage::Compressor(Compressor::new(settings, rate))
-                                    }
+                                    BusSettings::Compressor(settings) => Stage::Compressor {
+                                        dsp: Compressor::new(settings, rate),
+                                        base: settings,
+                                    },
                                     BusSettings::Native(_) => {
                                         Stage::Native(Effect::new(block, rate))
                                     }
@@ -261,6 +262,9 @@ impl EffectChain {
                         is_compressor,
                         previous,
                         kind,
+                        lanes: effect.block().map_or_else(BlockLanes::default, |block| {
+                            BlockLanes::new(owner, block)
+                        }),
                     }
                 })
                 .collect(),
@@ -274,11 +278,7 @@ impl EffectChain {
         rate: u32,
         frames: usize,
     ) {
-        let stage = self
-            .0
-            .iter_mut()
-            .filter(|stage| !matches!(stage.kind, Stage::Clap { .. } | Stage::Bypassed))
-            .nth(block);
+        let stage = self.0.get_mut(block);
         match (stage.map(|stage| &mut stage.kind), settings) {
             (Some(Stage::Native(effect)), BusSettings::Native(settings)) => {
                 effect.configure(settings, frames);
@@ -286,8 +286,9 @@ impl EffectChain {
             (Some(Stage::Eq(eq)), BusSettings::Eq(gains)) => {
                 eq.set_settings(&eq_settings(gains, rate));
             }
-            (Some(Stage::Compressor(comp)), BusSettings::Compressor(settings)) => {
-                comp.set_settings(settings);
+            (Some(Stage::Compressor { dsp, base }), BusSettings::Compressor(settings)) => {
+                *base = settings;
+                dsp.set_settings(settings);
             }
             _ => {}
         }
@@ -318,8 +319,8 @@ impl EffectChain {
                 (Stage::Clap { slot, .. }, Stage::Clap { slot: prev, .. }) => {
                     slot.carry_processor(prev);
                 }
-                (Stage::Compressor(comp), Stage::Compressor(prev)) => {
-                    comp.carry_reduction(prev);
+                (Stage::Compressor { dsp, .. }, Stage::Compressor { dsp: prev, .. }) => {
+                    dsp.carry_reduction(prev);
                 }
                 _ => {}
             }
@@ -345,6 +346,12 @@ impl EffectChain {
         }
     }
 
+    pub(crate) fn replace_native_lanes(&mut self, stage: usize, lanes: &mut BlockLanes) {
+        if let Some(stage) = self.0.get_mut(stage) {
+            mem::swap(&mut stage.lanes, lanes);
+        }
+    }
+
     pub(crate) fn reset_automation(&mut self) {
         for stage in &mut self.0 {
             if let Stage::Clap { slot, .. } = &mut stage.kind {
@@ -363,9 +370,23 @@ impl EffectChain {
         for stage in &mut self.0 {
             frame = match &mut stage.kind {
                 Stage::Bypassed => frame,
-                Stage::Native(effect) => effect.process(frame),
-                Stage::Eq(eq) => eq.process(frame),
-                Stage::Compressor(comp) => comp.process(frame, None),
+                Stage::Native(effect) => effect.process(frame, &stage.lanes, Some(automation)),
+                Stage::Eq(eq) => {
+                    let mut values = crate::eq::EqValues::default();
+                    for (band, name) in [(0, "low_gain"), (3, "mid_gain"), (7, "high_gain")] {
+                        values[band].gain_db = stage.lanes.value(name, automation);
+                    }
+                    eq.automate(values);
+                    eq.process(frame)
+                }
+                Stage::Compressor { dsp, base } => {
+                    let settings =
+                        crate::compressor::automated_settings(*base, &stage.lanes, automation);
+                    if settings != dsp.settings() {
+                        dsp.set_settings(settings);
+                    }
+                    dsp.process(frame, None)
+                }
                 Stage::Clap {
                     slot,
                     bypassed: false,
@@ -391,7 +412,7 @@ impl EffectChain {
                 reason = "compressor meter reduction uses f32"
             )]
             let reduction = match &stage.kind {
-                Stage::Compressor(comp) => Some(comp.reduction_db() as f32),
+                Stage::Compressor { dsp, .. } => Some(dsp.reduction_db() as f32),
                 Stage::Bypassed if stage.is_compressor => Some(0.0),
                 _ => None,
             };
@@ -403,7 +424,7 @@ impl EffectChain {
         self.0.iter().any(|stage| match &stage.kind {
             Stage::Native(effect) => effect.pending(),
             Stage::Clap { slot, bypassed } => !bypassed && slot.pending(),
-            Stage::Bypassed | Stage::Eq(_) | Stage::Compressor(_) => false,
+            Stage::Bypassed | Stage::Eq(_) | Stage::Compressor { .. } => false,
         })
     }
 }

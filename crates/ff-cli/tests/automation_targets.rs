@@ -42,21 +42,25 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
     let dir = temp.path();
     setup(dir);
     assert_eq!(
-        query(dir, "automation targets t1"),
-        json!({
-            "track": "t1", "targets": [
-                {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
-                 "scale": "linear", "base": -6.0, "stepped": false, "automated": true},
-                {"target": "filter1.cutoff", "unit": "Hz", "min": 20.0, "max": 20000.0,
-                 "scale": "exponential", "base": 1100.0, "stepped": false, "automated": false}
-            ]
-        })
+        &query(dir, "automation targets t1")["targets"]
+            .as_array()
+            .unwrap()[..2],
+        json!([
+            {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
+             "scale": "linear", "base": -6.0, "stepped": false, "automated": true},
+            {"target": "filter1.cutoff", "unit": "Hz", "min": 20.0, "max": 20000.0,
+             "scale": "exponential", "base": 1100.0, "stepped": false, "automated": false}
+        ])
+        .as_array()
+        .unwrap()
     );
     assert_eq!(
         query(dir, "automation targets t2"),
         json!({
             "track": "t2", "targets": [
                 {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
+                 "scale": "linear", "base": 0.0, "stepped": false, "automated": false},
+                {"target": "pan", "unit": "", "min": -1.0, "max": 1.0,
                  "scale": "linear", "base": 0.0, "stepped": false, "automated": false}
             ]
         })
@@ -65,11 +69,16 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
     run(dir, "block add mypad filter --id earlier");
     run(dir, "track patch t1 mypad");
     let targets = query(dir, "automation targets t1");
-    let targets = targets["targets"].as_array().unwrap();
-    assert_eq!(targets.len(), 3);
-    assert_eq!(targets[1]["target"], "filter1.cutoff");
-    assert_eq!(targets[2]["target"], "earlier.cutoff");
-    assert_eq!(targets[2]["base"], 2000.0);
+    let cutoffs: Vec<_> = targets["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|target| target["target"].as_str().unwrap().ends_with(".cutoff"))
+        .collect();
+    assert_eq!(cutoffs.len(), 2);
+    assert_eq!(cutoffs[0]["target"], "filter1.cutoff");
+    assert_eq!(cutoffs[1]["target"], "earlier.cutoff");
+    assert_eq!(cutoffs[1]["base"], 2000.0);
     assert!(
         String::from_utf8(run(dir, "automation targets t1"))
             .unwrap()

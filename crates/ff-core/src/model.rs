@@ -24,7 +24,7 @@ mod timing;
 mod walk;
 pub use automation::{
     AutomationParam, AutomationScale, AutomationTarget, ControlOwner, EqControl, Lane, Point,
-    split_eq_target, split_param_target,
+    block_automation_limit, split_eq_target, split_param_target,
 };
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, AudioSwing, Clip, FadeCurve, SwingGrid};

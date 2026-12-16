@@ -34,7 +34,7 @@ fn targets<'a>(
     let automated = |target: &str| owner.lanes().iter().any(|lane| lane.target() == target);
     let native: Box<dyn Iterator<Item = _>> = match owner {
         ControlOwner::Track(track) => Box::new(project.automation_targets(track)),
-        _ => Box::new(owner.mixer_targets()),
+        _ => Box::new(owner.bus_targets()),
     };
     let mut targets: Vec<_> = native
         .filter(|(target, _)| split_param_target(target).is_none())
