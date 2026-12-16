@@ -101,7 +101,7 @@ impl Rig {
                 *time += HOP;
                 *time
             };
-            for (i, pair) in mic.chunks_exact_mut(2).enumerate() {
+            for (i, pair) in mic.as_chunks_mut::<2>().0.iter_mut().enumerate() {
                 self.seed = self
                     .seed
                     .wrapping_mul(1_664_525)
@@ -372,9 +372,9 @@ fn rejects_delayed_master_but_accepts_speech_over_it() {
     )
     .unwrap();
     for i in 0..RATE * 5 {
-        let time = f64::from(i) / f64::from(RATE);
+        let time = i as f32 / RATE as f32;
         let sample = if (0.5..0.9).contains(&time) || (3.0..3.4).contains(&time) {
-            (std::f64::consts::TAU * 2000.0 * time).sin() as f32 * 0.05
+            (std::f32::consts::TAU * 2000.0 * time).sin() * 0.05
         } else {
             0.0
         };

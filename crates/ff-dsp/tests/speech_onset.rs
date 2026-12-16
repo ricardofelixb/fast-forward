@@ -2,17 +2,17 @@
 
 use ff_dsp::speech_onset::SpeechOnset;
 
-fn run(rate: u32, signal: impl Fn(f64) -> f32) -> (Vec<f64>, [u64; 2]) {
+fn run(rate: u32, signal: impl Fn(f32) -> f32) -> (Vec<f64>, [u64; 2]) {
     let mut detector = SpeechOnset::new(rate);
     let mut seed = 42_u32;
     let onsets = (0..rate * 5)
         .filter_map(|frame| {
-            let time = f64::from(frame) / f64::from(rate);
+            let time = frame as f32 / rate as f32;
             seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let noise = f32::from((seed >> 16) as u16) / 32768.0 - 1.0;
-            let speech = 0.65 + 0.35 * (time * std::f64::consts::TAU * 4.0).cos();
+            let speech = 0.65 + 0.35 * (time * std::f32::consts::TAU * 4.0).cos();
             detector
-                .push(noise * (0.0001 + speech as f32 * signal(time)))
+                .push(noise * (0.0001 + speech * signal(time)))
                 .map(|onset| {
                     detector.resolve(onset, false);
                     onset.frame as f64 / f64::from(rate)
@@ -62,9 +62,7 @@ fn rejects_clicks_quiet_speech_steady_noise_and_slow_fades() {
         assert_eq!(counts, [1, 1], "{rate}");
         assert!(run(rate, |_| 0.0).0.is_empty(), "{rate}");
         assert!(
-            run(rate, |t| 0.005 * 10.0_f32.powf(t as f32 / 8.0))
-                .0
-                .is_empty(),
+            run(rate, |t| 0.005 * 10.0_f32.powf(t / 8.0)).0.is_empty(),
             "{rate}"
         );
     }

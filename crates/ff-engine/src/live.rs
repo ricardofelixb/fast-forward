@@ -441,11 +441,9 @@ impl LiveEngine {
                 for frame in span {
                     count_in.mix(frame);
                 }
-            } else if playing {
-                if self.metronome.playback {
-                    for (offset, frame) in span.iter_mut().enumerate() {
-                        self.click.mix(clock, origin + offset, frame);
-                    }
+            } else if playing && self.metronome.playback {
+                for (offset, frame) in span.iter_mut().enumerate() {
+                    self.click.mix(clock, origin + offset, frame);
                 }
             }
             self.wrap();

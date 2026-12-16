@@ -1078,7 +1078,7 @@ commands! {
     HumDisable => "hum disable", Session, "Stop listening for hummed notes without closing the input", "fast-forward hum disable";
     HumStatus => "hum status", Query, "Show the live hum route and dropped evidence", "fast-forward hum status --json";
     CueEnable {
-        channel: NonZeroU16 => param("channel", Integer { min: 1, max: u16::MAX as i64 }, false, Some("1"), Flag("N"), "1-based channel of the selected input"),
+        channel: NonZeroU16 => param("channel", Integer { min: 1, max: 65_535 }, false, Some("1"), Flag("N"), "1-based channel of the selected input"),
     } => "cue enable", Session, "Mark spoken phrase onsets against playback", "fast-forward cue enable";
     CueDisable => "cue disable", Session, "Stop marking speech and forget cues", "fast-forward cue disable";
     CueList => "cue list", Query, "List speech cues and detector counts", "fast-forward cue list --json";

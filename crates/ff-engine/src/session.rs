@@ -318,7 +318,7 @@ impl Session {
         )?;
         Ok((
             session,
-            driver.expect("opening a simulated session returns its driver"),
+            driver.context("opening a simulated session must return its driver")?,
         ))
     }
 

@@ -233,10 +233,7 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
             input_status(&serde_json::from_value(data)?)
         }
         "cue enable" | "cue disable" | "cue list" => listen::cues(io::stdout().lock(), &data),
-        "hum enable" | "hum disable" | "hum status" => {
-            write_hum_status(io::stdout().lock(), &serde_json::from_value(data)?)?;
-            Ok(())
-        }
+        "hum enable" | "hum disable" | "hum status" => hum_result(data),
         "automation set" | "automation remove" | "automation clear" | "automation move"
         | "automation enable" => automation_edit(&data),
         "automation list" => automation_list(&data),
@@ -285,6 +282,11 @@ pub(crate) fn result(command: &str, mut data: Value, json: bool) -> Result<()> {
         }
         _ => edited(&data),
     }
+}
+
+fn hum_result(data: Value) -> Result<()> {
+    write_hum_status(io::stdout().lock(), &serde_json::from_value(data)?)?;
+    Ok(())
 }
 
 fn pitch_result(command: &str, data: &Value) -> Result<()> {

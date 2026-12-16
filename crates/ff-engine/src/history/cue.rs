@@ -88,7 +88,14 @@ impl MasterHistory {
         now: Instant,
         seconds: f64,
     ) -> Option<Window> {
-        let (end, ended) = if heard.transport != Transport::Playing {
+        let (end, ended) = if heard.transport == Transport::Playing {
+            let target = at + Duration::from_secs(1);
+            let (span, clock) = self.before(&self.callbacks, target)?;
+            let start = clock.heard(self.rate);
+            let offset =
+                frames(target.duration_since(start).as_secs_f64(), self.rate).min(span.frames);
+            (span.first + offset, start + duration(offset, self.rate))
+        } else {
             let end = heard.frame + 1;
             let span = self
                 .callbacks
@@ -99,13 +106,6 @@ impl MasterHistory {
                 end,
                 span.callback?.heard(self.rate) + duration(end - span.first, self.rate),
             )
-        } else {
-            let target = at + Duration::from_secs(1);
-            let (span, clock) = self.before(&self.callbacks, target)?;
-            let start = clock.heard(self.rate);
-            let offset =
-                frames(target.duration_since(start).as_secs_f64(), self.rate).min(span.frames);
-            (span.first + offset, start + duration(offset, self.rate))
         };
         self.copy_window(
             seconds,
@@ -121,14 +121,14 @@ impl MasterHistory {
         let end = at + Duration::from_millis(150);
         let first = self
             .before(&self.callbacks, start)
-            .map_or(self.start(), |(span, _)| span.first);
+            .map_or_else(|| self.start(), |(span, _)| span.first);
         let index = self.callbacks.partition_point(|span| span.first < first);
         let mut spans = self.callbacks.iter().skip(index).peekable();
         let mut current = None;
         let mut band = BandEnvelope::new(self.rate);
         let mut floor = f64::INFINITY;
         let mut rise: f64 = 0.0;
-        let from = at - Duration::from_millis(50);
+        let from = start + Duration::from_millis(100);
         for frame in 0..frames(end.duration_since(start).as_secs_f64(), self.rate) {
             let t = start + duration(frame, self.rate);
             while spans.peek().is_some_and(|span| {

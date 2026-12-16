@@ -135,6 +135,9 @@ impl fmt::Debug for SimulatedOutput {
 
 impl SimulatedOutput {
     /// Advances the attached engine by one stereo block with the injected callback clock.
+    ///
+    /// # Panics
+    /// Panics if a previous simulated callback panicked while holding the engine lock.
     pub fn process(&self, out: &mut [f32]) {
         self.engine
             .lock()

@@ -31,7 +31,7 @@ pub(super) struct Cues {
     state: &'static str,
     rejected: Rejected,
     highest: u64,
-    cues: VecDeque<Cue>,
+    entries: VecDeque<Cue>,
 }
 
 #[derive(Debug)]
@@ -136,7 +136,7 @@ impl Cues {
     }
 
     pub(super) fn reset_history(&mut self) {
-        self.cues.clear();
+        self.entries.clear();
         if let Some(input) = &mut self.input {
             input.reader.discard_pending();
             input.reset();
@@ -151,7 +151,7 @@ impl Cues {
             "state":if self.enabled { self.state } else { "off" }},
             "detector":{"band_hz":BAND_HZ,"min_speech_ms":MIN_SPEECH_MS,"rise_db":RISE_DB,
                 "min_level_dbfs":MIN_LEVEL_DBFS,"refractory_ms":REFRACTORY_MS},
-            "rejected":rejected,"cues":self.cues.iter().map(|cue| cue.summary(now)).collect::<Vec<_>>()})
+            "rejected":rejected,"cues":self.entries.iter().map(|cue| cue.summary(now)).collect::<Vec<_>>()})
     }
 
     pub(super) fn select(&self, id: &str, now: Instant) -> Result<&Cue, RequestError> {
@@ -163,11 +163,11 @@ impl Cues {
             ));
         }
         if id == "latest" {
-            return self.cues.back().filter(|cue| now.saturating_duration_since(cue.at) <= RECENT)
+            return self.entries.back().filter(|cue| now.saturating_duration_since(cue.at) <= RECENT)
                 .ok_or_else(|| RequestError::new("cue_none_recent", "No cue in the last 20 s.",
                     "Run fast-forward cue list and pass a cue ID, or choose beats with --from and --to."));
         }
-        self.cues
+        self.entries
             .iter()
             .find(|cue| cue.id == id)
             .ok_or_else(|| expired(id))
@@ -177,7 +177,7 @@ impl Cues {
         let Some(history) = history.filter(|_| self.enabled) else {
             return;
         };
-        self.cues.retain(|cue| {
+        self.entries.retain(|cue| {
             now.saturating_duration_since(cue.at) < LIFETIME && history.retains(cue.heard)
         });
         let Some(input) = &mut self.input else { return };
@@ -244,10 +244,10 @@ impl Cues {
                 input.detector.resolve(onset, bleed);
                 if !bleed {
                     self.highest += 1;
-                    if self.cues.len() == CAPACITY {
-                        self.cues.pop_front();
+                    if self.entries.len() == CAPACITY {
+                        self.entries.pop_front();
                     }
-                    self.cues.push_back(Cue {
+                    self.entries.push_back(Cue {
                         heard,
                         at,
                         id: format!("q{}", self.highest),

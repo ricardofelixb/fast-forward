@@ -16,15 +16,13 @@ use ff_engine::{
 
 use fake::{FakeInput, command, select};
 
-fn coordinates(span: Option<InputSpan>) -> Option<(u64, u64, usize, bool)> {
-    span.map(|span| {
-        (
-            span.generation,
-            span.first_frame,
-            span.frames,
-            span.discontinuity,
-        )
-    })
+fn coordinates(span: InputSpan) -> (u64, u64, usize, bool) {
+    (
+        span.generation,
+        span.first_frame,
+        span.frames,
+        span.discontinuity,
+    )
 }
 
 #[test]
@@ -51,12 +49,12 @@ fn attaching_while_off_does_not_open_an_input_and_only_one_reader_can_attach() {
         input.i16(&[i16::MIN, 8192, 0, -16384, 1, 32767, -1]);
     });
     assert_eq!(
-        coordinates(reader.try_read(&mut output[..2])),
+        reader.try_read(&mut output[..2]).map(coordinates),
         Some((route.generation, 0, 2, true))
     );
     assert_eq!(&output[..2], &[0.25, -0.5]);
     assert_eq!(
-        coordinates(reader.try_read(&mut output)),
+        reader.try_read(&mut output).map(coordinates),
         Some((route.generation, 2, 1, false))
     );
     assert_eq!(output[0], f32::from(i16::MAX) / 32768.0);
@@ -121,7 +119,7 @@ fn route_changes_fence_queued_samples_even_when_project_and_device_ids_are_reuse
         fake.samples(0, |input| input.u16(&[0, 49152]));
         if let Some(value) = sample {
             assert_eq!(
-                coordinates(reader.try_read(&mut out)),
+                reader.try_read(&mut out).map(coordinates),
                 Some((generation, 0, 1, true))
             );
             assert_eq!(out[0], value);
@@ -142,7 +140,7 @@ fn route_changes_fence_queued_samples_even_when_project_and_device_ids_are_reuse
     assert_eq!(next.try_read(&mut out), None);
     fake.samples(0, |input| input.u16(&[16384, 32768]));
     assert_eq!(
-        coordinates(next.try_read(&mut out)),
+        next.try_read(&mut out).map(coordinates),
         Some((route.generation, 0, 1, true))
     );
     assert_eq!(out[0], -0.5);
@@ -166,19 +164,19 @@ fn overflow_keeps_the_prefix_and_loss_survives_a_full_ring_and_restart() {
 
     let mut out = vec![0.0; 8195];
     assert_eq!(
-        coordinates(reader.try_read(&mut out[..3])),
+        reader.try_read(&mut out[..3]).map(coordinates),
         Some((generation, 0, 3, true))
     );
     fake.samples(0, |input| {
         input.f32(&[0.0, 0.75, 0.0, 0.5, 0.0, 0.125, 0.0, -1.0]);
     });
     assert_eq!(
-        coordinates(reader.try_read(&mut out)),
+        reader.try_read(&mut out).map(coordinates),
         Some((generation, 3, 8189, false))
     );
     assert_eq!(out[8188], -0.5);
     assert_eq!(
-        coordinates(reader.try_read(&mut out)),
+        reader.try_read(&mut out).map(coordinates),
         Some((generation, 8202, 3, true))
     );
     assert_eq!(&out[..3], &[0.75, 0.5, 0.125]);
@@ -194,7 +192,7 @@ fn overflow_keeps_the_prefix_and_loss_survives_a_full_ring_and_restart() {
     assert_eq!(reader.try_read(&mut out), None);
     fake.samples(0, |input| input.f32(&[0.0, 0.5]));
     assert_eq!(
-        coordinates(reader.try_read(&mut out)),
+        reader.try_read(&mut out).map(coordinates),
         Some((after_xrun.generation, 0, 1, true))
     );
 
@@ -222,7 +220,7 @@ fn overflow_keeps_the_prefix_and_loss_survives_a_full_ring_and_restart() {
     assert_eq!(restarted.xruns, 1);
     fake.samples(1, |input| input.f32(&[0.0, -0.25]));
     assert_eq!(
-        coordinates(reader.try_read(&mut out)),
+        reader.try_read(&mut out).map(coordinates),
         Some((restarted.generation, 0, 1, true))
     );
     assert_eq!(out[0], -0.25);

@@ -165,7 +165,7 @@ impl SpeechOnset {
         let frame = self
             .crossing
             .take()
-            .unwrap_or(self.frame - u64::from(self.band.hop));
+            .unwrap_or_else(|| self.frame - u64::from(self.band.hop));
         let floor = self.floor.unwrap_or(level);
         let threshold = (floor + RISE_DB).max(MIN_LEVEL_DBFS);
         let next_floor = level.min(floor + 3.0 * f64::from(HOP_MS) / 1000.0);
@@ -187,10 +187,7 @@ impl SpeechOnset {
             if candidate.hops < 200 / HOP_MS {
                 return None;
             }
-            let candidate = self
-                .candidate
-                .take()
-                .expect("completed candidate is present");
+            let candidate = self.candidate.take()?;
             if candidate.loud >= MIN_SPEECH_MS / HOP_MS {
                 self.armed = false;
                 self.quiet_hops = 0;
