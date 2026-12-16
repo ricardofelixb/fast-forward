@@ -137,6 +137,7 @@ fn backs_up_to_the_heard_beat_and_exports_only_master() {
         "{cue}"
     );
     assert_eq!(cue["uncertainty_ms"], 30);
+    assert!((1.54..=1.56).contains(&cue["ago_s"].as_f64().unwrap()));
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("master.wav");
     let history = rig.command(
@@ -371,9 +372,12 @@ fn rejects_delayed_master_but_accepts_speech_over_it() {
         },
     )
     .unwrap();
-    for i in 0..RATE * 5 {
+    for i in 0..RATE * 7 {
         let time = i as f32 / RATE as f32;
-        let sample = if (0.5..0.9).contains(&time) || (3.0..3.4).contains(&time) {
+        let sample = if [(0.5..0.9), (3.0..3.4), (5.0..5.8)]
+            .iter()
+            .any(|rise| rise.contains(&time))
+        {
             (std::f32::consts::TAU * 2000.0 * time).sin() * 0.05
         } else {
             0.0
@@ -398,6 +402,11 @@ fn rejects_delayed_master_but_accepts_speech_over_it() {
     rig.feed(30, 0.0, bleed, 0);
     let list = rig.cues();
     assert_eq!(list["cues"].as_array().unwrap().len(), 1, "{list}");
+    // With headphones, a master rise 100 ms before the mic onset is outside the guard.
+    rig.step(138, false);
+    rig.feed(25, 0.05, 0.0, 0);
+    let list = rig.cues();
+    assert_eq!(list["cues"].as_array().unwrap().len(), 2, "{list}");
 }
 
 #[test]
