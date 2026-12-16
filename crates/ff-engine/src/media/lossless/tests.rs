@@ -158,7 +158,7 @@ fn wav_reads_the_payload_in_blocks() {
     )
     .unwrap();
     assert_eq!(output.len(), samples.len() / 2);
-    for (frame, pair) in output.iter().zip(samples.chunks_exact(2)) {
+    for (frame, pair) in output.iter().zip(samples.as_chunks::<2>().0) {
         assert_eq!(
             frame.map(f32::to_bits),
             [pair[0], pair[1]].map(|v| (v as f32 / 8_388_608.0).to_bits())
