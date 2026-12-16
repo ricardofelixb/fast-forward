@@ -3,8 +3,11 @@
 
 use std::{
     collections::VecDeque,
+    io::Write as _,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, mpsc},
+    thread,
+    time::{Duration, Instant},
 };
 
 use egui::{Event, Key, Modifiers, Role, ViewportEvent, ViewportId};
@@ -134,6 +137,18 @@ fn click(harness: &mut Harness<'_>, label: &str) {
         .click();
     harness.step();
     harness.step();
+}
+
+fn wait_for_open(ui: &mut Harness<'_>) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while ui.query_by_label("Applied open.").is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "the window did not apply the open reply"
+        );
+        thread::sleep(Duration::from_millis(10));
+        ui.step();
+    }
 }
 
 fn save_picker(handle: &ff_engine::SessionHandle) -> FilePickerRequest {
@@ -310,6 +325,7 @@ fn ab_save_before_open_can_cancel_then_resume_departure() {
         }
     }
     assert!(picks.is_empty());
+    wait_for_open(&mut ui);
     assert_eq!(
         handle.status().project_path.as_deref(),
         Some(target.as_path())
@@ -458,6 +474,7 @@ fn open_shortcut_with_unsaved_changes_obeys_each_confirmation_choice() {
         ui.step();
         assert!(picks.is_empty());
         if open {
+            wait_for_open(&mut ui);
             assert_eq!(
                 handle.status().project_path.as_deref(),
                 Some(target.as_path())
@@ -472,6 +489,64 @@ fn open_shortcut_with_unsaved_changes_obeys_each_confirmation_choice() {
             assert_eq!(ff_core::Project::load(&original).unwrap(), *before);
         }
     }
+}
+
+#[test]
+fn the_window_paints_and_ignores_song_input_during_open() {
+    let dir = tempfile::tempdir().unwrap();
+    let target = dir.path().join("Slow song.ffp");
+    let source = dir.path().join("source.ffp");
+    ff_core::Project::new("Slow song").save(&source).unwrap();
+    let bytes = std::fs::read(source).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&target)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let (started, reading) = mpsc::channel();
+    let (release, finish) = mpsc::channel();
+    let fifo = target.clone();
+    let writer = thread::spawn(move || {
+        let mut file = std::fs::OpenOptions::new().write(true).open(fifo).unwrap();
+        started.send(()).unwrap();
+        // Let a synchronous regression return and fail the opening-label assertion.
+        let _ = finish.recv_timeout(Duration::from_secs(2));
+        file.write_all(&bytes).unwrap();
+    });
+
+    let handle = silent_session();
+    let before = handle.snapshot();
+    let mut ui = window_with_picks(
+        handle.clone(),
+        Picks::new([(FilePickerRequest::Open, Some(target.clone()))]),
+    );
+    ui.key_press_modifiers(Modifiers::CTRL, Key::O);
+    ui.run_steps(2);
+    reading.recv_timeout(Duration::from_secs(2)).unwrap();
+    ui.get_by_label("Opening Slow song.ffp…");
+
+    ui.key_press(Key::A);
+    ui.key_press(Key::Space);
+    ui.key_press_modifiers(Modifiers::CTRL, Key::O);
+    ui.run_steps(3);
+    ui.get_by_label("Opening Slow song.ffp…");
+    assert_eq!(*handle.snapshot(), *before);
+
+    release.send(()).unwrap();
+    writer.join().unwrap();
+    wait_for_open(&mut ui);
+    assert_eq!(
+        handle.status().project_path.as_deref(),
+        Some(target.as_path())
+    );
+    assert!(handle.snapshot().tracks().is_empty());
+    assert!(!handle.status().transport.playing);
+
+    ui.key_press(Key::A);
+    ui.step();
+    assert_eq!(handle.snapshot().tracks().len(), 1);
 }
 
 #[test]
