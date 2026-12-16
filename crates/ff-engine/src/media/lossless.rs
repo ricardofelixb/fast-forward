@@ -1,12 +1,14 @@
 //! Native WAV and FLAC decoding with header-based duration checks.
 
+use std::io::Read;
+
 use hound::{SampleFormat, WavReader};
 
 use super::{Frames, LayoutAndLength, MediaError, Reader, Source};
 
 pub(super) fn wav(
     source: &Source,
-    reader: Reader,
+    reader: impl Read,
     verify_samples: bool,
     output: Option<&mut Frames>,
 ) -> Result<LayoutAndLength, MediaError> {
