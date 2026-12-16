@@ -2,14 +2,26 @@
 #![forbid(unsafe_code)]
 
 #[path = "support/input.rs"]
+#[expect(
+    dead_code,
+    reason = "other test binaries use the fixture's wall-clock session constructors"
+)]
 mod fake;
 
 use std::{
+    collections::VecDeque,
+    env, fs,
+    path::Path,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
-use ff_engine::{Session, SessionHandle, audio::SimulatedOutput, input::InputFormat};
+use ff_core::Command;
+use ff_engine::{
+    RequestError, Session, SessionHandle,
+    audio::SimulatedOutput,
+    input::{InputFailure, InputFormat},
+};
 use serde_json::Value;
 
 use fake::{FakeInput, command, select};
@@ -24,6 +36,7 @@ struct Rig {
     output: SimulatedOutput,
     time: Arc<Mutex<Instant>>,
     seed: u32,
+    delay: VecDeque<[f32; BLOCK * 2]>,
 }
 
 impl Rig {
@@ -42,6 +55,7 @@ impl Rig {
             output,
             time,
             seed: 42,
+            delay: VecDeque::from([[0.0; BLOCK * 2]; 3]),
         }
     }
 
@@ -53,23 +67,48 @@ impl Rig {
         self.command("cue list", &[])
     }
 
+    fn error(&self, name: &str, args: &[&str]) -> RequestError {
+        self.session
+            .execute(
+                Command::parse_text(name, args)
+                    .expect("valid command syntax")
+                    .into(),
+            )
+            .result
+            .expect_err("command should fail")
+    }
+
+    fn advance(&self, duration: Duration) {
+        *self.time.lock().expect("test clock lock") += duration;
+    }
+
     fn step(&mut self, blocks: usize, speech: bool) {
+        self.feed(blocks, if speech { 0.2 } else { 0.0 }, 0.0, 0);
+    }
+
+    fn feed(&mut self, blocks: usize, speech: f32, bleed: f32, skip: usize) {
         let mut speaker = [0.0; BLOCK * 2];
         let mut mic = [0.0; BLOCK * 2];
-        for _ in 0..blocks {
+        for block in 0..blocks {
             self.output.process(&mut speaker);
+            let delayed = self
+                .delay
+                .pop_front()
+                .expect("three blocks of fake acoustic delay");
+            self.delay.push_back(speaker);
             let end = {
                 let mut time = self.time.lock().expect("test clock lock");
                 *time += HOP;
                 *time
             };
-            for pair in mic.chunks_exact_mut(2) {
+            for (i, pair) in mic.chunks_exact_mut(2).enumerate() {
                 self.seed = self
                     .seed
                     .wrapping_mul(1_664_525)
                     .wrapping_add(1_013_904_223);
                 let noise = f32::from((self.seed >> 16) as u16) / 32768.0 - 1.0;
-                pair[0] = noise * if speech { 0.2 } else { 0.0001 };
+                let volume = if block == 0 && i < skip { 0.0 } else { speech };
+                pair[0] = noise * (0.0001 + volume) + delayed[2 * i] * bleed;
             }
             self.fake.samples(0, |input| input.f32_at(&mic, end));
             // The owner runs its poll before answering; no sleeps or wall-clock races.
@@ -116,4 +155,295 @@ fn backs_up_to_the_heard_beat_and_exports_only_master() {
             .samples::<i16>()
             .all(|s| s.unwrap() == 0)
     );
+}
+
+fn listen(rig: &Rig, file: &Path, id: &str, seconds: &str) -> Value {
+    rig.command(
+        "listen",
+        &[
+            "--cue",
+            id,
+            "--last",
+            seconds,
+            "--out",
+            file.to_str().expect("UTF-8 test path"),
+        ],
+    )
+}
+
+#[test]
+fn loop_seek_stopped_and_count_in_follow_the_heard_timeline() {
+    let mut rig = Rig::new();
+    let dir = tempfile::tempdir().unwrap();
+    select(&rig.session);
+    rig.command("cue enable", &[]);
+    rig.command("track add", &["notes"]);
+    rig.command("loop set", &["4", "8"]);
+    rig.command("loop on", &[]);
+    rig.command("tempo set", &["120"]);
+    rig.command("seek", &["7.8"]);
+    rig.command("play", &[]);
+    rig.step(16, false);
+    rig.step(25, true);
+    rig.step(150, false);
+    let first = listen(&rig, &dir.path().join("loop.wav"), "latest", "8");
+    assert!(
+        (first["cue"]["onset"]["beat"].as_f64().unwrap() - 4.1).abs() < 0.03,
+        "{first}"
+    );
+    assert!(
+        first["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|span| span["cause"] == "loop")
+    );
+
+    rig.command("loop off", &[]);
+    rig.command("seek", &["3.5"]);
+    rig.step(25, false);
+    rig.feed(25, 0.2, 0.0, BLOCK - 2);
+    rig.step(150, false);
+    let after_seek = rig.cues();
+    let cue = &after_seek["cues"][1];
+    assert_eq!(
+        cue["onset"],
+        serde_json::json!({"beat":4.0,"bar":2,"beat_in_bar":1.0}),
+        "{after_seek}"
+    );
+    let full = listen(&rig, &dir.path().join("seek.wav"), "latest", "8");
+    assert!(
+        full["segments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|span| span["cause"] == "seek")
+    );
+    let file = dir.path().join("fractional.wav");
+    let short = listen(&rig, &file, "latest", "0.123456");
+    assert_eq!(short["partial"], false, "{short}");
+    let frames = hound::WavReader::open(file).unwrap().duration();
+    assert_eq!(frames, 5444);
+    let spans = short["segments"].as_array().unwrap();
+    let seconds: f64 = spans
+        .iter()
+        .map(|span| span["duration_s"].as_f64().unwrap())
+        .sum();
+    assert!((seconds * f64::from(RATE) - f64::from(frames)).abs() < 1e-8);
+    rig.command("stop", &[]);
+    rig.step(10, false);
+    rig.step(25, true);
+    rig.step(145, false);
+    let stopped = listen(&rig, &dir.path().join("stopped.wav"), "latest", "8");
+    let list = rig.cues();
+    assert_eq!(list["cues"][2]["transport"], "stopped", "{list}");
+    let span = stopped["segments"].as_array().unwrap().last().unwrap();
+    let stop_end = span["to"]["beat"].as_f64().unwrap();
+    assert!((stopped["cue"]["onset"]["beat"].as_f64().unwrap() - stop_end).abs() <= 0.001);
+    assert!(
+        (stopped["captured_s"].as_f64().unwrap()
+            - stopped["cue"]["onset_in_wav_s"].as_f64().unwrap()
+            - 1.0 / f64::from(RATE))
+        .abs()
+            < 1e-8
+    );
+
+    rig.command("count-in on", &[]);
+    rig.command("record", &[]);
+    rig.step(10, false);
+    rig.step(25, true);
+    let list = rig.cues();
+    assert_eq!(list["cues"][3]["transport"], "count_in", "{list}");
+    let count_in = listen(&rig, &dir.path().join("count.wav"), "latest", "8");
+    assert_eq!(count_in["segments"], stopped["segments"]);
+}
+
+#[test]
+fn retention_caps_cues_and_expires_by_age_history_and_open() {
+    let mut rig = Rig::new();
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("replacement.ffp");
+    rig.command("save", &[project.to_str().unwrap()]);
+    select(&rig.session);
+    rig.command("cue enable", &[]);
+    rig.command("play", &[]);
+    rig.step(10, false);
+    for _ in 0..17 {
+        rig.step(24, true);
+        rig.step(133, false);
+    }
+    let list = rig.cues();
+    let cues = list["cues"].as_array().unwrap();
+    assert_eq!(cues.len(), 16, "{list}");
+    assert_eq!(cues[0]["id"], "q2");
+    assert_eq!(cues[15]["id"], "q17");
+    assert_eq!(rig.error("listen", &["--cue", "q1"]).code, "cue_expired");
+    rig.advance(Duration::from_secs(21));
+    assert_eq!(
+        rig.error("listen", &["--cue", "latest"]).code,
+        "cue_none_recent"
+    );
+    assert_eq!(
+        listen(&rig, &dir.path().join("older.wav"), "q17", "2")["cue"]["id"],
+        "q17"
+    );
+    rig.advance(Duration::from_secs(100));
+    assert_eq!(rig.error("listen", &["--cue", "q17"]).code, "cue_expired");
+    rig.step(5, false);
+    rig.step(25, true);
+    assert_eq!(rig.cues()["cues"][0]["id"], "q18");
+    rig.step(3100, false);
+    assert_eq!(rig.error("listen", &["--cue", "q18"]).code, "cue_expired");
+    rig.step(25, true);
+    assert_eq!(rig.cues()["cues"][0]["id"], "q19");
+    rig.command("open", &[project.to_str().unwrap()]);
+    assert_eq!(rig.cues()["cues"], serde_json::json!([]));
+    assert_eq!(rig.error("listen", &["--cue", "q19"]).code, "cue_expired");
+}
+
+#[test]
+fn opt_in_shares_only_the_reader_and_leaves_midi_armed() {
+    let mut rig = Rig::new();
+    assert!(rig.fake.is_empty());
+    assert_eq!(rig.error("cue enable", &[]).code, "cue_no_input");
+    assert!(rig.session.status().input.selected.is_none());
+    assert_eq!(rig.fake.open_count(), 0);
+    select(&rig.session);
+    assert_eq!(
+        rig.error("cue enable", &["--channel", "3"]).code,
+        "cue_channel_unavailable"
+    );
+    rig.command("track add", &["voice"]);
+    rig.command("track input", &["t1", "2"]);
+    rig.command("hum enable", &[]);
+    let error = rig.error("cue enable", &[]);
+    assert_eq!(error.code, "input_busy");
+    assert_eq!(error.hint, "Run fast-forward hum disable first.");
+    rig.command("hum disable", &[]);
+    assert_eq!(rig.command("cue enable", &[])["input"]["device"], "Stereo");
+    assert_eq!(
+        rig.command("cue enable", &["--channel", "2"])["input"]["channel"],
+        1
+    );
+    let error = rig.error("hum enable", &[]);
+    assert_eq!(error.code, "input_busy");
+    assert_eq!(error.hint, "Run fast-forward cue disable first.");
+    rig.command("count-in off", &[]);
+    rig.command("record", &[]);
+    let mut midi = rig.session.midi_router().unwrap();
+    midi.handle(&[0x90, 60, 96]);
+    rig.step(25, false);
+    rig.step(25, true);
+    midi.handle(&[0x80, 60, 0]);
+    rig.step(6, false);
+    rig.command("stop", &[]);
+    rig.step(5, false);
+    assert_eq!(rig.session.snapshot().tracks()[0].notes().len(), 1);
+    assert_eq!(rig.cues()["cues"][0]["id"], "q1");
+    rig.fake.report(0, InputFailure::Disconnected);
+    assert_eq!(rig.cues()["input"]["state"], "lost");
+    assert_eq!(rig.cues()["cues"][0]["id"], "q1");
+    select(&rig.session);
+    assert_eq!(rig.cues()["input"]["state"], "off");
+    rig.command("cue enable", &[]);
+    rig.command("input off", &[]);
+    assert_eq!(rig.cues()["input"]["state"], "off");
+    assert_eq!(rig.cues()["cues"][0]["id"], "q1");
+    rig.command("cue disable", &[]);
+    assert_eq!(rig.cues()["cues"], serde_json::json!([]));
+    assert_eq!(rig.error("listen", &["--cue", "q1"]).code, "cue_disabled");
+}
+
+#[test]
+fn rejects_delayed_master_but_accepts_speech_over_it() {
+    let mut rig = Rig::new();
+    let dir = tempfile::tempdir().unwrap();
+    let song = dir.path().join("song.ffp");
+    let file = dir.path().join("speaker.wav");
+    rig.command("save", &[song.to_str().unwrap()]);
+    let mut wav = hound::WavWriter::create(
+        &file,
+        hound::WavSpec {
+            channels: 2,
+            sample_rate: RATE,
+            bits_per_sample: 32,
+            sample_format: hound::SampleFormat::Float,
+        },
+    )
+    .unwrap();
+    for i in 0..RATE * 5 {
+        let time = f64::from(i) / f64::from(RATE);
+        let sample = if (0.5..0.9).contains(&time) || (3.0..3.4).contains(&time) {
+            (std::f64::consts::TAU * 2000.0 * time).sin() as f32 * 0.05
+        } else {
+            0.0
+        };
+        wav.write_sample(sample).unwrap();
+        wav.write_sample(sample).unwrap();
+    }
+    wav.finalize().unwrap();
+    rig.command("audio import", &[file.to_str().unwrap()]);
+    select(&rig.session);
+    rig.command("cue enable", &[]);
+    rig.command("play", &[]);
+    let bleed = 10.0_f32.powf(-10.0 / 20.0);
+    rig.feed(303, 0.0, bleed, 0);
+    assert_eq!(rig.cues()["cues"], serde_json::json!([]));
+    assert!(
+        rig.cues()["rejected"]["bleed"].as_u64().unwrap() > 0,
+        "{}",
+        rig.cues()
+    );
+    rig.feed(40, 0.7, bleed, 0);
+    rig.feed(30, 0.0, bleed, 0);
+    let list = rig.cues();
+    assert_eq!(list["cues"].as_array().unwrap().len(), 1, "{list}");
+}
+
+#[test]
+fn cues_leave_home_cache_and_project_untouched() {
+    const ROOT: &str = "FF_CUE_PRIVACY_ROOT";
+    if let Some(root) = env::var_os(ROOT) {
+        let root = Path::new(&root);
+        let mut rig = Rig::new();
+        let file = root.join("project/song.ffp");
+        rig.command("save", &[file.to_str().unwrap()]);
+        let before = fs::read(&file).unwrap();
+        select(&rig.session);
+        rig.command("cue enable", &[]);
+        rig.command("play", &[]);
+        rig.step(10, false);
+        rig.step(24, true);
+        assert_eq!(rig.cues()["cues"][0]["id"], "q1");
+        rig.command("cue disable", &[]);
+        assert_eq!(fs::read(file).unwrap(), before);
+        assert_eq!(fs::read_dir(root.join("project")).unwrap().count(), 1);
+        for dir in ["home", "cache", "config", "data", "tmp"] {
+            assert_eq!(
+                fs::read_dir(root.join(dir)).unwrap().count(),
+                0,
+                "wrote to {dir}"
+            );
+        }
+    } else {
+        let dir = tempfile::tempdir().unwrap();
+        for sub in ["project", "home", "cache", "config", "data", "tmp"] {
+            fs::create_dir(dir.path().join(sub)).unwrap();
+        }
+        let output = std::process::Command::new(env::current_exe().unwrap())
+            .args(["--exact", "cues_leave_home_cache_and_project_untouched"])
+            .env(ROOT, dir.path())
+            .env("HOME", dir.path().join("home"))
+            .env("XDG_CACHE_HOME", dir.path().join("cache"))
+            .env("XDG_CONFIG_HOME", dir.path().join("config"))
+            .env("XDG_DATA_HOME", dir.path().join("data"))
+            .env("TMPDIR", dir.path().join("tmp"))
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+    }
 }
