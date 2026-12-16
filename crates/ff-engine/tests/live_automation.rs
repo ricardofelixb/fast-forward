@@ -432,3 +432,40 @@ fn mute_and_solo_gate_an_automated_track() {
         }
     }
 }
+
+#[test]
+fn a_pan_lane_keeps_the_volume_fades_of_fader_and_lane_edits() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
+    edit(&mut doc, "track volume", &["t1", "-6"]);
+    let mut control = Document::new(doc.project().clone());
+    // A centred pan lane has the same gains as the static centre pan.
+    edit(&mut doc, "automation set", &["t1", "pan", "0", "0"]);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    let (mut reference, mut reference_input) = engine::new(control.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    reference_input.transport(TransportCommand::Play);
+    for engine in [&mut engine, &mut reference] {
+        drop(run(engine, 12_000));
+    }
+    for (command, args) in [
+        ("track volume", &["t1", "-20"][..]),
+        ("automation set", &["t1", "volume", "0", "-3"][..]),
+        ("automation enable", &["t1", "volume", "off"][..]),
+        ("automation clear", &["t1", "volume"][..]),
+    ] {
+        edit(&mut doc, command, args);
+        input.update(doc.project());
+        edit(&mut control, command, args);
+        reference_input.update(control.project());
+        let actual = run(&mut engine, 2_400);
+        let expected = run(&mut reference, 2_400);
+        assert!(peak(&expected) > 0.01);
+        let error = actual
+            .iter()
+            .zip(&expected)
+            .map(|(actual, expected)| (actual - expected).abs())
+            .fold(0.0, f32::max);
+        assert!(error < 1e-6, "{command} {args:?} differs by {error}");
+    }
+}
