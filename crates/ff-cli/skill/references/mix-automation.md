@@ -1,6 +1,6 @@
 # Mix with automation
 
-Start with `fast-forward overview --json`. Read each section's `start`, `end`, `entering` and `leaving` before you set any points. Listen across each boundary and plan one move for what changes there: make room for a drop, hold a balance as parts enter, or leave a tail where a part stops. Skip changes that already work.
+Start with `fast-forward overview --json`. Read each section's `start`, `end`, `entering` and `leaving` before you set any points. Its `automation` lists lanes that move in the section on audible tracks, unmuted returns and the master; `track` holds the strip ID. Listen across each boundary and plan one move for what changes there: make room for a drop, hold a balance as parts enter, or leave a tail where a part stops. Skip changes that already work.
 
 These settings are starting points for dance music in 4/4. Check by ear in the mix. Run each example in its own empty scratch folder and save the marked JSONL blocks under their given filenames.
 
