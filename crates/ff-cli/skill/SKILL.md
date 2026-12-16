@@ -42,7 +42,8 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 - The [controller guide](references/controllers.md) covers Komplete Kontrol setup, buttons and knobs.
 - The [mixing guide](references/mixing.md) shows how to pick meters, balance a song by role and set final loudness.
 - The [scale and tuning guide](references/scale.md) shows how to check harmony, fix selected notes, match a loop and tune a one-shot.
-- The [mix automation guide](references/mix-automation.md) shows when to sweep, ride, throw and duck, section by section.
+- Use the CLI for song and sound edits: tracks, clips, notes, patches, mixer, routing, effect chains, exposed CLAP parameters and automation. Start with [commands](references/commands.md); an editor-only plugin control with no CLAP parameter cannot be addressed by ID.
+- Run `fast-forward automation targets t1 --all --json` (or use `r1` or `master`) to discover controls, including which ones cannot be automated and why. The [mix automation guide](references/mix-automation.md) covers all three owners and a one-return delay throw.
 - The [sound and mix guide](references/sound-and-mix.md) turns requests like “darker” or “more space” into edits you can check.
 - The [targeted edits guide](references/targeted-edits.md) shows how to change one part and check which bars stayed the same.
 - The [generation guide](references/generation.md) shows how to prompt, place and check one locally generated instrument part.

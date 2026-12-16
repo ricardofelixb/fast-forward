@@ -81,7 +81,7 @@ fast-forward -p song.ffp overview --from 0 --to 48 --json
 
 Give the end of a vocal, lead or stab a tail into the next section without washing out the whole phrase. Add a reverb or delay return, make it fully wet and leave the track's send at its static base. For a return that's only for throws, leave the base at -60 dB. Hold `send.r1` there until the last beat or half beat, rise to -6 dB and go back to -60 dB on the downbeat. The input drops away while the return can still ring.
 
-Here the lead ends just before the pad enters at beat 16. The short delay makes the throw audible before the change. Compare `rms_dbfs` from `measure --return r1` on the throw beat with the preceding beat and four-beat window. The throw should be louder. Listen past the downbeat as well to make sure the repeats leave space for the new part.
+Here the lead ends just before the pad enters at beat 16. Use one return: `send.r1` on `t1` changes how much of the lead goes in; `delay1.feedback` on `r1` changes the repeats of that same delay from 35% to 55% for the throw, then back to 35%. Compare `rms_dbfs` from `measure --return r1` on the throw beat with the preceding beat and four-beat window. Listen past the downbeat to check that the repeats leave space for the new part.
 
 <!-- file: throw-notes.jsonl -->
 ```jsonl
@@ -104,9 +104,33 @@ fast-forward -p song.ffp return effect set r1 delay1.mix 1
 fast-forward -p song.ffp automation set t1 send.r1 15 -60
 fast-forward -p song.ffp automation set t1 send.r1 15.5 -6
 fast-forward -p song.ffp automation set t1 send.r1 16 -60
+fast-forward -p song.ffp automation targets r1 --all --json
+fast-forward -p song.ffp automation set r1 delay1.feedback 15 0.35
+fast-forward -p song.ffp automation set r1 delay1.feedback 15.5 0.55
+fast-forward -p song.ffp automation set r1 delay1.feedback 16 0.35
+fast-forward -p song.ffp automation list r1 --target delay1.feedback --at 15.5 --json
 fast-forward -p song.ffp measure --return r1 --from 11 --to 15 --tail 0 --json
 fast-forward -p song.ffp measure --return r1 --from 14 --to 15 --tail 0 --json
 fast-forward -p song.ffp measure --return r1 --from 15 --to 16 --tail 0 --json
+```
+
+For Outer Space 2, add the installed CLAP effect instead of the built-in delay. Find its descriptor with `fast-forward plugin list --kind effect --json`, then use `return effect add r1 clap --plugin ID` and read the effect instance ID in `mixer --json`. If that instance is `i1`, run `plugin param list i1 --find intensity --json` and `automation targets r1 --all --json`. Use the returned `i1.param:<id>` target instead of `delay1.feedback` in the same three points. If the descriptor uses `0–1` for `0–100%`, use `0.35`, `0.55`, `0.35`; otherwise use the values in that plugin's units. `plugin param get i1 ID --json` shows the plugin's formatted text. Keep the mix fully wet and keep the same return for the whole song.
+
+## Ride the master without changing the stems
+
+Use `volume` on `master` for a post-mix fade. Use `limiter.gain` to change drive into the enabled limiter; it does nothing when the limiter is off. Master effects use effect targets just like the return. This example opens the last section up, then restores the static master volume by disabling the lane without deleting points. `automation list --at` reports the stored curve's value even when the lane is `off`; playback then uses the base volume.
+
+<!-- run: master-ride -->
+```sh
+fast-forward project new song.ffp
+fast-forward -p song.ffp note add t1 C4 0 16
+fast-forward -p song.ffp automation targets master --json
+fast-forward -p song.ffp automation set master volume 0 -6
+fast-forward -p song.ffp automation set master volume 16 0
+fast-forward -p song.ffp automation move master volume 16 --to 12
+fast-forward -p song.ffp automation list master --target volume --at 6 --json
+fast-forward -p song.ffp automation enable master volume off
+fast-forward -p song.ffp automation list master --target volume --at 12 --json
 ```
 
 ## Section-dependent ducking

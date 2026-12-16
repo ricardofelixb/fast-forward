@@ -4,7 +4,7 @@
 use std::{
     fs,
     path::Path,
-    process::{Command, Output},
+    process::{Command, Output, Stdio},
     thread,
 };
 
@@ -39,7 +39,7 @@ fn ok(dir: &Path, args: &[&str]) -> Vec<u8> {
     let output = run(dir, args);
     assert!(
         output.status.success(),
-        "{}",
+        "{args:?}: {}",
         String::from_utf8_lossy(&output.stderr)
     );
     output.stdout
@@ -116,6 +116,94 @@ fn level_lane_changes_wav_and_measurement_on_disk_and_in_a_session() {
     };
     assert_eq!(check(&["-p", "song.ffp"]), check(&[]));
     assert!(cli(dir).arg("quit").output().unwrap().status.success());
+    running.join().unwrap();
+}
+
+#[test]
+fn a_live_batch_is_atomic_across_strips_and_round_trips_through_undo_and_save() {
+    if !plugin::in_fixture(
+        "a_live_batch_is_atomic_across_strips_and_round_trips_through_undo_and_save",
+    ) {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture-live.clap");
+    ok(dir, &["return", "add", "Throw"]);
+    ok(
+        dir,
+        &[
+            "return",
+            "effect",
+            "add",
+            "r1",
+            "clap",
+            "--plugin",
+            "ff.effect",
+        ],
+    );
+    ok(dir, &["master", "effect", "add", "drive"]);
+    let server = Server::bind(&dir.join("fast-forward/ff.sock")).unwrap();
+    let session =
+        Session::start_with_input(Some(dir.join("song.ffp")), true, no_input::NoInput).unwrap();
+    let running = thread::spawn(move || server.run(&session).expect("serve fixture session"));
+    let live = |args: &[&str]| {
+        let output = cli(dir).args(args).arg("--json").output().unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let args = ["automation", "list", "--at", "8"];
+    let before = live(&args);
+    let edits = concat!(
+        "{\"cmd\":\"automation set\",\"args\":{\"track\":\"t1\",\"target\":\"send.r1\",\"beat\":8,\"value\":-6}}\n",
+        "{\"cmd\":\"automation set\",\"args\":{\"track\":\"r1\",\"target\":\"i1.param:Feedback\",\"beat\":8,\"value\":0.55}}\n",
+        "{\"cmd\":\"automation set\",\"args\":{\"track\":\"master\",\"target\":\"volume\",\"beat\":8,\"value\":-3}}\n",
+    );
+    let batch = |edits: &str| {
+        let file = dir.join("edits.jsonl");
+        fs::write(&file, edits).unwrap();
+        cli(dir)
+            .args(["batch", "--json"])
+            .stdin(Stdio::from(fs::File::open(file).unwrap()))
+            .output()
+            .unwrap()
+    };
+    let invalid = "{\"cmd\":\"automation set\",\"args\":{\"track\":\"master\",\"target\":\"send.r1\",\"beat\":8,\"value\":0}}";
+    assert!(!batch(&format!("{edits}{invalid}")).status.success());
+    assert_eq!(live(&args), before);
+    let output = batch(edits);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let after = live(&args);
+    for (owner, target, value) in [
+        ("t1", "send.r1", -6.0),
+        ("r1", "i1.param:1", 0.55),
+        ("master", "volume", -3.0),
+    ] {
+        let row = after["tracks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == owner)
+            .unwrap();
+        assert_eq!(row["lanes"][0]["target"], target);
+        assert_eq!(row["lanes"][0]["value"], value);
+    }
+    live(&["undo"]);
+    assert_eq!(live(&args), before);
+    live(&["redo"]);
+    assert_eq!(live(&args), after);
+    live(&["save"]);
+    let disk = ok(dir, &[&args[..], &["--json"]].concat());
+    assert_eq!(serde_json::from_slice::<Value>(&disk).unwrap(), after);
+    live(&["quit"]);
     running.join().unwrap();
 }
 
@@ -312,8 +400,13 @@ fn replacing_a_plugin_reserves_stale_lane_ids_until_cleared() {
     }
     let reply: Value =
         serde_json::from_slice(&ok(dir, &["automation", "targets", "t1", "--json"])).unwrap();
-    assert_eq!(reply["targets"][1]["target"], "param:1");
-    assert_eq!(reply["targets"][1]["automated"], true);
+    let param = reply["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["target"] == "param:1")
+        .unwrap();
+    assert_eq!(param["automated"], true);
 
     ok(dir, &["automation", "clear", "t1", "param:1"]);
     ok(dir, &["automation", "set", "t1", "param:Level", "4", "0.5"]);
@@ -345,8 +438,141 @@ fn target_discovery_keeps_volume_and_saved_parameters_without_the_plugin() {
     ok(dir, &["automation", "clear", "t1", "param:1"]);
     let reply: Value = serde_json::from_slice(&ok(dir, &args)).unwrap();
     let targets = reply["targets"].as_array().unwrap();
-    assert_eq!(targets.len(), 1);
-    assert_eq!(targets[0]["target"], "volume");
+    let ids: Vec<_> = targets
+        .iter()
+        .map(|row| row["target"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["volume", "pan"]);
+}
+
+#[test]
+fn fixture_descriptors_reach_the_cli_on_every_owner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    setup(dir, "fixture-params.clap");
+    ok(dir, &["return", "add", "Echo"]);
+    ok(
+        dir,
+        &[
+            "track",
+            "insert",
+            "add",
+            "t1",
+            "clap",
+            "--plugin",
+            "ff.effect",
+        ],
+    );
+    ok(
+        dir,
+        &[
+            "return",
+            "effect",
+            "add",
+            "r1",
+            "clap",
+            "--plugin",
+            "ff.effect",
+        ],
+    );
+    ok(
+        dir,
+        &["master", "effect", "add", "clap", "--plugin", "ff.effect"],
+    );
+    for (owner, instance) in [("t1", "t1"), ("t1", "i1"), ("r1", "i2"), ("master", "i3")] {
+        check_descriptors(dir, owner, instance);
+    }
+    let json = |args: &[&str]| serde_json::from_slice::<Value>(&ok(dir, args)).unwrap();
+    ok(dir, &["track", "plugin", "t1", "ff.fixture.read-only"]);
+    let listing = json(&["plugin", "param", "list", "t1", "--json"]);
+    let param = listing["params"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["flags"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|flag| flag == "read_only")
+        })
+        .unwrap();
+    let id = param["id"].to_string();
+    assert_eq!(
+        json(&["plugin", "param", "get", "t1", &id, "--json"])["param"]["value"],
+        param["value"]
+    );
+    assert_eq!(
+        error(dir, &["plugin", "param", "set", "t1", &id, "0.5", "--json"])["code"],
+        "param_read_only"
+    );
+}
+
+/// Checks that every fixture parameter on one instance can be read, set and, when eligible, automated.
+fn check_descriptors(dir: &Path, owner: &str, instance: &str) {
+    let json = |args: &[&str]| serde_json::from_slice::<Value>(&ok(dir, args)).expect("JSON reply");
+    let listing = json(&["plugin", "param", "list", instance, "--json"]);
+    assert!(
+        !listing["params"]
+            .as_array()
+            .expect("parameter list")
+            .is_empty(),
+        "{listing}"
+    );
+    let targets = json(&["automation", "targets", owner, "--json"]);
+    for row in listing["params"].as_array().expect("parameter list") {
+        let id = row["id"].to_string();
+        let target = if owner == instance {
+            format!("param:{id}")
+        } else {
+            format!("{instance}.param:{id}")
+        };
+        let flags = row["flags"].as_array().expect("parameter flags");
+        let has = |flag| flags.iter().any(|value| value == flag);
+        let discovered = targets["targets"]
+            .as_array()
+            .expect("target list")
+            .iter()
+            .find(|row| row["target"] == target);
+        assert_eq!(
+            discovered.is_some(),
+            has("automatable") && !has("read_only"),
+            "{owner} {row}"
+        );
+        let read = json(&["plugin", "param", "get", instance, &id, "--json"]);
+        assert_eq!(read["param"]["value"], row["value"]);
+        let value = row["min"].to_string();
+        if has("read_only") {
+            assert_eq!(
+                error(
+                    dir,
+                    &["plugin", "param", "set", instance, &id, &value, "--json"]
+                )["code"],
+                "param_read_only"
+            );
+        } else {
+            ok(dir, &["plugin", "param", "set", instance, &id, &value]);
+            assert_eq!(
+                json(&["plugin", "param", "get", instance, &id, "--json"])["param"]["value"],
+                row["min"]
+            );
+        }
+        if let Some(control) = discovered {
+            assert_eq!(control["stepped"], has("stepped"));
+            ok(dir, &["automation", "set", owner, &target, "0", &value]);
+            let lane = json(&[
+                "automation",
+                "list",
+                owner,
+                "--target",
+                &target,
+                "--at",
+                "0",
+                "--json",
+            ]);
+            assert_eq!(lane["tracks"][0]["lanes"][0]["value"], row["min"]);
+        }
+    }
 }
 
 #[test]

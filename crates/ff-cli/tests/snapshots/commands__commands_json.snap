@@ -1572,12 +1572,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Mixer strip ID: tN, rN or master",
           "max": null,
           "min": null,
           "name": "track",
           "required": true,
-          "type": "track_id",
+          "type": "control_owner",
           "unit": null,
           "values": null
         },
@@ -1627,12 +1627,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Mixer strip ID: tN, rN or master",
           "max": null,
           "min": null,
           "name": "track",
           "required": true,
-          "type": "track_id",
+          "type": "control_owner",
           "unit": null,
           "values": null
         },
@@ -1671,12 +1671,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Mixer strip ID: tN, rN or master",
           "max": null,
           "min": null,
           "name": "track",
           "required": true,
-          "type": "track_id",
+          "type": "control_owner",
           "unit": null,
           "values": null
         },
@@ -1726,12 +1726,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Mixer strip ID: tN, rN or master",
           "max": null,
           "min": null,
           "name": "track",
           "required": true,
-          "type": "track_id",
+          "type": "control_owner",
           "unit": null,
           "values": null
         },
@@ -1792,12 +1792,12 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Mixer strip ID: tN, rN or master",
           "max": null,
           "min": null,
           "name": "track",
           "required": true,
-          "type": "track_id",
+          "type": "control_owner",
           "unit": null,
           "values": null
         },
@@ -1839,18 +1839,18 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "List lanes on this track only",
+          "help": "List lanes on this mixer strip only",
           "max": null,
           "min": null,
           "name": "track",
           "required": false,
-          "type": "track_id",
+          "type": "control_owner",
           "unit": null,
           "values": null
         },
         {
           "default": null,
-          "help": "List only this control's lane (requires track)",
+          "help": "List only this control's lane (requires a mixer strip ID)",
           "max": null,
           "min": null,
           "name": "target",
@@ -1871,11 +1871,11 @@ exit_code: 0
           "values": null
         }
       ],
-      "summary": "List track automation lanes",
+      "summary": "List automation lanes",
       "undoable": false
     },
     {
-      "example": "fast-forward automation targets t1",
+      "example": "fast-forward automation targets t1 --all",
       "group": "automation",
       "kind": "query",
       "name": "automation targets",
@@ -1883,17 +1883,31 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID",
+          "help": "Mixer strip ID: tN, rN or master",
           "max": null,
           "min": null,
           "name": "track",
           "required": true,
-          "type": "track_id",
+          "type": "control_owner",
           "unit": null,
           "values": null
+        },
+        {
+          "default": "off",
+          "help": "Include non-automatable block and CLAP controls with reasons",
+          "max": null,
+          "min": null,
+          "name": "all",
+          "required": false,
+          "type": "on_off",
+          "unit": null,
+          "values": [
+            "on",
+            "off"
+          ]
         }
       ],
-      "summary": "List the controls a track can automate",
+      "summary": "Discover controls on a mixer strip",
       "undoable": false
     },
     {
@@ -4137,7 +4151,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
+          "help": "Track ID for an instrument, or effect ID for a track, return or master effect",
           "max": null,
           "min": null,
           "name": "target",
@@ -4184,7 +4198,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
+          "help": "Track ID for an instrument, or effect ID for a track, return or master effect",
           "max": null,
           "min": null,
           "name": "target",
@@ -4217,7 +4231,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
+          "help": "Track ID for an instrument, or effect ID for a track, return or master effect",
           "max": null,
           "min": null,
           "name": "target",
@@ -4275,7 +4289,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
+          "help": "Track ID for an instrument, or effect ID for a track, return or master effect",
           "max": null,
           "min": null,
           "name": "target",
@@ -4322,7 +4336,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
+          "help": "Track ID for an instrument, or effect ID for a track, return or master effect",
           "max": null,
           "min": null,
           "name": "target",
@@ -4420,7 +4434,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
+          "help": "Track ID for an instrument, or effect ID for a track, return or master effect",
           "max": null,
           "min": null,
           "name": "target",
@@ -4442,7 +4456,7 @@ exit_code: 0
       "params": [
         {
           "default": null,
-          "help": "Track ID for an instrument, or effect ID for a track insert or return effect",
+          "help": "Track ID for an instrument, or effect ID for a track, return or master effect",
           "max": null,
           "min": null,
           "name": "target",

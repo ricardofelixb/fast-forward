@@ -9,7 +9,8 @@
 - Nothing prints except through the output code in `ff-cli`. Keep output deterministic: no clock, no hash-map iteration order, and no absolute paths in snapshots.
 - Declare dependency versions as `major.minor` in `[workspace.dependencies]` and inherit them in member crates. Run the `deny` step for each new dependency.
 - Open one pull request per story.
-- When you add, remove or change a command, a parameter or a reply field, update the agent skill in `crates/ff-cli/skill/` in the same pull request: place a new command in `references/commands.md` and revise any guidance it affects. Check with `cargo nextest run -p ff-cli --locked -E 'test(skill_)'`.
+- Every user-facing song edit needs a CLI command and guidance in `crates/ff-cli/skill/`; selection, focus and other view-only actions are not song edits. When you add, remove or change a command, parameter or reply, update `references/commands.md` and the affected guides in the same pull request. Exercise new worked examples in `crates/ff-cli/tests/skill.rs` (`cargo nextest run -p ff-cli --locked -E 'test(skill_)'`).
+- When adding an editable control, use the shared model and check the CLI route and automation discovery on every applicable owner. If it cannot be automated, test and explain the specific limitation. Check completeness against actual UI controls, block descriptors or a CLAP fixture, not just the command or target list under test.
 
 To accept an intentional CLI change, run `INSTA_UPDATE=always cargo nextest run --workspace --locked`. Review the diff and commit the changed snapshots with the output change. The gate never updates snapshots.
 
