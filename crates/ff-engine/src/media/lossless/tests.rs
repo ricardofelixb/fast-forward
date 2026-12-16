@@ -1,4 +1,4 @@
-use std::io::{self, Cursor, Read};
+use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
 use hound::{Sample, SampleFormat, WavReader, WavSpec, WavSpecEx, WavWriter};
 
@@ -40,8 +40,13 @@ fn wav_samples_match_hound_for_mono_and_stereo() {
     for channels in [1, 2] {
         let check = |data: &[u8], samples: Vec<f32>| {
             let mut output = Vec::new();
-            let (count, rate, frames) =
-                wav(&Source("fixture.wav".into()), data, true, Some(&mut output)).unwrap();
+            let (count, rate, frames) = wav(
+                &Source("fixture.wav".into()),
+                Cursor::new(data),
+                true,
+                Some(&mut output),
+            )
+            .unwrap();
             assert_eq!(
                 (count, rate, frames),
                 (channels, 44_100, 8 / u64::from(channels))
@@ -110,10 +115,10 @@ fn wav_probe_ignores_truncation_and_nonfinite_samples_but_decode_rejects_them() 
         ),
     ] {
         assert_eq!(
-            wav(&source, &data[..], false, None).unwrap(),
+            wav(&source, Cursor::new(&data), false, None).unwrap(),
             (2, 44_100, 1)
         );
-        let error = wav(&source, &data[..], true, None).unwrap_err();
+        let error = wav(&source, Cursor::new(&data), true, None).unwrap_err();
         assert_eq!(error.0.code(), "unreadable_audio");
         assert!(error.to_string().contains(reason), "{error}");
     }
@@ -122,7 +127,7 @@ fn wav_probe_ignores_truncation_and_nonfinite_samples_but_decode_rejects_them() 
 #[test]
 fn wav_reads_the_payload_in_blocks() {
     struct CountReads<'a> {
-        data: &'a [u8],
+        data: Cursor<&'a [u8]>,
         calls: usize,
     }
     impl Read for CountReads<'_> {
@@ -131,12 +136,17 @@ fn wav_reads_the_payload_in_blocks() {
             self.data.read(buffer)
         }
     }
+    impl Seek for CountReads<'_> {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            self.data.seek(position)
+        }
+    }
 
     let count = 50_001;
     let samples: Vec<_> = (0..count).flat_map(|i| [i, -i]).collect();
     let wave = wave(2, 24, 3, SampleFormat::Int, &samples);
     let mut reader = CountReads {
-        data: &wave,
+        data: Cursor::new(&wave),
         calls: 0,
     };
     let mut output = Vec::new();
