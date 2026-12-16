@@ -1953,6 +1953,13 @@ impl SessionHandle {
         (view.project, view.load_generation)
     }
 
+    /// Reads the project, load generation, and last published status without waiting for the owner.
+    /// Unlike [`Self::status`], the transport position is not sampled again.
+    pub fn snapshot_with_status(&self) -> (Arc<Project>, u64, Status) {
+        let view = self.view();
+        (view.project, view.load_generation, view.status)
+    }
+
     /// Reads the published waveform for a project-relative file without asking the owner thread.
     pub fn peaks(&self, file: &str) -> Option<Arc<media::Peaks>> {
         self.snapshot
