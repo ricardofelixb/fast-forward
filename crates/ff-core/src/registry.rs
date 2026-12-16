@@ -81,6 +81,9 @@ impl CommandSpec {
                 | "hum enable"
                 | "hum disable"
                 | "hum status"
+                | "cue enable"
+                | "cue disable"
+                | "cue list"
         )
     }
 
@@ -1074,6 +1077,11 @@ commands! {
     HumEnable => "hum enable", Session, "Monitor hummed notes from the armed track's assigned input", "fast-forward hum enable";
     HumDisable => "hum disable", Session, "Stop listening for hummed notes without closing the input", "fast-forward hum disable";
     HumStatus => "hum status", Query, "Show the live hum route and dropped evidence", "fast-forward hum status --json";
+    CueEnable {
+        channel: NonZeroU16 => param("channel", Integer { min: 1, max: u16::MAX as i64 }, false, Some("1"), Flag("N"), "1-based channel of the selected input"),
+    } => "cue enable", Session, "Mark spoken phrase onsets against playback", "fast-forward cue enable";
+    CueDisable => "cue disable", Session, "Stop marking speech and forget cues", "fast-forward cue disable";
+    CueList => "cue list", Query, "List speech cues and detector counts", "fast-forward cue list --json";
     Stop => "stop", Session, "Stop playback; stop again to rewind", "fast-forward stop";
     Seek { beat: Ticks => param("beat", Beats, true, None, Positional, "New position in beats") }
         => "seek", Session, "Move the playhead", "fast-forward seek 8";
@@ -1153,6 +1161,7 @@ commands! {
         to: Option<Ticks> => ParamSpec { help: "End beat before the tail; omit to use the passage default", ..AUDIO_TO },
         tail: Option<f64> => ParamSpec { ty: Float { min: 0.0, max: Some(2.0), unit: "seconds" }, ..AUDIO_TAIL },
         last: Option<f64> => param("last", Float { min: 0.0, max: Some(30.0), unit: "seconds" }, false, None, Flag("SECONDS"), "Write the live master as it played in the last SECONDS (at most 30) instead of rendering"),
+        cue: Option<String> => param("cue", Text, false, None, Flag("ID|latest"), "Keep live master history around a speech cue; --last defaults to 8 seconds"),
         out: Option<String> => param("out", ParamType::FilePath, false, None, Flag("WAV"), "Keep the WAV at this path instead of using a temporary file"),
     } => "listen", Session, "Render and measure a passage to hear", "fast-forward listen --from 0 --to 4";
 
@@ -1324,6 +1333,16 @@ impl Command {
 }
 
 impl Command {
+    /// Returns the history duration and optional cue for a captured, rather than rendered, listen.
+    pub fn listen_history(&self) -> Option<(f64, Option<&str>)> {
+        if let Self::Listen { last, cue, .. } = self {
+            let seconds = last.or(cue.as_ref().map(|_| 8.0))?;
+            Some((seconds, cue.as_deref()))
+        } else {
+            None
+        }
+    }
+
     /// Checks argument constraints on a command, including commands built directly.
     ///
     /// # Errors
@@ -1474,13 +1493,16 @@ impl Command {
                 last: Some(last), ..
             } if !(*last > 0.0 && *last <= 30.0) => Err(invalid_last()),
             Self::Listen {
-                last: Some(_),
+                last,
+                cue,
                 track,
                 from,
                 to,
                 tail,
                 ..
-            } if track.is_some() || from.is_some() || to.is_some() || tail.is_some() => {
+            } if (last.is_some() || cue.is_some())
+                && (track.is_some() || from.is_some() || to.is_some() || tail.is_some()) =>
+            {
                 Err(CommandError::new(
                     "listen_history_master_only",
                     "History holds only the master as it played.",
@@ -1716,6 +1738,9 @@ impl Command {
             | Self::HumEnable
             | Self::HumDisable
             | Self::HumStatus
+            | Self::CueEnable { .. }
+            | Self::CueDisable
+            | Self::CueList
             | Self::Stop
             | Self::Seek { .. }
             | Self::Serve { .. }

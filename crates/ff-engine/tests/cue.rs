@@ -4,7 +4,10 @@
 #[path = "support/input.rs"]
 mod fake;
 
-use std::{sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use ff_engine::{Session, SessionHandle, audio::SimulatedOutput, input::InputFormat};
 use serde_json::Value;
@@ -20,7 +23,6 @@ struct Rig {
     session: SessionHandle,
     output: SimulatedOutput,
     time: Arc<Mutex<Instant>>,
-    ticks: usize,
     seed: u32,
 }
 
@@ -29,10 +31,18 @@ impl Rig {
         let time = Arc::new(Mutex::new(Instant::now()));
         let clock = Arc::clone(&time);
         let fake = FakeInput::new(InputFormat::F32);
-        let (session, output) = Session::start_with_simulated_audio(None, fake.clone(), RATE, move || {
-            *clock.lock().expect("test clock lock")
-        }).expect("start isolated session");
-        Self { fake, session, output, time, ticks: 0, seed: 42 }
+        let (session, output) =
+            Session::start_with_simulated_audio(None, fake.clone(), RATE, move || {
+                *clock.lock().expect("test clock lock")
+            })
+            .expect("start isolated session");
+        Self {
+            fake,
+            session,
+            output,
+            time,
+            seed: 42,
+        }
     }
 
     fn command(&self, name: &str, args: &[&str]) -> Value {
@@ -54,14 +64,16 @@ impl Rig {
                 *time
             };
             for pair in mic.chunks_exact_mut(2) {
-                self.seed = self.seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                self.seed = self
+                    .seed
+                    .wrapping_mul(1_664_525)
+                    .wrapping_add(1_013_904_223);
                 let noise = f32::from((self.seed >> 16) as u16) / 32768.0 - 1.0;
                 pair[0] = noise * if speech { 0.2 } else { 0.0001 };
             }
             self.fake.samples(0, |input| input.f32_at(&mic, end));
-            self.ticks += 1;
             // The owner runs its poll before answering; no sleeps or wall-clock races.
-            let _ = self.session.status();
+            drop(self.session.status());
         }
     }
 }
@@ -81,15 +93,27 @@ fn backs_up_to_the_heard_beat_and_exports_only_master() {
     assert_eq!(cues.len(), 1, "{list}");
     let cue = &cues[0];
     assert_eq!(cue["id"], "q1");
-    assert!((cue["onset"]["beat"].as_f64().unwrap() - 9.0).abs() <= 0.05, "{cue}");
+    assert!(
+        (cue["onset"]["beat"].as_f64().unwrap() - 9.0).abs() <= 0.05,
+        "{cue}"
+    );
     assert_eq!(cue["uncertainty_ms"], 30);
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("master.wav");
-    let history = rig.command("listen", &["--cue", "latest", "--out", file.to_str().unwrap()]);
+    let history = rig.command(
+        "listen",
+        &["--cue", "latest", "--out", file.to_str().unwrap()],
+    );
     assert_eq!(history["cue"]["onset"], cue["onset"]);
-    let after = history["captured_s"].as_f64().unwrap() - history["cue"]["onset_in_wav_s"].as_f64().unwrap();
+    let after = history["captured_s"].as_f64().unwrap()
+        - history["cue"]["onset_in_wav_s"].as_f64().unwrap();
     assert!((after - 1.0).abs() < 1.0 / f64::from(RATE), "{history}");
-    assert_eq!(history["requested_s"], 8);
+    assert_eq!(history["requested_s"], 8.0);
     assert_eq!(history["measured"]["silent"], true);
-    assert!(hound::WavReader::open(file).unwrap().samples::<i16>().all(|s| s.unwrap() == 0));
+    assert!(
+        hound::WavReader::open(file)
+            .unwrap()
+            .samples::<i16>()
+            .all(|s| s.unwrap() == 0)
+    );
 }

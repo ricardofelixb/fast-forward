@@ -13,8 +13,11 @@ use ff_core::AbSide;
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 
+mod cue;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use cue::Heard;
 
 pub(crate) const SECONDS: u32 = 30;
 
@@ -129,6 +132,7 @@ pub(crate) struct MasterHistory {
     ring: Box<[[f32; 2]]>,
     segments: VecDeque<Span>,
     callbacks: VecDeque<Span>,
+    idle: VecDeque<Span>,
     end: usize,
     reset_at: usize,
     generation: u64,
@@ -173,6 +177,7 @@ pub(crate) fn channel(rate: u32) -> (HistoryTap, MasterHistory) {
             ring: vec![[0.0; 2]; SECONDS as usize * rate as usize].into_boxed_slice(),
             segments: VecDeque::new(),
             callbacks: VecDeque::new(),
+            idle: VecDeque::new(),
             end: 0,
             reset_at: 0,
             generation: 0,
@@ -298,6 +303,7 @@ impl MasterHistory {
             self.generation = generation;
             self.segments.clear();
             self.callbacks.clear();
+            self.idle.clear();
             self.end = reset_at;
             self.reset_at = reset_at;
         }
@@ -307,10 +313,10 @@ impl MasterHistory {
                 break;
             }
             let _ = self.spans.pop();
-            if span.generation == generation && (span.frames == 0 || span.end() > start) {
-                self.callbacks.push_back(span);
-            }
             if span.frames == 0 {
+                if span.generation == generation {
+                    self.idle.push_back(span);
+                }
                 continue;
             }
             if span.end() <= start || span.generation != generation {
@@ -320,6 +326,7 @@ impl MasterHistory {
                     .commit_all();
                 continue;
             }
+            self.callbacks.push_back(span);
             let saved = span.clip(start);
             self.gap(saved.first, Some(saved), start);
             let chunk = self
@@ -344,19 +351,28 @@ impl MasterHistory {
         if let Some(first) = self.segments.front_mut() {
             *first = first.clip(start);
         }
-        if let Some(at) = self
+        while self
             .callbacks
+            .front()
+            .is_some_and(|span| span.end() <= start)
+        {
+            self.callbacks.pop_front();
+        }
+        if let Some(at) = self
+            .idle
             .back()
             .and_then(|span| span.callback)
             .map(|callback| callback.at)
         {
-            while self.callbacks.front().is_some_and(|span| {
-                span.callback.is_some_and(|callback| {
-                    at.saturating_duration_since(callback.at)
-                        > Duration::from_secs(u64::from(SECONDS))
+            while self
+                .idle
+                .front()
+                .and_then(|span| span.callback)
+                .is_some_and(|callback| {
+                    at.saturating_duration_since(callback.at) > Duration::from_secs(2)
                 })
-            }) {
-                self.callbacks.pop_front();
+            {
+                self.idle.pop_front();
             }
         }
         self.newest = Duration::from_nanos(nanos);
@@ -420,9 +436,18 @@ impl MasterHistory {
         if self.generation < self.requested_generation || self.end == self.reset_at {
             return None;
         }
+        let age = self
+            .epoch
+            .elapsed()
+            .saturating_sub(self.newest)
+            .as_secs_f64();
+        self.copy_window(seconds, self.end, age)
+    }
+
+    fn copy_window(&self, seconds: f64, end: usize, ended_ago_s: f64) -> Option<Window> {
         let requested = ff_dsp::frames(seconds, self.rate).clamp(1, self.ring.len());
-        let start = self.end.saturating_sub(requested).max(self.reset_at);
-        let len = self.end - start;
+        let start = end.saturating_sub(requested).max(self.start());
+        let len = end.checked_sub(start).filter(|len| *len > 0)?;
         let slot = start % self.ring.len();
         let first = len.min(self.ring.len() - slot);
         let mut samples = Vec::with_capacity(len);
@@ -432,16 +457,16 @@ impl MasterHistory {
             samples,
             rate: self.rate,
             generation: self.generation,
-            ended_ago_s: self
-                .epoch
-                .elapsed()
-                .saturating_sub(self.newest)
-                .as_secs_f64(),
+            ended_ago_s,
             segments: self
                 .segments
                 .iter()
-                .filter(|span| span.end() > start)
-                .map(|span| span.clip(start))
+                .filter(|span| span.end() > start && span.first < end)
+                .map(|span| {
+                    let mut span = span.clip(start);
+                    span.frames = span.frames.min(end - span.first);
+                    span
+                })
                 .collect(),
         })
     }

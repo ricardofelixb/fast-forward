@@ -1508,6 +1508,9 @@ impl Project {
             | Command::HumEnable
             | Command::HumDisable
             | Command::HumStatus
+            | Command::CueEnable { .. }
+            | Command::CueDisable
+            | Command::CueList
             | Command::TrackArm { .. }
             | Command::Stop
             | Command::Seek { .. }
