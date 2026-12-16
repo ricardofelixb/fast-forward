@@ -1,6 +1,9 @@
 use std::time::{Duration, Instant};
 
-use ff_dsp::{frames, speech_onset::BandEnvelope};
+use ff_dsp::{
+    frames,
+    speech_onset::{BandEnvelope, BandHop, HOP_MS},
+};
 
 use super::{Callback, MasterHistory, Span, Transport, Window};
 
@@ -114,11 +117,30 @@ impl MasterHistory {
         )
     }
 
-    pub(crate) fn master_rise(&self, at: Instant) -> f64 {
-        let Some(start) = at.checked_sub(Duration::from_millis(150)) else {
-            return 0.0;
+    pub(crate) fn master_bleed(&self, at: Instant, mic: &[Option<BandHop>]) -> bool {
+        const WARM_UP_MS: u64 = 150;
+        const FIRST_RISE_MS: usize = 100; // Relative to the warm-up start, or mic onset −50 ms.
+        const LAST_RISE_MS: usize = 300; // Mic onset +150 ms.
+        let Some(start) = at.checked_sub(Duration::from_millis(WARM_UP_MS)) else {
+            return false;
         };
-        let end = at + Duration::from_millis(150);
+        let hop_ms = HOP_MS as usize;
+        let hops = LAST_RISE_MS / hop_ms + mic.len();
+        let master = self.master_envelope(start, hops);
+        (FIRST_RISE_MS / hop_ms..=LAST_RISE_MS / hop_ms).any(|first| {
+            let reference = &master[first..first + mic.len()];
+            // An onset can straddle a hop boundary. Require a rise within the aligned onset,
+            // not just anywhere near the mic. Two hops tolerate the detector's sub-hop offset.
+            let prior = master[first - 1].level_dbfs;
+            reference
+                .iter()
+                .take(2)
+                .any(|hop| hop.level_dbfs >= prior + 6.0)
+                && matching_hops(mic, reference)
+        })
+    }
+
+    fn master_envelope(&self, start: Instant, hops: usize) -> Vec<BandHop> {
         let first = self
             .before(&self.callbacks, start)
             .map_or_else(|| self.start(), |(span, _)| span.first);
@@ -126,10 +148,8 @@ impl MasterHistory {
         let mut spans = self.callbacks.iter().skip(index).peekable();
         let mut current = None;
         let mut band = BandEnvelope::new(self.rate);
-        let mut floor = f64::INFINITY;
-        let mut rise: f64 = 0.0;
-        let from = start + Duration::from_millis(100);
-        for frame in 0..frames(end.duration_since(start).as_secs_f64(), self.rate) {
+        let mut envelope = Vec::with_capacity(hops);
+        for frame in 0..band.hop_frames() * hops {
             let t = start + duration(frame, self.rate);
             while spans.peek().is_some_and(|span| {
                 span.callback
@@ -147,16 +167,32 @@ impl MasterHistory {
                 .map_or(0.0, |[left, right]| {
                     f64::from(left).midpoint(f64::from(right))
                 });
-            if let Some(level) = band.push(sample) {
-                if t < from {
-                    // Warm up the filters without counting rises before the guard window.
-                    floor = level;
-                } else {
-                    rise = rise.max(level - floor);
-                    floor = floor.min(level);
-                }
+            if let Some(hop) = band.push(sample) {
+                envelope.push(hop);
             }
         }
-        rise
+        envelope
     }
+}
+
+fn matching_hops(mic: &[Option<BandHop>], master: &[BandHop]) -> bool {
+    let pairs = || {
+        mic.iter()
+            .zip(master)
+            .filter_map(|(mic, &master)| Some(((*mic)?, master)))
+    };
+    let Some((peak, reference)) =
+        pairs().max_by(|(a, _), (b, _)| a.level_dbfs.total_cmp(&b.level_dbfs))
+    else {
+        return false;
+    };
+    let gain_db = peak.level_dbfs - reference.level_dbfs;
+    let mut active = 0;
+    let mut similar = 0;
+    for (mic, master) in pairs() {
+        active += 1;
+        similar += usize::from(mic.resembles(master, gain_db));
+    }
+    // One coincident chord or syllable isn't enough: most of the mic rise must match.
+    similar * 5 >= active * 4
 }

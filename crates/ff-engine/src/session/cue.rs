@@ -218,6 +218,7 @@ impl Cues {
                 let Some(onset) = input.detector.push(std::mem::take(sample)) else {
                     continue;
                 };
+                let evidence = input.detector.take_evidence();
                 let Some((at, block)) = input.spans.iter().rev().find_map(|&(first, span)| {
                     let frame = usize::try_from(onset.frame.checked_sub(first)?).ok()?;
                     if frame >= span.frames {
@@ -239,8 +240,7 @@ impl Cues {
                 if !input.reader.is_current(span.generation) {
                     continue;
                 }
-                let master_rise = history.master_rise(at);
-                let bleed = master_rise >= 6.0 && onset.rise_db < master_rise + 6.0;
+                let bleed = history.master_bleed(at, &evidence);
                 input.detector.resolve(onset, bleed);
                 if !bleed {
                     self.highest += 1;

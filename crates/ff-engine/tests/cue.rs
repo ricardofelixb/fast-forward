@@ -395,6 +395,30 @@ fn aligned_but_independent_input_is_not_playback_bleed() {
 }
 
 #[test]
+fn two_minutes_of_delayed_trial_playback_do_not_create_cues() {
+    let mut rig = Rig::new();
+    rig.command("track add", &["Trial"]);
+    rig.command("tempo set", &["120"]);
+    for bar in 0..8 {
+        for (pitch, offset) in [("C4", 0), ("G3", 2), ("E3", 3)] {
+            let beat = (bar * 4 + offset).to_string();
+            rig.command("note add", &["t1", pitch, &beat, "0.5"]);
+        }
+    }
+    rig.command("loop set", &["0", "32"]);
+    rig.command("loop on", &[]);
+    select(&rig.session);
+    rig.command("cue enable", &[]);
+    rig.command("play", &[]);
+    let bleed = 10.0_f32.powf(-10.0 / 20.0);
+    for _ in 0..60 {
+        rig.feed(200, 0.0, bleed, 0);
+        assert_eq!(rig.cues()["cues"], serde_json::json!([]), "{}", rig.cues());
+    }
+    assert!(rig.cues()["rejected"]["bleed"].as_u64().unwrap() >= 60);
+}
+
+#[test]
 fn rejects_delayed_master_but_accepts_speech_over_it() {
     let mut rig = Rig::new();
     let dir = tempfile::tempdir().unwrap();
