@@ -76,6 +76,17 @@ pub(crate) fn song_block_end(frame: usize) -> usize {
     frame.saturating_add(BLOCK_FRAMES - frame % BLOCK_FRAMES)
 }
 
+/// Whether lanes that update filter coefficients once per song block need a
+/// new value at `time`: on the first frame, after a seek or tempo change, or
+/// in a new block.
+pub(crate) fn block_update_due(last: Option<AutomationFrame>, time: AutomationFrame) -> bool {
+    last.is_none_or(|last| {
+        time.project_frame < last.project_frame
+            || time.project_frame >= song_block_end(last.project_frame)
+            || time.frames_per_beat.to_bits() != last.frames_per_beat.to_bits()
+    })
+}
+
 // Return the next changed edge. The caller advances the span and supplies the
 // emitted value to continue, or passes None to seed a discontinuous span.
 #[expect(

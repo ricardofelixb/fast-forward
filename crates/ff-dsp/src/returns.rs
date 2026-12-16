@@ -5,7 +5,7 @@ use ff_core::{Block, BlockKind, CommandError, ControlOwner, Return, ReturnEffect
 
 use crate::{
     Compressor, CompressorSettings,
-    automation::{AutomationFrame, BlockLanes, ParamLane, prepare_owner_params},
+    automation::{AutomationFrame, BlockLanes, ParamLane, block_update_due, prepare_owner_params},
     clap_effect::{ClapSlot, PrepareEffect},
     effects::{Effect, Stereo},
     eq::{EqSettings, Equalizer, FLAT_BANDS, frequency_ceiling},
@@ -137,7 +137,11 @@ struct EffectStage {
 enum Stage {
     Bypassed,
     Native(Effect),
-    Eq(Box<Equalizer>),
+    Eq {
+        dsp: Box<Equalizer>,
+        // Moving lanes update coefficients once per song block, like track EQs.
+        last_update: Option<AutomationFrame>,
+    },
     Compressor {
         dsp: Compressor,
         base: CompressorSettings,
@@ -238,9 +242,10 @@ impl EffectChain {
                                 Stage::Bypassed
                             } else {
                                 match BusSettings::new(block, rate) {
-                                    BusSettings::Eq(gains) => Stage::Eq(Box::new(Equalizer::new(
-                                        &eq_settings(gains, rate),
-                                    ))),
+                                    BusSettings::Eq(gains) => Stage::Eq {
+                                        dsp: Box::new(Equalizer::new(&eq_settings(gains, rate))),
+                                        last_update: None,
+                                    },
                                     BusSettings::Compressor(settings) => Stage::Compressor {
                                         dsp: Compressor::new(settings, rate),
                                         base: settings,
@@ -292,8 +297,8 @@ impl EffectChain {
             (Some(Stage::Native(effect)), BusSettings::Native(settings)) => {
                 effect.configure(settings, frames);
             }
-            (Some(Stage::Eq(eq)), BusSettings::Eq(gains)) => {
-                eq.set_settings(&eq_settings(gains, rate));
+            (Some(Stage::Eq { dsp, .. }), BusSettings::Eq(gains)) => {
+                dsp.set_settings(&eq_settings(gains, rate));
             }
             (Some(Stage::Compressor { dsp, base }), BusSettings::Compressor(settings)) => {
                 *base = settings;
@@ -358,13 +363,18 @@ impl EffectChain {
     pub(crate) fn replace_native_lanes(&mut self, stage: usize, lanes: &mut BlockLanes) {
         if let Some(stage) = self.0.get_mut(stage) {
             mem::swap(&mut stage.lanes, lanes);
+            if let Stage::Eq { last_update, .. } = &mut stage.kind {
+                *last_update = None;
+            }
         }
     }
 
     pub(crate) fn reset_automation(&mut self) {
         for stage in &mut self.0 {
-            if let Stage::Clap { slot, .. } = &mut stage.kind {
-                slot.reset_params();
+            match &mut stage.kind {
+                Stage::Clap { slot, .. } => slot.reset_params(),
+                Stage::Eq { last_update, .. } => *last_update = None,
+                _ => {}
             }
         }
     }
@@ -380,13 +390,18 @@ impl EffectChain {
             frame = match &mut stage.kind {
                 Stage::Bypassed => frame,
                 Stage::Native(effect) => effect.process(frame, &stage.lanes, Some(automation)),
-                Stage::Eq(eq) => {
-                    let mut values = crate::eq::EqValues::default();
-                    for (band, name) in [(0, "low_gain"), (3, "mid_gain"), (7, "high_gain")] {
-                        values[band].gain_db = stage.lanes.value(name, automation);
+                Stage::Eq { dsp, last_update } => {
+                    if last_update.is_none()
+                        || (!stage.lanes.is_empty() && block_update_due(*last_update, automation))
+                    {
+                        let mut values = crate::eq::EqValues::default();
+                        for (band, name) in [(0, "low_gain"), (3, "mid_gain"), (7, "high_gain")] {
+                            values[band].gain_db = stage.lanes.value(name, automation);
+                        }
+                        dsp.automate(&values);
+                        *last_update = Some(automation);
                     }
-                    eq.automate(&values);
-                    eq.process(frame)
+                    dsp.process(frame)
                 }
                 Stage::Compressor { dsp, base } => {
                     let settings =
@@ -433,7 +448,7 @@ impl EffectChain {
         self.0.iter().any(|stage| match &stage.kind {
             Stage::Native(effect) => effect.pending(),
             Stage::Clap { slot, bypassed } => !bypassed && slot.pending(),
-            Stage::Bypassed | Stage::Eq(_) | Stage::Compressor { .. } => false,
+            Stage::Bypassed | Stage::Eq { .. } | Stage::Compressor { .. } => false,
         })
     }
 }

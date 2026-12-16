@@ -469,3 +469,62 @@ fn a_pan_lane_keeps_the_volume_fades_of_fader_and_lane_edits() {
         assert!(error < 1e-6, "{command} {args:?} differs by {error}");
     }
 }
+
+#[test]
+fn moving_return_and_master_eq_lanes_match_the_offline_render() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "2"]);
+    edit(&mut doc, "note add", &["t1", "E4", "4.5", "3"]);
+    edit(&mut doc, "return add", &["bus"]);
+    edit(&mut doc, "return effect add", &["r1", "eq"]);
+    edit(&mut doc, "send set", &["t1", "r1", "0"]);
+    edit(&mut doc, "master effect add", &["eq"]);
+    for (owner, target, from, to) in [
+        ("r1", "eq1.mid_gain", "-12", "12"),
+        ("master", "eq1.low_gain", "6", "-12"),
+    ] {
+        edit(&mut doc, "automation set", &[owner, target, "0", from]);
+        edit(&mut doc, "automation set", &[owner, target, "6", to]);
+    }
+    let mut flat = Document::new(doc.project().clone());
+    edit(&mut flat, "automation clear", &["r1", "eq1.mid_gain"]);
+    edit(&mut flat, "automation clear", &["master", "eq1.low_gain"]);
+    let frames = 8 * FRAMES_PER_BEAT;
+    let read = |project: &Project| {
+        let mut render = Render::range(
+            project,
+            Ticks::ZERO,
+            Some(beat(8.0)),
+            Some(0.0),
+            SAMPLE_RATE,
+        );
+        let mut audio = vec![0.0; frames * 2];
+        assert_eq!(render.read(&mut audio), frames);
+        audio
+    };
+    let expected = read(doc.project());
+    assert_ne!(expected, read(flat.project()));
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    let live = run(&mut engine, frames + LOOKAHEAD);
+    assert_eq!(live[LOOKAHEAD * 2..], expected);
+
+    // A seek to an unaligned beat restarts the lanes from that song frame.
+    // Live playback does not chase notes, so the next one starts after it.
+    let start = beat(4.25);
+    let mut render = Render::range(
+        doc.project(),
+        start,
+        Some(beat(6.0)),
+        Some(0.0),
+        SAMPLE_RATE,
+    );
+    let frames = 7 * FRAMES_PER_BEAT / 4;
+    let mut expected = vec![0.0; frames * 2];
+    assert_eq!(render.read(&mut expected), frames);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Seek(start));
+    input.transport(TransportCommand::Play);
+    let live = run(&mut engine, frames + LOOKAHEAD);
+    assert_eq!(live[LOOKAHEAD * 2..], expected);
+}

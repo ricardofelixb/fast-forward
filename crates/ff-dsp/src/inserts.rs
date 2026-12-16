@@ -9,8 +9,8 @@ use ff_core::{
 use crate::{
     Compressor, CompressorSettings,
     automation::{
-        AutomationFrame, BlockLanes, EqLane, ParamLane, eq_values, native_lanes, prepare_eq_lanes,
-        prepare_params, song_block_end,
+        AutomationFrame, BlockLanes, EqLane, ParamLane, block_update_due, eq_values, native_lanes,
+        prepare_eq_lanes, prepare_params,
     },
     clap_effect::{ClapSlot, PrepareEffect},
     compressor::automated_settings,
@@ -428,12 +428,9 @@ impl Processor {
 impl EqProcessor {
     fn process(&mut self, frame: Stereo, time: AutomationFrame) -> Stereo {
         let dsp = self.dsp.as_mut().expect("installed EQ owns its processor");
-        if self.last_update.is_none_or(|last| {
-            !self.lanes.is_empty()
-                && (time.project_frame < last.project_frame
-                    || time.project_frame >= song_block_end(last.project_frame)
-                    || time.frames_per_beat.to_bits() != last.frames_per_beat.to_bits())
-        }) {
+        if self.last_update.is_none()
+            || (!self.lanes.is_empty() && block_update_due(self.last_update, time))
+        {
             dsp.automate(&eq_values(&self.lanes, time));
             self.last_update = Some(time);
         }
