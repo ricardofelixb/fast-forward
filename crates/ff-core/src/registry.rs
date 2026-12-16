@@ -1152,6 +1152,7 @@ commands! {
         from: Option<Ticks> => ParamSpec { help: "First beat to keep; omit to use the passage default", ..AUDIO_FROM },
         to: Option<Ticks> => ParamSpec { help: "End beat before the tail; omit to use the passage default", ..AUDIO_TO },
         tail: Option<f64> => ParamSpec { ty: Float { min: 0.0, max: Some(2.0), unit: "seconds" }, ..AUDIO_TAIL },
+        last: Option<f64> => param("last", Float { min: 0.0, max: Some(30.0), unit: "seconds" }, false, None, Flag("SECONDS"), "Write the live master as it played in the last SECONDS (at most 30) instead of rendering"),
         out: Option<String> => param("out", ParamType::FilePath, false, None, Flag("WAV"), "Keep the WAV at this path instead of using a temporary file"),
     } => "listen", Session, "Render and measure a passage to hear", "fast-forward listen --from 0 --to 4";
 
@@ -1469,6 +1470,23 @@ impl Command {
             } if track == other => Err(self
                 .spec()
                 .arg_error("track and other must be different tracks")),
+            Self::Listen {
+                last: Some(last), ..
+            } if !(*last > 0.0 && *last <= 30.0) => Err(invalid_last()),
+            Self::Listen {
+                last: Some(_),
+                track,
+                from,
+                to,
+                tail,
+                ..
+            } if track.is_some() || from.is_some() || to.is_some() || tail.is_some() => {
+                Err(CommandError::new(
+                    "listen_history_master_only",
+                    "History holds only the master as it played.",
+                    "For one track, run fast-forward listen --track ID --from BEAT --to BEAT; that is a fresh render, not history.",
+                ))
+            }
             Self::NoteClear { from, to, .. }
             | Self::NoteList { from, to, .. }
             | Self::Render { from, to, .. }
@@ -1835,6 +1853,14 @@ fn volume_error(min: f64, max: f64) -> CommandError {
     )
 }
 
+fn invalid_last() -> CommandError {
+    CommandError::new(
+        "invalid_last",
+        "--last must be more than 0 and at most 30 seconds.",
+        "Pass a duration in seconds, for example --last 5.",
+    )
+}
+
 fn offset_error() -> CommandError {
     CommandError::new(
         "invalid_offset",
@@ -2107,6 +2133,7 @@ impl ParamSpec {
             ),
             _ if matches!(self.ty, ParamType::SongBeat) => return song_beat_error(detail),
             "seconds" => return offset_error(),
+            "last" => return invalid_last(),
             "pan" => return pan_error(),
             "bpm" => return tempo_error(),
             "start" if matches!(self.ty, Beats) => (

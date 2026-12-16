@@ -1,0 +1,5 @@
+---
+source: crates/ff-cli/tests/listen.rs
+expression: "String::from_utf8(reply.stderr).unwrap()"
+---
+error: History needs a live session.

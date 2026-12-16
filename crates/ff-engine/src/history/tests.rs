@@ -1,13 +1,7 @@
 use super::*;
 
 fn send(tap: &mut HistoryTap, frames: usize, sample: f32) {
-    if let Some((mut chunk, span)) = tap.begin(frames, 0.0, 120.0, Stamp::default()) {
-        let (first, last) = chunk.as_mut_slices();
-        first.fill([sample; 2]);
-        last.fill([sample; 2]);
-        chunk.commit_all();
-        span.commit();
-    }
+    tap.capture(&vec![[sample; 2]; frames], 0.0, 120.0, Stamp::default());
     tap.finish();
 }
 
@@ -44,13 +38,16 @@ fn trailing_drops_are_silence_even_if_play_stops_before_the_next_drain() {
     let window = history.window(30.0).unwrap();
     assert_eq!(&window.samples[..10], &[[1.0; 2]; 10]);
     assert_eq!(&window.samples[10..], &[[0.0; 2]; 7]);
-    assert_eq!(window.segments[1].cause, Cause::Gap);
+    assert_eq!(window.segments[1].cause, Some(Cause::Gap));
     assert_eq!(window.segments[1].frames, 7);
     send(&mut tap, 3, 3.0);
     let window = history.window(30.0).unwrap();
     assert_eq!(&window.samples[17..], &[[3.0; 2]; 3]);
     assert_eq!(window.segments[1].frames, 7);
     assert_eq!(window.segments[2].first, 17);
+    assert_eq!(window.segments[2].cause, Some(Cause::Gap));
+    assert!(window.segments[1].missing);
+    assert!(!window.segments[2].missing);
 }
 
 #[test]

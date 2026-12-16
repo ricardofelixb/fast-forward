@@ -23,6 +23,7 @@ use crate::{
     audio::{AudioOptions, AudioOutput, AudioStatus},
     controller::ControllerStatus,
     edits::{execute_batch_with, execute_edit_with},
+    history::Window,
     input::{Capture, InputBackend, InputReader, InputStatus, cpal_input},
     live::{
         Assignments, EngineInput, LiveEngine, PluginCapture, TransportCommand, TransportStatus,
@@ -161,6 +162,11 @@ enum Message {
         Option<u64>,
         mpsc::SyncSender<Result<Snapshot, RequestError>>,
     ),
+    History(
+        f64,
+        Option<u64>,
+        mpsc::SyncSender<Result<(Status, Window), RequestError>>,
+    ),
     AttachInput(String, mpsc::SyncSender<Result<InputReader, RequestError>>),
     AttachMidi(mpsc::SyncSender<MidiRouter>),
 }
@@ -249,7 +255,7 @@ impl Session {
             backend,
             true,
             |project, options, meters, eq_tap, path| {
-                let (engine, input) = LiveEngine::new_with_plugins(
+                let (engine, mut input) = LiveEngine::new_with_plugins(
                     project,
                     ff_dsp::SAMPLE_RATE,
                     meters,
@@ -261,6 +267,11 @@ impl Session {
                     "disabled by --no-audio"
                 } else {
                     "simulated output"
+                };
+                let engine = if options.no_audio {
+                    engine
+                } else {
+                    engine.with_history(&mut input)
                 };
                 Ok((AudioOutput::silent(engine, options.buffer, reason)?, input))
             },
@@ -380,6 +391,9 @@ impl Session {
                 }
                 Ok(Message::SoundSnapshot(generation, reply)) => {
                     let _sent = reply.send(self.sound_snapshot(generation));
+                }
+                Ok(Message::History(seconds, generation, reply)) => {
+                    let _sent = reply.send(self.history_window(seconds, generation));
                 }
                 Ok(Message::AttachInput(track, respond)) => {
                     let project = audition_project(&self.document, self.ab.as_ref());
@@ -522,6 +536,7 @@ impl Session {
             self.engine.update_prepared(
                 audition_project(&self.document, self.ab.as_ref()),
                 assignments,
+                self.playback_stamp(),
             );
         }
     }
@@ -602,6 +617,31 @@ impl Session {
             .status
             .dirty
             != self.dirty()
+    }
+
+    fn history_window(
+        &mut self,
+        seconds: f64,
+        generation: Option<u64>,
+    ) -> Result<(Status, Window), RequestError> {
+        if generation.is_some_and(|expected| expected != self.load_generation) {
+            return Err(project_changed());
+        }
+        let history = self.engine.history.as_mut().ok_or_else(|| {
+            RequestError::new(
+                "listen_no_history",
+                "This session has no audio output, so nothing was captured.",
+                "Start fast-forward serve without --no-audio.",
+            )
+        })?;
+        let window = history.window(seconds).ok_or_else(|| {
+            RequestError::new(
+                "listen_no_history",
+                "Nothing has played since the session started or the project was opened.",
+                "Play the song, then run fast-forward listen --last 30.",
+            )
+        })?;
+        Ok((self.status(), window))
     }
 
     fn sound_snapshot(&mut self, generation: Option<u64>) -> Result<Snapshot, RequestError> {
@@ -718,6 +758,9 @@ impl Session {
                         "Check the output device or try a different buffer size.",
                     )
                 })?;
+                if let Some(history) = &mut self.engine.history {
+                    history.invalidate();
+                }
                 return Ok(json!(audio));
             }
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
@@ -1711,6 +1754,37 @@ impl SessionHandle {
     }
 
     fn sound_query(&self, command: &Command, generation: Option<u64>) -> Reply {
+        if let Command::Listen {
+            last: Some(seconds),
+            out,
+            ..
+        } = command
+        {
+            let (send, receive) = mpsc::sync_channel(0);
+            let result = command
+                .validate()
+                .map_err(RequestError::from)
+                .and_then(|()| {
+                    self.send
+                        .send(Message::History(*seconds, generation, send))
+                        .map_err(|_closed| session_closed())?;
+                    receive.recv().map_err(|_closed| session_closed())?
+                });
+            let (revision, result) = match result {
+                Ok((status, window)) => (
+                    status.revision,
+                    query::listen::captured(&window, &status, *seconds, out.as_deref())
+                        .map_err(RequestError::from),
+                ),
+                Err(error) => (self.view().status.revision, Err(error)),
+            };
+            return Reply {
+                revision,
+                result,
+                soloed: None,
+                limiter: None,
+            };
+        }
         let (send, receive) = mpsc::sync_channel(0);
         let snapshot = self
             .send

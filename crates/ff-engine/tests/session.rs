@@ -60,7 +60,10 @@ fn listen_history_survives_wav_consumption_and_stop_but_not_open() {
     assert_eq!(listen().unwrap_err().code, "listen_no_history");
     let until = |beat| {
         let deadline = Instant::now() + Duration::from_secs(5);
-        while session.status().transport.position < beat {
+        loop {
+            if session.status().transport.position >= beat {
+                break;
+            }
             assert!(
                 Instant::now() < deadline,
                 "transport did not reach beat {beat}"

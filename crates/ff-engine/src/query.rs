@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub use self::fundamental::pitch_summary;
-pub use self::listen::ordered_listen;
+pub use self::listen::{listen_live_only, ordered_listen};
 use self::plugin_target::Target;
 pub use self::scale::{scale_match_summary, scale_summary};
 

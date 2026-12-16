@@ -4,13 +4,13 @@ use std::{
     collections::VecDeque,
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst},
     },
     time::{Duration, Instant},
 };
 
 use ff_core::AbSide;
-use rtrb::{Consumer, Producer, RingBuffer, chunks::WriteChunk};
+use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 
 #[cfg(test)]
@@ -50,7 +50,8 @@ pub(crate) struct Span {
     pub(crate) tempo: f64,
     pub(crate) beats_per_frame: f64,
     pub(crate) stamp: Stamp,
-    pub(crate) cause: Cause,
+    pub(crate) cause: Option<Cause>,
+    pub(crate) missing: bool,
 }
 
 impl Span {
@@ -76,8 +77,9 @@ impl Span {
 #[derive(Debug, Default)]
 struct Progress {
     version: AtomicU64,
-    end: AtomicU64,
-    reset_at: AtomicU64,
+    copied: AtomicUsize,
+    dropped: AtomicUsize,
+    reset_at: AtomicUsize,
     generation: AtomicU64,
     nanos: AtomicU64,
 }
@@ -85,10 +87,11 @@ struct Progress {
 #[derive(Debug)]
 pub(crate) struct HistoryTap {
     samples: Producer<[f32; 2]>,
-    spans: Producer<Descriptor>,
+    spans: Producer<Span>,
     progress: Arc<Progress>,
     epoch: Instant,
     end: usize,
+    dropped: usize,
     published: usize,
     rate: u32,
     reset_at: usize,
@@ -100,7 +103,7 @@ pub(crate) struct HistoryTap {
 #[derive(Debug)]
 pub(crate) struct MasterHistory {
     samples: Consumer<[f32; 2]>,
-    spans: Consumer<Descriptor>,
+    spans: Consumer<Span>,
     progress: Arc<Progress>,
     epoch: Instant,
     rate: u32,
@@ -133,6 +136,7 @@ pub(crate) fn channel(rate: u32) -> (HistoryTap, MasterHistory) {
             progress: Arc::clone(&progress),
             epoch,
             end: 0,
+            dropped: 0,
             published: 0,
             rate,
             reset_at: 0,
@@ -167,50 +171,41 @@ impl HistoryTap {
     }
 
     pub(crate) fn split(&mut self, cause: Cause) {
-        if self.next != Some(Cause::Play) || cause == Cause::Play {
+        // Coincident boundaries have no audio between them. Prefer the transport command.
+        if !matches!(
+            (self.next, cause),
+            (Some(Cause::Play), _) | (Some(Cause::Seek), Cause::Loop)
+        ) {
             self.next = Some(cause);
         }
     }
 
-    pub(crate) fn begin(
-        &mut self,
-        frames: usize,
-        beat: f64,
-        tempo: f64,
-        stamp: Stamp,
-    ) -> Option<(WriteChunk<'_, [f32; 2]>, PendingSpan<'_>)> {
+    pub(crate) fn capture(&mut self, samples: &[[f32; 2]], beat: f64, tempo: f64, stamp: Stamp) {
         let first = self.end;
-        self.end += frames;
+        self.end += samples.len();
+        if self.spans.is_full() || self.samples.push_entire_slice(samples).is_err() {
+            self.dropped += samples.len();
+            return;
+        }
         let changed = match self.prior.replace((stamp, tempo)) {
             Some((_, old_tempo)) if old_tempo.to_bits() != tempo.to_bits() => Some(Cause::Tempo),
             Some((old, _)) if old.ab != stamp.ab => Some(Cause::Ab),
             Some((old, _)) if old.revision != stamp.revision => Some(Cause::Edit),
             _ => None,
         };
-        if self.spans.is_full() {
-            return None;
-        }
-        let chunk = self.samples.write_chunk(frames).ok()?;
-        let boundary = self.next.take().or(changed);
-        let span = Span {
-            first,
-            frames,
-            beat,
-            tempo,
-            beats_per_frame: tempo / 60.0 / f64::from(self.rate),
-            stamp,
-            cause: boundary.unwrap_or(Cause::Play),
-        };
-        Some((
-            chunk,
-            PendingSpan(
-                &mut self.spans,
-                Descriptor {
-                    span,
-                    boundary: boundary.is_some(),
-                },
-            ),
-        ))
+        let cause = self.next.take().or(changed);
+        self.spans
+            .push(Span {
+                first,
+                frames: samples.len(),
+                beat,
+                tempo,
+                beats_per_frame: tempo / 60.0 / f64::from(self.rate),
+                stamp,
+                cause,
+                missing: false,
+            })
+            .expect("only this producer fills checked descriptor slots");
     }
 
     pub(crate) fn finish(&mut self) {
@@ -222,33 +217,16 @@ impl HistoryTap {
     fn publish(&mut self) {
         let shared = &self.progress;
         shared.version.fetch_add(1, SeqCst);
-        shared.reset_at.store(self.reset_at as u64, SeqCst);
+        shared.reset_at.store(self.reset_at, SeqCst);
         shared.generation.store(self.generation, SeqCst);
-        shared.end.store(self.end as u64, SeqCst);
+        shared.copied.store(self.end - self.dropped, SeqCst);
+        shared.dropped.store(self.dropped, SeqCst);
         shared.nanos.store(
             u64::try_from(self.epoch.elapsed().as_nanos()).unwrap_or(u64::MAX),
             SeqCst,
         );
         shared.version.fetch_add(1, SeqCst);
         self.published = self.end;
-    }
-}
-
-// The callback commits the audio slots first, then publishes their descriptor.
-// Continuations have no cause until the owner merges them into a segment.
-#[derive(Clone, Copy, Debug)]
-struct Descriptor {
-    span: Span,
-    boundary: bool,
-}
-
-pub(crate) struct PendingSpan<'a>(&'a mut Producer<Descriptor>, Descriptor);
-
-impl PendingSpan<'_> {
-    pub(crate) fn commit(self) {
-        self.0
-            .push(self.1)
-            .expect("the only producer reserved a descriptor");
     }
 }
 
@@ -259,13 +237,15 @@ impl MasterHistory {
 
     pub(crate) fn drain(&mut self) {
         let version = self.progress.version.load(SeqCst);
-        let end = index(self.progress.end.load(SeqCst));
-        let reset_at = index(self.progress.reset_at.load(SeqCst));
+        let copied = self.progress.copied.load(SeqCst);
+        let dropped = self.progress.dropped.load(SeqCst);
+        let reset_at = self.progress.reset_at.load(SeqCst);
         let generation = self.progress.generation.load(SeqCst);
         let nanos = self.progress.nanos.load(SeqCst);
-        if version % 2 != 0 || version != self.progress.version.load(SeqCst) {
+        if !version.is_multiple_of(2) || version != self.progress.version.load(SeqCst) {
             return;
         }
+        let end = copied + dropped;
         if generation != self.generation {
             self.generation = generation;
             self.segments.clear();
@@ -273,7 +253,7 @@ impl MasterHistory {
             self.reset_at = reset_at;
         }
         let start = end.saturating_sub(self.ring.len()).max(reset_at);
-        while let Ok(&Descriptor { span, boundary }) = self.spans.peek() {
+        while let Ok(&span) = self.spans.peek() {
             if span.end() > end {
                 break;
             }
@@ -296,7 +276,7 @@ impl MasterHistory {
                 saved.first,
                 chunk.into_iter().skip(saved.first - span.first),
             );
-            self.push(saved, !boundary);
+            self.push(saved);
         }
         self.gap(end, None, start);
         while self
@@ -318,36 +298,46 @@ impl MasterHistory {
             return;
         }
         let prior = self.segments.back().copied();
-        let mut gap = prior.or(next).unwrap_or(Span {
+        let mut gap = prior.or(next).unwrap_or_else(|| Span {
             first,
             frames: 0,
             beat: 0.0,
             tempo: 0.0,
             beats_per_frame: 0.0,
             stamp: Stamp::default(),
-            cause: Cause::Gap,
+            cause: Some(Cause::Gap),
+            missing: true,
         });
         gap.beat = prior.map_or(gap.beat, |span| span.beat_at(first - span.first));
         gap.first = first;
         gap.frames = to - first;
-        gap.cause = Cause::Gap;
+        gap.cause = Some(Cause::Gap);
+        gap.missing = true;
         store(
             &mut self.ring,
             first,
             std::iter::repeat_n([0.0; 2], gap.frames),
         );
-        self.push(gap, false);
+        self.push(gap);
     }
 
-    fn push(&mut self, span: Span, continuation: bool) {
+    fn push(&mut self, mut span: Span) {
         self.end = span.end();
         if let Some(last) = self.segments.back_mut()
             && last.end() == span.first
-            && ((span.cause == Cause::Gap && last.cause == Cause::Gap)
-                || (continuation && last.cause != Cause::Gap))
+            && (span.cause.is_none() || span.missing)
+            && span.missing == last.missing
         {
             last.frames += span.frames;
         } else {
+            // If there was no transport change, recovery is a gap boundary, not a new play.
+            span.cause.get_or_insert_with(|| {
+                if self.segments.back().is_some_and(|last| last.missing) {
+                    Cause::Gap
+                } else {
+                    Cause::Play
+                }
+            });
             self.segments.push_back(span);
         }
     }
@@ -382,10 +372,6 @@ impl MasterHistory {
                 .collect(),
         })
     }
-}
-
-fn index(frame: u64) -> usize {
-    usize::try_from(frame).expect("frame indices were published from usize")
 }
 
 fn store(ring: &mut [[f32; 2]], start: usize, samples: impl Iterator<Item = [f32; 2]>) {

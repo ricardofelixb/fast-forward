@@ -69,6 +69,7 @@ struct Commit {
 struct Snapshot {
     project: Project,
     pool: AudioPool,
+    stamp: Stamp,
 }
 
 // These handles belong to one staged document transition, not a global cache.
@@ -77,6 +78,7 @@ pub(crate) type Assignments = BTreeMap<TrackKey, (String, PreparedHosted)>;
 #[derive(Debug)]
 enum Pending {
     Control(Message),
+    Stamp(Stamp),
     Update(Arc<Snapshot>, Option<(TrackKey, Commit)>, Assignments),
     Reset(Arc<Snapshot>, u64),
 }
@@ -162,7 +164,8 @@ pub struct EngineInput {
     prepared: Prepared,
     audition_waiting: Option<Audition>,
     audition_in_flight: bool,
-    audition_trim_db: f64,
+    desired_stamp: Stamp,
+    sent_stamp: Stamp,
     sequence: u64,
     rate: u32,
     playhead: Arc<Playhead>,
@@ -261,6 +264,7 @@ impl LiveEngine {
         let snapshot = Arc::new(Snapshot {
             project: project.clone(),
             pool: audio_cache.sync(project, rate),
+            stamp: Stamp::default(),
         });
         let (send, receive) = RingBuffer::new(128);
         let (retire, retired) = RingBuffer::new(128);
@@ -311,7 +315,8 @@ impl LiveEngine {
                 prepared: Prepared::default(),
                 audition_waiting: None,
                 audition_in_flight: false,
-                audition_trim_db: 0.0,
+                desired_stamp: Stamp::default(),
+                sent_stamp: Stamp::default(),
                 sequence: 0,
                 rate,
                 playhead,
@@ -384,18 +389,7 @@ impl LiveEngine {
             }
             let (span, rest) = stereo.split_at_mut(len);
             stereo = rest;
-            let mut capture = self
-                .history
-                .as_mut()
-                .filter(|_| playing && self.count_in.is_none())
-                .and_then(|tap| {
-                    let time = transport.block_time(transport.frame);
-                    tap.begin(len, time.beat, time.tempo, self.playback_stamp)
-                });
-            let mut slots = capture.as_mut().map(|(chunk, _)| {
-                let (first, second) = chunk.as_mut_slices();
-                first.iter_mut().chain(second)
-            });
+            let origin = transport.frame;
             self.plugin_overloads += self.state.mixer.refill_hosted(
                 len,
                 transport.project_frame(),
@@ -410,22 +404,24 @@ impl LiveEngine {
                     self.state.transport.project_frame(),
                     self.state.transport.block_time(self.state.transport.frame),
                 );
-                Self::trim_audition(&mut self.audition_gain, frame);
-                if let Some(slot) = slots.as_mut().and_then(Iterator::next) {
-                    *slot = *frame;
-                }
-                if let Some(count_in) = &mut self.count_in {
-                    count_in.mix(frame);
-                } else if playing && self.metronome.playback {
-                    self.click.mix(clock, self.state.transport.frame, frame);
-                }
+                self.trim_audition(frame);
                 self.state.transport.advance();
             }
-            if let Some((chunk, descriptor)) = capture.take() {
-                chunk.commit_all();
-                descriptor.commit();
+            if let Some(count_in) = &mut self.count_in {
+                for frame in span {
+                    count_in.mix(frame);
+                }
+            } else if playing {
+                if let Some(history) = &mut self.history {
+                    let time = self.state.transport.block_time(origin);
+                    history.capture(span, time.beat, time.tempo, self.playback_stamp);
+                }
+                if self.metronome.playback {
+                    for (offset, frame) in span.iter_mut().enumerate() {
+                        self.click.mix(clock, origin + offset, frame);
+                    }
+                }
             }
-            drop(capture);
             self.wrap();
             if self.count_in.as_ref().is_some_and(CountIn::finished) {
                 self.count_in = None;
@@ -458,8 +454,11 @@ impl LiveEngine {
         clippy::cast_possible_truncation,
         reason = "the bounded gain is applied to f32 samples"
     )]
-    fn trim_audition(trim: &mut Ramp<1>, frame: &mut [f32; 2]) {
-        let [gain] = trim.step().unwrap_or_else(|| trim.current());
+    fn trim_audition(&mut self, frame: &mut [f32; 2]) {
+        let [gain] = self
+            .audition_gain
+            .step()
+            .unwrap_or_else(|| self.audition_gain.current());
         for sample in frame {
             *sample *= gain as f32;
         }
@@ -1236,6 +1235,7 @@ impl EngineInput {
                 self.push(Message::DiscardPreview(pass.serials));
                 return Err(error);
             }
+            self.desired_stamp.revision = document.revision();
             self.update_with_commit(
                 document.project(),
                 Some((
@@ -1270,7 +1270,7 @@ impl EngineInput {
             history.invalidate();
         }
         self.audition_waiting = None;
-        self.audition_trim_db = 0.0;
+        self.desired_stamp = Stamp::default();
         self.finish_recording();
         let snapshot = self.snapshot(project);
         self.pending
@@ -1285,10 +1285,16 @@ impl EngineInput {
 
     /// Queues changes within the current document. Use [`Self::reset`] for a newly opened project.
     pub fn update(&mut self, project: &Project) {
-        self.update_prepared(project, Assignments::new());
+        self.update_with_commit(project, None, Assignments::new());
     }
 
-    pub(crate) fn update_prepared(&mut self, project: &Project, assignments: Assignments) {
+    pub(crate) fn update_prepared(
+        &mut self,
+        project: &Project,
+        assignments: Assignments,
+        stamp: Stamp,
+    ) {
+        self.desired_stamp = stamp;
         self.update_with_commit(project, None, assignments);
     }
 
@@ -1380,6 +1386,7 @@ impl EngineInput {
         self.desired = Arc::new(Snapshot {
             project: project.clone(),
             pool: self.audio_cache.sync(project, self.rate),
+            stamp: self.desired_stamp,
         });
         Arc::clone(&self.desired)
     }
@@ -1448,6 +1455,9 @@ impl EngineInput {
                 .messages
                 .push_back(Message::DiscardPreview(commit.serials));
         }
+        if let Some(message) = self.prepare_stamp(snapshot.stamp) {
+            self.prepared.messages.push_back(message);
+        }
         if self.prepared.awaiting_fence {
             self.prepared.messages.push_back(Message::UpdateFence);
         }
@@ -1478,6 +1488,7 @@ impl EngineInput {
         ));
         self.prepared.messages.push_back(Message::UpdateFence);
         self.prepared.awaiting_fence = true;
+        self.sent_stamp = Stamp::default();
         self.sent = snapshot;
     }
 
@@ -1848,12 +1859,20 @@ impl EngineInput {
             // Only one batch transferring track instruments can be outstanding.
             // Waiting snapshots contain no compiled maps to retire or fade through.
             if self.prepared.awaiting_fence
-                && !matches!(self.pending.front(), Some(Pending::Control(_)))
+                && !matches!(
+                    self.pending.front(),
+                    Some(Pending::Control(_) | Pending::Stamp(_))
+                )
             {
                 return None;
             }
             match self.pending.pop_front()? {
                 Pending::Control(message) => return Some(message),
+                Pending::Stamp(stamp) => {
+                    if let Some(message) = self.prepare_stamp(stamp) {
+                        return Some(message);
+                    }
+                }
                 Pending::Update(snapshot, committed, assignments) => {
                     self.prepare_update(snapshot, committed, assignments);
                 }
@@ -1878,15 +1897,30 @@ impl EngineInput {
         }
     }
 
-    pub(crate) fn set_audition_trim(&mut self, db: f64) {
-        if self.audition_trim_db.to_bits() != db.to_bits() {
-            self.audition_trim_db = db;
-            self.push(Message::PlaybackStamp(
-                Stamp::default(),
-                10.0_f64.powf(db / 20.0),
-                (self.rate / 100) as usize,
-            ));
+    pub(crate) fn set_playback_stamp(&mut self, stamp: Stamp) {
+        if self.desired_stamp != stamp {
+            self.desired_stamp = stamp;
+            self.pending.push_back(Pending::Stamp(stamp));
+            self.reclaim();
         }
+    }
+
+    fn prepare_stamp(&mut self, stamp: Stamp) -> Option<Message> {
+        let old = mem::replace(&mut self.sent_stamp, stamp);
+        if old == stamp {
+            return None;
+        }
+        let db = |stamp: Stamp| stamp.ab.and_then(|ab| ab.match_gain_db).unwrap_or(0.0);
+        let frames = if db(old).to_bits() == db(stamp).to_bits() {
+            0
+        } else {
+            (self.rate / 100).max(1) as usize
+        };
+        Some(Message::PlaybackStamp(
+            stamp,
+            10.0_f64.powf(db(stamp) / 20.0),
+            frames,
+        ))
     }
 
     fn push(&mut self, message: Message) {

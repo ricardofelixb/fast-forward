@@ -2,12 +2,17 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use ff_core::{AbSide, Command, CommandError, Project, Ticks, TrackKind};
-use ff_dsp::{AudioPool, Render, SAMPLE_RATE, frames};
+use ff_dsp::{AudioPool, Measurement, Render, SAMPLE_RATE, frames};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{render_pool, render_target, scoped_render_in};
-use crate::{Status, media, query_wav::encode_and_measure};
+use crate::{
+    Status,
+    history::{SECONDS, Window},
+    media,
+    query_wav::encode_and_measure,
+};
 
 #[derive(Deserialize, Serialize)]
 struct Report {
@@ -99,7 +104,85 @@ struct Measured {
 /// # Errors
 /// Returns an error if the value is not a listen reply.
 pub fn ordered_listen(reply: Value) -> Result<impl Serialize> {
-    Ok(serde_json::from_value::<Report>(reply)?)
+    #[derive(Serialize)]
+    #[serde(untagged)]
+    enum Ordered {
+        Render(Box<Report>),
+        History(Value),
+    }
+    Ok(if reply["source"] == "history" {
+        Ordered::History(reply)
+    } else {
+        Ordered::Render(Box::new(serde_json::from_value(reply)?))
+    })
+}
+
+/// Error shared by disk and live routes when no session can capture playback.
+pub fn listen_live_only() -> CommandError {
+    CommandError::new(
+        "listen_live_only",
+        "History needs a live session.",
+        "Start fast-forward serve, play the song, then run fast-forward listen --last 30.",
+    )
+}
+
+pub(crate) fn captured(
+    window: &Window,
+    live: &Status,
+    requested: f64,
+    out: Option<&str>,
+) -> Result<Value> {
+    let path = live.project_path.as_deref();
+    let file = destination(path, out)?;
+    let rate = window.rate;
+    let time = |frames: usize| frames as f64 / f64::from(rate);
+    let start = window
+        .segments
+        .first()
+        .context("history has no segments")?
+        .first;
+    let mut gaps = Vec::new();
+    let segments: Vec<_> = window
+        .segments
+        .iter()
+        .map(|span| {
+            let start_s = time(span.first - start);
+            let duration_s = time(span.frames);
+            if span.missing {
+                gaps.push(json!({"start_s":start_s, "duration_s":duration_s}));
+            }
+            json!({"start_s":start_s,"duration_s":duration_s,"cause":span.cause,
+            "from":position(span.beat),"to":position(span.beat_at(span.frames)),
+            "tempo_bpm":span.tempo,"revision":span.stamp.revision,"ab":span.stamp.ab})
+        })
+        .collect();
+    let len = window.samples.len();
+    let mut samples = window.samples.as_flattened();
+    let measured = encode_and_measure(
+        |buffer| {
+            let size = buffer.len().min(samples.len());
+            let (source, rest) = samples.split_at(size);
+            buffer[..size].copy_from_slice(source);
+            samples = rest;
+            Ok(size / 2)
+        },
+        &file,
+        rate,
+        len,
+    )
+    .with_context(|| format!("could not capture {}", file.display()))?;
+    let mut metrics = serde_json::to_value(measurement(&measured, None))?;
+    metrics["limiter_reduction_db"] = Value::Null;
+    let captured = time(len);
+    Ok(
+        json!({"source":"history", "capture":"master_post_ab_trim_pre_click",
+        "requested_s": requested, "captured_s":captured, "partial":captured < requested,
+        "history": {"generation":window.generation, "capacity_s":f64::from(SECONDS)},
+        "project":identity(path, Some(live)),
+        "transport":{"playing":live.transport.playing,"position":position(live.transport.position)},
+        "ended_ago_s":round(window.ended_ago_s, 10.0),"segments":segments,"gaps":gaps,
+        "audio":audio(&file, rate, measured.duration_s), "measured":metrics}),
+    )
 }
 
 pub(crate) fn read(
@@ -113,20 +196,20 @@ pub(crate) fn read(
         from,
         to,
         tail,
+        last,
         out,
     } = command
     else {
         unreachable!("listen query is dispatched only for Listen");
     };
     command.validate()?;
+    if last.is_some() {
+        return Err(listen_live_only().into());
+    }
     if let Some(track) = track {
         project.track(track)?;
     }
-    let file = std::path::absolute(
-        out.as_deref()
-            .context("listen requires a WAV destination")?,
-    )?;
-    render_target(path, &file)?;
+    let file = destination(path, out.as_deref())?;
     let pool = render_pool(project, path, SAMPLE_RATE)?;
     let (from, to, default, truncated) = bounds(project, &pool, track.as_deref(), *from, *to)?;
     let (render, scope) = scoped_render_in(
@@ -148,31 +231,13 @@ pub(crate) fn read(
     .with_context(|| format!("could not render {}", file.display()))?;
     let at = |beat: Ticks| frames(beat.beats() * (60.0 / project.tempo()), SAMPLE_RATE);
     let body = at(to).saturating_sub(at(from)) as f64 / f64::from(SAMPLE_RATE);
-    let db = |value: f64| round(value, 10.0);
     Ok(serde_json::to_value(Report {
         source: "render".into(),
         scope,
-        project: Identity {
-            file: path.map(|path| {
-                if live.is_some() || path.is_absolute() {
-                    media::file_name(path).into_owned()
-                } else {
-                    path.to_string_lossy().into_owned()
-                }
-            }),
-            live: live.is_some(),
-            revision: live.map(|status| status.revision),
-            dirty: live.map(|status| status.dirty),
-            ab: live
-                .and_then(|status| status.ab.as_ref())
-                .map(|ab| Audition {
-                    side: ab.side,
-                    title: ab.title.clone(),
-                }),
-        },
+        project: identity(path, live),
         range: Range {
-            from: position(from),
-            to: position(to),
+            from: position(from.beats()),
+            to: position(to.beats()),
             default,
             truncated,
         },
@@ -180,25 +245,64 @@ pub(crate) fn read(
         beats_per_bar: 4,
         tail_s: round((measured.duration_s - body).max(0.0), 1000.0),
         tracks: tracks(project, track.as_deref(), from, to),
-        audio: Audio {
-            file: file.display().to_string(),
-            mime_type: "audio/wav".into(),
-            rate: SAMPLE_RATE,
-            channels: 2,
-            bits: 16,
-            duration_s: round(measured.duration_s, 1000.0),
-        },
-        measured: Measured {
-            peak_dbfs: measured.peak_dbfs.map(db),
-            true_peak_dbtp: measured.true_peak_dbtp.map(db),
-            rms_dbfs: measured.rms_dbfs.map(db),
-            lufs: measured.lufs.map(db),
-            centroid_hz: measured.centroid_hz.map(|hz| round(hz, 10.0)),
-            clipped_samples: measured.clipped_samples,
-            limiter_reduction_db: track.is_none().then(|| db(-render.limiter_reduction_db())),
-            silent: measured.silent,
-        },
+        audio: audio(&file, SAMPLE_RATE, measured.duration_s),
+        measured: measurement(
+            &measured,
+            track.is_none().then(|| -render.limiter_reduction_db()),
+        ),
     })?)
+}
+
+fn destination(path: Option<&Path>, out: Option<&str>) -> Result<std::path::PathBuf> {
+    let file = std::path::absolute(out.context("listen requires a WAV destination")?)?;
+    render_target(path, &file)?;
+    Ok(file)
+}
+
+fn identity(path: Option<&Path>, live: Option<&Status>) -> Identity {
+    Identity {
+        file: path.map(|path| {
+            if live.is_some() || path.is_absolute() {
+                media::file_name(path).into_owned()
+            } else {
+                path.to_string_lossy().into_owned()
+            }
+        }),
+        live: live.is_some(),
+        revision: live.map(|status| status.revision),
+        dirty: live.map(|status| status.dirty),
+        ab: live
+            .and_then(|status| status.ab.as_ref())
+            .map(|ab| Audition {
+                side: ab.side,
+                title: ab.title.clone(),
+            }),
+    }
+}
+
+fn audio(file: &Path, rate: u32, duration: f64) -> Audio {
+    Audio {
+        file: file.display().to_string(),
+        mime_type: "audio/wav".into(),
+        rate,
+        channels: 2,
+        bits: 16,
+        duration_s: round(duration, 1000.0),
+    }
+}
+
+fn measurement(measured: &Measurement, limiter: Option<f64>) -> Measured {
+    let rounded = |value| round(value, 10.0);
+    Measured {
+        peak_dbfs: measured.peak_dbfs.map(rounded),
+        true_peak_dbtp: measured.true_peak_dbtp.map(rounded),
+        rms_dbfs: measured.rms_dbfs.map(rounded),
+        lufs: measured.lufs.map(rounded),
+        centroid_hz: measured.centroid_hz.map(rounded),
+        clipped_samples: measured.clipped_samples,
+        limiter_reduction_db: limiter.map(rounded),
+        silent: measured.silent,
+    }
 }
 
 fn bounds(
@@ -329,9 +433,8 @@ fn round(value: f64, scale: f64) -> f64 {
     clippy::cast_sign_loss,
     reason = "validated song beats give a nonnegative bar index that fits u64"
 )]
-fn position(tick: Ticks) -> Position {
+fn position(beat: f64) -> Position {
     let bar = Ticks::BAR.beats();
-    let beat = tick.beats();
     Position {
         beat: round(beat, 1000.0),
         bar: (beat / bar).floor() as u64 + 1,

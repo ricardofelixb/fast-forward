@@ -43,7 +43,7 @@ fn history_maps_each_frame_in_the_latest_thirty_seconds_across_loops() {
     let mut frame = 15 * rate as usize;
     assert_eq!(window.segments.len(), 16);
     for span in &window.segments {
-        assert_eq!(span.cause, super::Cause::Loop);
+        assert_eq!(span.cause, Some(super::Cause::Loop));
         for offset in 0..span.frames {
             let expected = ((frame + offset) % (2 * rate as usize)) as f64 * 2.0 / f64::from(rate);
             assert!((span.beat_at(offset) - expected).abs() < 1e-10);
@@ -54,9 +54,89 @@ fn history_maps_each_frame_in_the_latest_thirty_seconds_across_loops() {
 }
 
 #[test]
+fn history_captures_neither_count_in_nor_click() {
+    let doc = audition_tone("timing aids");
+    let capture = |count_in| {
+        let (engine, mut input) = LiveEngine::new(doc.project(), 8_000, Arc::default());
+        let mut engine = engine.with_history(&mut input);
+        let mut block = [0.0; 128];
+        if count_in {
+            input.count_in(true);
+            input.click(true);
+            assert!(input.record());
+            let mut heard_click = false;
+            for _ in 0..250 {
+                engine.process(&mut block);
+                heard_click |= block.iter().any(|&sample| sample != 0.0);
+            }
+            assert!(heard_click);
+            assert!(input.history.as_mut().unwrap().window(30.0).is_none());
+        } else {
+            input.transport(super::TransportCommand::Play);
+        }
+        for _ in 0..20 {
+            engine.process(&mut block);
+        }
+        let captured = input.history.as_mut().unwrap().window(30.0).unwrap();
+        assert_eq!(captured.samples.len(), 20 * 64);
+        captured.samples
+    };
+    let dry = capture(false);
+    assert!(dry.iter().flatten().any(|&sample| sample.abs() > 0.1));
+    assert_eq!(dry, capture(true));
+}
+
+#[test]
+fn history_splits_seek_tempo_and_restart_without_kept_stop_frames() {
+    use super::{Cause, TransportCommand};
+    let mut doc = audition_tone("controls");
+    let (engine, mut input) = LiveEngine::new(doc.project(), 8_000, Arc::default());
+    let mut engine = engine.with_history(&mut input);
+    let mut block = [0.0; 128];
+    input.transport(TransportCommand::Play);
+    engine.process(&mut block);
+    input.transport(TransportCommand::Seek(
+        ff_core::Ticks::try_from(8.0).unwrap(),
+    ));
+    engine.process(&mut block);
+    doc.execute(Command::TempoSet { bpm: 90.0 }).unwrap();
+    input.update(doc.project());
+    engine.process(&mut block);
+    input.transport(TransportCommand::Stop);
+    engine.process(&mut block);
+    engine.process(&mut block);
+    input.transport(TransportCommand::Play);
+    engine.process(&mut block);
+    let captured = input.history.as_mut().unwrap().window(30.0).unwrap();
+    assert_eq!(captured.samples.len(), 4 * 64);
+    assert_eq!(captured.segments.len(), 4);
+    for (segment, (cause, beat, bpm)) in captured.segments.iter().zip([
+        (Cause::Play, 0.0, 120.0),
+        (Cause::Seek, 8.0, 120.0),
+        (Cause::Tempo, 8.016, 90.0),
+        (Cause::Play, 8.028, 90.0),
+    ]) {
+        assert_eq!(segment.cause, Some(cause));
+        assert!((segment.beat - beat).abs() < 1e-12);
+        assert!((segment.tempo - bpm).abs() < 1e-12);
+    }
+}
+
+fn stamp(db: f64) -> super::Stamp {
+    super::Stamp {
+        revision: 0,
+        ab: Some(crate::history::Ab {
+            side: ff_core::AbSide::B,
+            match_gain_db: Some(db),
+        }),
+    }
+}
+
+#[test]
 fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
     let doc = audition_tone("audition");
-    let (mut engine, mut input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
+    let (engine, mut input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
+    let mut engine = engine.with_history(&mut input);
     let (mut dry, mut dry_input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
     input.transport(super::TransportCommand::Play);
     dry_input.transport(super::TransportCommand::Play);
@@ -65,7 +145,7 @@ fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
     engine.process(out);
     dry.process(reference);
     for (db, from, to) in [(-6.0, 1.0, 0.501_187), (0.0, 0.501_187, 1.0)] {
-        input.set_audition_trim(db);
+        input.set_playback_stamp(stamp(db));
         engine.process(out);
         dry.process(reference);
         for (i, (sample, dry_sample)) in out.iter().zip(reference.iter()).enumerate() {
@@ -74,6 +154,13 @@ fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
             let expected = dry_sample * (from + fraction * (to - from));
             assert!((sample - expected).abs() < 0.000_01);
         }
+    }
+    let captured = input.history.as_mut().unwrap().window(30.0).unwrap();
+    assert_eq!(&captured.samples[1024..], out.as_chunks::<2>().0);
+    assert_eq!(captured.segments.len(), 3);
+    for (segment, gain) in captured.segments[1..].iter().zip([-6.0, 0.0]) {
+        assert_eq!(segment.cause, Some(super::Cause::Ab));
+        assert_eq!(segment.stamp, stamp(gain));
     }
 }
 
@@ -85,7 +172,7 @@ fn opening_a_song_clears_the_previous_audition_trim() {
     let (mut dry, mut dry_input) = LiveEngine::new(first.project(), 48_000, Arc::default());
     let mut out = [0.0; 1024];
     let mut reference = [0.0; 1024];
-    input.set_audition_trim(-12.0);
+    input.set_playback_stamp(stamp(-12.0));
     engine.process(&mut out);
 
     for input in [&mut input, &mut dry_input] {
@@ -103,7 +190,7 @@ fn opening_a_song_clears_the_previous_audition_trim() {
     );
 
     // The same trim must be accepted again for a new comparison.
-    input.set_audition_trim(-12.0);
+    input.set_playback_stamp(stamp(-12.0));
     engine.process(&mut out);
     dry.process(&mut reference);
     assert!((out[1023] - reference[1023] * 0.251_188_64).abs() < 0.000_01);

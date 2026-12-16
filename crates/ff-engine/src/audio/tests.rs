@@ -26,6 +26,7 @@ fn reopen_preserves_playback_on_refusal_and_hands_it_over_on_success() {
     }
 
     let (engine, mut input) = LiveEngine::new(&Project::new("test"), 48_000, Arc::default());
+    let engine = engine.with_history(&mut input);
     let callback = Arc::new(Mutex::new(None));
     let replacement = Arc::new(Mutex::new(None));
     let host_callback = Arc::clone(&callback);
@@ -111,4 +112,7 @@ fn reopen_preserves_playback_on_refusal_and_hands_it_over_on_success() {
     });
     assert!(input.status().playing);
     assert!(input.status().position > after.position);
+    let history = input.history.as_mut().unwrap().window(30.0).unwrap();
+    assert_eq!(history.generation, 1);
+    assert_eq!(history.samples.len(), 384);
 }
