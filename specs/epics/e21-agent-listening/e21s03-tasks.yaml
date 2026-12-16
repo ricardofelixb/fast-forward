@@ -13,19 +13,19 @@ tasks:
     verify: "cargo nextest run -p ff-dsp --locked --test speech_onset"
   - id: 2
     description: "Add `Capture::attach_channel` sharing the single-reader rule without a track route, stamp input spans and history spans with their callback `Instant` without allocating, and give Hum and cues hints that name the other's disable command."
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [input, realtime]}
     verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test input_feed --test input_realtime --test input_channel --test hum --test hum_route --test realtime"
   - id: 3
     description: "Run the detector in the session owner (2 ms polls while on), map onsets to heard history frames and beats with uncertainty, apply the bleed guard, selection, cap and expiry rules, keep no mic samples, and answer `cue enable|disable|list` and `listen --cue`. Cover timing, bleed, boundaries, expiry, coexistence and privacy in crates/ff-engine/tests/cue.rs with FakeInput and an injected clock."
-    status: failing
+    status: passing
     risk: P0
     allure: {severity: blocker, categories: [session, privacy]}
     verify: "cargo nextest run -p ff-engine --locked --test cue --test hum --test realtime"
   - id: 4
     description: "Register the cue commands as live-only, print their replies, add crates/ff-cli/tests/cue.rs, update commands.md within budget and listening.md (opt-in with consent, headphones, captured history, manual beats fallback), and review snapshots."
-    status: failing
+    status: passing
     risk: P2
     allure: {severity: normal, categories: [cli, skill]}
     verify: "cargo nextest run -p ff-cli --locked --test cue --test input_feed --test listen && cargo nextest run -p ff-cli --no-default-features --locked --test cue && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-dsp -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings"
