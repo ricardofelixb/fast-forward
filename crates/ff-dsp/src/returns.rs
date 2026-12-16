@@ -12,7 +12,7 @@ use crate::{
     master::volume_gain,
     meter::{Peak, StageId},
     ramp::Ramp,
-    strip::pan_gains,
+    strip::{MixerLanes, linear_value, mixer_lanes, pan_gains},
 };
 
 #[derive(Debug)]
@@ -21,15 +21,42 @@ pub(crate) struct ReturnMixer {
     pub(crate) chain_input: Peak,
     pub(crate) effects: EffectChain,
     gain: Ramp<2>,
+    pub(crate) fader: ReturnFader,
     pub(crate) peak: Peak,
 }
 
-pub(crate) fn return_gains(ret: &Return) -> Stereo {
-    if ret.muted() {
-        [0.0; 2]
-    } else {
-        let gain = volume_gain(ret.volume_db());
-        pan_gains(ret.pan()).map(|pan| pan * gain)
+#[derive(Debug, PartialEq)]
+pub(crate) struct ReturnFader {
+    volume: f64,
+    pan: f64,
+    mute: bool,
+    lanes: MixerLanes,
+}
+
+impl ReturnFader {
+    pub(crate) fn new(ret: &Return) -> Self {
+        Self {
+            volume: ret.volume_db(),
+            pan: ret.pan(),
+            mute: ret.muted(),
+            lanes: mixer_lanes(ControlOwner::Return(ret), "pan"),
+        }
+    }
+
+    fn gains(&self, time: Option<AutomationFrame>) -> Stereo {
+        if self.mute {
+            return [0.0; 2];
+        }
+        let [volume, pan] = [self.volume, self.pan];
+        let [volume, pan] = match time {
+            Some(time) => std::array::from_fn(|i| {
+                self.lanes[i]
+                    .as_deref()
+                    .map_or([volume, pan][i], |lane| linear_value(lane, time))
+            }),
+            None => [volume, pan],
+        };
+        pan_gains(pan).map(|pan| pan * volume_gain(volume))
     }
 }
 
@@ -39,6 +66,7 @@ impl ReturnMixer {
     }
 
     pub(crate) fn for_layout(ret: &Return, old: Option<&Return>, rate: u32) -> Self {
+        let fader = ReturnFader::new(ret);
         Self {
             input: [0.0; 2],
             chain_input: Peak::default(),
@@ -47,7 +75,8 @@ impl ReturnMixer {
                 old.map(Return::effects),
                 rate,
             ),
-            gain: Ramp::new(return_gains(ret).map(f64::from)),
+            gain: Ramp::new(fader.gains(None).map(f64::from)),
+            fader,
             peak: Peak::new(ret.id(), 'r'),
         }
     }
@@ -57,8 +86,9 @@ impl ReturnMixer {
         self.input[1] += right * gain;
     }
 
-    pub(crate) fn set_gain(&mut self, gain: Stereo, frames: usize) {
-        self.gain.set(gain.map(f64::from), frames);
+    pub(crate) fn swap_fader(&mut self, fader: &mut ReturnFader, frames: usize) {
+        self.gain.set(fader.gains(None).map(f64::from), frames);
+        mem::swap(&mut self.fader, fader);
     }
 
     #[expect(
@@ -77,7 +107,11 @@ impl ReturnMixer {
         }
         let frame = self.effects.process(input, time, automation, metered)?;
         self.gain.step();
-        let [left, right] = self.gain.value.map(|gain| gain as f32);
+        let [left, right] = if self.fader.lanes.iter().any(Option::is_some) {
+            self.fader.gains(Some(automation))
+        } else {
+            self.gain.value.map(|gain| gain as f32)
+        };
         Ok([frame[0] * left, frame[1] * right])
     }
 

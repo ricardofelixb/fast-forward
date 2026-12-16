@@ -69,7 +69,9 @@ use returns::{EffectChain, ReturnMixer};
 pub use shift::{MAX_SHIFT_CENTS, shift_pitch};
 pub use spectrum::{BandLevel, SpectrumReading};
 use std::sync::Arc;
-use strip::{Sends, apply_volume, automated_gain, volume_lane};
+use strip::{
+    Sends, apply_volume, automated_gain, linear_value, mixer_lane, pan_gains, volume_lane,
+};
 pub use tempo::{TempoEstimate, estimate_tempo};
 use voice::NoteOn;
 
@@ -176,7 +178,7 @@ impl Mixer {
                 let gain = if live || !routed {
                     [0.0; 2]
                 } else if lane.is_some() {
-                    strip::pan_gains(track.pan())
+                    pan_gains(track.pan())
                 } else {
                     strip::strip_gains(track)
                 };
@@ -187,6 +189,12 @@ impl Mixer {
                     mixer.inserts = InsertChain::compile(project, track, rate);
                 }
                 mixer.volume_lane = lane.cloned();
+                if routed {
+                    mixer.pan_lane = mixer_lane(ff_core::ControlOwner::Track(track), "pan")
+                        .cloned()
+                        .map(Arc::new);
+                }
+                mixer.base_gain = if routed { strip::base_gain(track) } else { 0.0 };
                 mixer.sends = sends;
                 Some(Box::new(mixer))
             })
@@ -357,7 +365,7 @@ impl Mixer {
             .master_effects
             .process(frame, transport, time, metered)?;
         let out = self.master.as_mut().map_or(frame, |master| {
-            master.process(if flush_master { [0.0; 2] } else { frame })
+            master.process_at(if flush_master { [0.0; 2] } else { frame }, Some(time))
         });
         if let Some(telemetry) = &mut self.telemetry {
             telemetry.master_peak.add(out);
@@ -420,6 +428,8 @@ struct TrackMixer {
     // An active offline lane supplies the volume term, leaving just pan here.
     gain: Stereo,
     volume_lane: Option<Lane>,
+    pan_lane: Option<Arc<Lane>>,
+    base_gain: f32,
     sends: Sends,
     peak: Peak,
     chain_input: Peak,
@@ -540,6 +550,8 @@ impl TrackMixer {
             live: None,
             gain,
             volume_lane: None,
+            pan_lane: None,
+            base_gain: 0.0,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
             chain_input: Peak::default(),
@@ -572,6 +584,8 @@ impl TrackMixer {
             hosted: None,
             gain,
             volume_lane: None,
+            pan_lane: None,
+            base_gain: 0.0,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
             chain_input: Peak::default(),
@@ -608,8 +622,20 @@ impl TrackMixer {
     }
 
     fn apply_strip(&mut self, out: Stereo, frame: usize, time: AutomationFrame) -> Stereo {
+        let pan = self
+            .pan_lane
+            .as_deref()
+            .map(|lane| pan_gains(linear_value(lane, time)));
         if let Some(live) = &mut self.live {
-            live.apply_strip(out, frame, time)
+            live.apply_strip(out, frame, time, pan)
+        } else if let Some(pan) = pan {
+            let volume = self
+                .volume_lane
+                .as_ref()
+                .map_or(f64::from(self.base_gain), |lane| {
+                    automated_gain(lane, time.project_frame, time.frames_per_beat)
+                });
+            apply_volume(out, pan, volume)
         } else if let Some(lane) = &self.volume_lane {
             apply_volume(
                 out,

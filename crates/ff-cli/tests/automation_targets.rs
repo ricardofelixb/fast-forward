@@ -104,7 +104,7 @@ fn mixer_lanes_survive_disk_edits_and_read_back_at_a_beat() {
         run(dir, &format!("automation move {owner} {target} 8 --to 4"));
         assert_eq!(lane(4)["value"], end.parse::<f64>().unwrap());
         run(dir, &format!("automation enable {owner} {target} off"));
-        assert_eq!(lane(4)["status"], "disabled");
+        assert_eq!(lane(4)["status"], "off");
         run(dir, &format!("automation remove {owner} {target} 0"));
         run(dir, &format!("automation clear {owner} {target}"));
         assert!(lane(4).is_null());

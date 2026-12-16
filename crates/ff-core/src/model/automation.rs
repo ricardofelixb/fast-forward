@@ -9,7 +9,7 @@ use super::{
 };
 use crate::{
     Block, BlockKind, BlockParamType, CatalogPayload, ClapSound, CommandError, Patch, Ticks,
-    registry::{VOLUME, id_number},
+    registry::{LIMITER_GAIN, PAN, VOLUME, id_number},
 };
 
 /// Interpolation between automation breakpoints.
@@ -64,10 +64,18 @@ impl AutomationTarget {
 }
 
 fn level_target(base: f64) -> AutomationTarget {
+    linear_target(base, &VOLUME, "dB")
+}
+
+fn linear_target(
+    base: f64,
+    range: &std::ops::RangeInclusive<f64>,
+    unit: &'static str,
+) -> AutomationTarget {
     AutomationTarget {
-        unit: "dB",
-        min: *VOLUME.start(),
-        max: *VOLUME.end(),
+        unit,
+        min: *range.start(),
+        max: *range.end(),
         scale: AutomationScale::Linear,
         base,
         stepped: false,
@@ -203,6 +211,28 @@ impl<'a> ControlOwner<'a> {
         }
     }
 
+    /// Resolves an automatable mixer strip control.
+    pub fn mixer_target(self, target: &str) -> Option<AutomationTarget> {
+        match (self, target) {
+            (Self::Track(track), "volume") => Some(level_target(track.volume_db())),
+            (Self::Return(ret), "volume") => Some(level_target(ret.volume_db())),
+            (Self::Master(master), "volume") => Some(level_target(master.volume_db)),
+            (Self::Track(track), "pan") => Some(linear_target(track.pan(), &PAN, "")),
+            (Self::Return(ret), "pan") => Some(linear_target(ret.pan(), &PAN, "")),
+            (Self::Master(master), "limiter.gain") => {
+                Some(linear_target(master.limiter_gain_db, &LIMITER_GAIN, "dB"))
+            }
+            _ => None,
+        }
+    }
+
+    /// Lists the automatable controls on a return or master mixer strip.
+    pub fn mixer_targets(self) -> impl Iterator<Item = (String, AutomationTarget)> + 'a {
+        ["volume", "pan", "limiter.gain"]
+            .into_iter()
+            .filter_map(move |id| Some((id.to_owned(), self.mixer_target(id)?)))
+    }
+
     /// A CLAP assignment on this owner. No effect ID means the track instrument.
     pub fn clap(self, effect: Option<&str>) -> Option<&'a ClapSound> {
         match self {
@@ -263,7 +293,7 @@ impl Project {
         }
         match owner {
             ControlOwner::Track(track) => self.resolve_automation_target(track, target),
-            ControlOwner::Return(_) | ControlOwner::Master(_) => None,
+            ControlOwner::Return(_) | ControlOwner::Master(_) => owner.mixer_target(target),
         }
     }
 
@@ -273,8 +303,8 @@ impl Project {
         track: &Track,
         target: &str,
     ) -> Option<AutomationTarget> {
-        if target == "volume" {
-            return Some(level_target(track.volume_db()));
+        if let Some(target) = ControlOwner::Track(track).mixer_target(target) {
+            return Some(target);
         }
         if let Some(id) = target.strip_prefix("send.")
             && self.return_bus(id).is_ok()
@@ -349,6 +379,11 @@ impl Project {
                     .map(|control| (target, control))
             })
             .chain(eq_bands)
+            .chain(
+                ControlOwner::Track(track)
+                    .mixer_targets()
+                    .filter(|(id, _)| id != "volume"),
+            )
             .chain(track.automation().iter().filter_map(|lane| {
                 Some((
                     lane.target.clone(),

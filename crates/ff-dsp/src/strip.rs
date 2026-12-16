@@ -3,7 +3,7 @@ use std::{
     sync::Arc,
 };
 
-use ff_core::{AutomationScale, Lane, Return, Track};
+use ff_core::{AutomationScale, ControlOwner, Lane, Return, Track};
 
 use crate::{
     automation::{AutomationFrame, value_at_frame},
@@ -39,11 +39,25 @@ pub(crate) fn base_gain(track: &Track) -> f32 {
     10.0_f32.powf(track.volume_db() as f32 / 20.0)
 }
 
-pub(crate) fn volume_lane(track: &Track) -> Option<&Lane> {
-    track
-        .automation()
+pub(crate) fn mixer_lane<'a>(owner: ControlOwner<'a>, target: &str) -> Option<&'a Lane> {
+    owner
+        .lanes()
         .iter()
-        .find(|lane| lane.enabled() && lane.target() == "volume")
+        .find(|lane| lane.enabled() && lane.target() == target)
+}
+
+pub(crate) fn volume_lane(track: &Track) -> Option<&Lane> {
+    mixer_lane(ControlOwner::Track(track), "volume")
+}
+
+pub(crate) type MixerLanes = [Option<Arc<Lane>>; 2];
+
+pub(crate) fn mixer_lanes(owner: ControlOwner<'_>, second: &str) -> MixerLanes {
+    ["volume", second].map(|id| mixer_lane(owner, id).cloned().map(Arc::new))
+}
+
+pub(crate) fn linear_value(lane: &Lane, time: AutomationFrame) -> f64 {
+    value_at_frame(lane, time, AutomationScale::Linear)
 }
 
 pub(crate) fn automated_gain(lane: &Lane, project_frame: usize, frames_per_beat: f64) -> f64 {

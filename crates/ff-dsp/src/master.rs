@@ -1,6 +1,14 @@
 use std::{collections::VecDeque, f64::consts::PI, mem};
 
-use crate::{effects::Stereo, frames, ramp::Ramp};
+use ff_core::ControlOwner;
+
+use crate::{
+    automation::AutomationFrame,
+    effects::Stereo,
+    frames,
+    ramp::Ramp,
+    strip::{MixerLanes, linear_value, mixer_lanes},
+};
 
 // The largest f32 at or below 10^(-1/20).
 const CEILING: f32 = 0.891_250_9;
@@ -14,6 +22,7 @@ const FORECAST_CEILING: f64 = 0.891_24;
 #[derive(Debug)]
 pub struct Master {
     gains: Ramp<2>,
+    pub(crate) lanes: MixerLanes,
     enabled: bool,
     delay: Box<[(Stereo, f64)]>,
     minimum: VecDeque<(usize, f64)>,
@@ -30,6 +39,7 @@ impl Master {
         let latency = frames(0.001, rate).max(1);
         Self {
             gains: Ramp::new(master_gains(master)),
+            lanes: mixer_lanes(ControlOwner::Master(master), "limiter.gain"),
             enabled: master.limiter,
             delay: vec![([0.0; 2], 1.0); latency].into_boxed_slice(),
             minimum: VecDeque::with_capacity(latency + 1),
@@ -76,8 +86,20 @@ impl Master {
 
     /// Delays one stereo frame and applies master volume and limiting.
     pub fn process(&mut self, frame: Stereo) -> Stereo {
+        self.process_at(frame, None)
+    }
+
+    pub(crate) fn process_at(&mut self, frame: Stereo, time: Option<AutomationFrame>) -> Stereo {
         self.gains.step();
-        let [volume, drive] = self.gains.value;
+        let mut gains = self.gains.value;
+        if let Some(time) = time {
+            for (gain, lane) in gains.iter_mut().zip(&self.lanes) {
+                if let Some(lane) = lane {
+                    *gain = volume_gain_f64(linear_value(lane, time));
+                }
+            }
+        }
+        let [volume, drive] = gains;
         let frame = frame.map(|sample| scale_sample(sample, volume));
         let drive = if self.enabled { drive } else { 1.0 };
         let latency = self.latency();

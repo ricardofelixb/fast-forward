@@ -32,13 +32,11 @@ fn targets<'a>(
     live: impl Fn(&str, &ClapSound) -> Option<&'a StateHandle>,
 ) -> Value {
     let automated = |target: &str| owner.lanes().iter().any(|lane| lane.target() == target);
-    let mut targets: Vec<_> = [owner]
-        .into_iter()
-        .filter_map(|owner| match owner {
-            ControlOwner::Track(track) => Some(track),
-            _ => None,
-        })
-        .flat_map(|track| project.automation_targets(track))
+    let native: Box<dyn Iterator<Item = _>> = match owner {
+        ControlOwner::Track(track) => Box::new(project.automation_targets(track)),
+        _ => Box::new(owner.mixer_targets()),
+    };
+    let mut targets: Vec<_> = native
         .filter(|(target, _)| split_param_target(target).is_none())
         .map(|(target, control)| {
             let mut row = json!(control);

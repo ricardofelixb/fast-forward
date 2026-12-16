@@ -25,8 +25,11 @@ use crate::{
     instrument::Instrument,
     master::master_gains,
     ramp::Ramp,
-    returns::{BusSettings, EffectChain, ReturnMixer, active_blocks, return_gains},
-    strip::{Sends, automated_gain, base_gain, pan_gains, volume_lane},
+    returns::{BusSettings, EffectChain, ReturnFader, ReturnMixer, active_blocks},
+    strip::{
+        MixerLanes, Sends, automated_gain, base_gain, mixer_lane, mixer_lanes, pan_gains,
+        volume_lane,
+    },
     voice::{NoteOn, Origin, end_beat},
 };
 
@@ -35,6 +38,7 @@ pub(crate) struct LiveSchedule {
     track: Arc<Track>,
     next: Cursor,
     pan: Ramp<2>,
+    audible: Ramp<1>,
     static_gain: Ramp<2>,
     base: f32,
     lane: Option<Arc<Lane>>,
@@ -292,6 +296,7 @@ pub struct LiveChange(Change);
 #[derive(Debug)]
 enum Change {
     Master { gains: [f64; 2], limiter: bool },
+    MasterLanes(MixerLanes),
     Strip(usize, StripChange),
     Lane(usize, Option<Arc<Lane>>),
     // None names the track's instrument; Some names a stable insert ID.
@@ -305,7 +310,8 @@ enum Change {
     Patch(usize, Instrument),
     Layout(Layout),
     Sends(usize, Sends),
-    ReturnGain(usize, Stereo),
+    PanLane(usize, Option<Arc<Lane>>),
+    ReturnGain(usize, ReturnFader),
     MasterEffects(EffectChain),
     BusBlock(Option<usize>, usize, BusSettings),
     BusParams(Option<usize>, usize, Option<Arc<[ParamLane]>>),
@@ -848,11 +854,21 @@ impl Mixer {
             Change::Returns(layout) => {
                 return Some(self.change_return_layout(layout, project_frame));
             }
-            Change::ReturnGain(index, gain) => {
-                if let Some(ret) = self.returns.get_mut(index).and_then(Option::as_mut) {
-                    ret.set_gain(gain, self.fade_frames);
+            Change::MasterLanes(mut lanes) => {
+                if let Some(master) = &mut self.master {
+                    mem::swap(&mut master.lanes, &mut lanes);
                 }
-                return None;
+                return Some(Retired {
+                    _data: Change::MasterLanes(lanes),
+                });
+            }
+            Change::ReturnGain(index, mut fader) => {
+                if let Some(ret) = self.returns.get_mut(index).and_then(Option::as_mut) {
+                    ret.swap_fader(&mut fader, self.fade_frames);
+                }
+                return Some(Retired {
+                    _data: Change::ReturnGain(index, fader),
+                });
             }
             Change::MasterEffects(mut chain) => {
                 chain.carry_state(&mut self.master_effects);
@@ -878,6 +894,7 @@ impl Mixer {
             }
             Change::Strip(index, _)
             | Change::Lane(index, _)
+            | Change::PanLane(index, _)
             | Change::Params(index, ..)
             | Change::EqLanes(index, ..)
             | Change::Block(index, ..)
@@ -953,6 +970,12 @@ impl Mixer {
         };
         match change {
             Change::Strip(_, strip) => live.change_strip(&strip, self.fade_frames),
+            Change::PanLane(_, lane) => {
+                let old = mem::replace(&mut track.pan_lane, lane);
+                return old.map(|old| Retired {
+                    _data: Change::PanLane(index, Some(old)),
+                });
+            }
             Change::Lane(_, lane) => {
                 let from = live.lane_source(project_frame, self.frames_per_beat, self.frame);
                 let old = mem::replace(&mut live.lane, lane);
@@ -1081,12 +1104,20 @@ impl LiveSchedule {
         out: Stereo,
         frame: usize,
         time: AutomationFrame,
+        pan: Option<Stereo>,
     ) -> Stereo {
         self.pan.step();
+        self.audible.step();
         self.static_gain.step();
         let next = frame + 1;
         if self.lane_fade.as_ref().is_some_and(|fade| next >= fade.end) {
             self.lane_fade = None;
+        }
+        if let Some(pan) = pan {
+            let volume = self.lane.as_deref().map_or(f64::from(self.base), |lane| {
+                automated_gain(lane, time.project_frame, time.frames_per_beat)
+            });
+            return crate::strip::apply_volume(out, pan, volume * self.audible.value[0]);
         }
         let gains = self.gains_at(time.project_frame, time.frames_per_beat, next);
         std::array::from_fn(|channel| (f64::from(out[channel]) * gains[channel]) as f32)
@@ -1095,6 +1126,7 @@ impl LiveSchedule {
     fn change_strip(&mut self, strip: &StripChange, fade_frames: usize) {
         if let Some(pan) = strip.pan {
             self.pan.set(pan.map(f64::from), fade_frames);
+            self.audible.set([f64::from(pan != [0.0; 2])], fade_frames);
         }
         if let Some(gain) = strip.static_gain {
             self.static_gain.set(gain.map(f64::from), fade_frames);
@@ -1177,12 +1209,16 @@ impl TrackMixer {
     }
 
     fn init_live(&mut self, project: &Project, track: &Arc<Track>) {
+        self.pan_lane = mixer_lane(ControlOwner::Track(track), "pan")
+            .cloned()
+            .map(Arc::new);
         let pan = audible_pan(project, track);
         let base = base_gain(track);
         self.live = Some(LiveSchedule {
             track: Arc::clone(track),
             next: track.seek(|_| false),
             pan: Ramp::new(pan.map(f64::from)),
+            audible: Ramp::new([f64::from(pan != [0.0; 2])]),
             static_gain: Ramp::new(pan.map(|gain| f64::from(gain * base))),
             base,
             lane: prepared_lane(track),
@@ -1247,6 +1283,13 @@ fn master_changes(old_master: &Master, master: &Master, rate: u32, mut send: imp
         });
     }
     let owner = ControlOwner::Master(master);
+    let old_owner = ControlOwner::Master(old_master);
+    if ["volume", "limiter.gain"]
+        .into_iter()
+        .any(|target| mixer_lane(owner, target) != mixer_lane(old_owner, target))
+    {
+        send(Change::MasterLanes(mixer_lanes(owner, "limiter.gain")));
+    }
     if same_bus_effects(old_master.effects(), master.effects()) {
         bus_block_changes(
             None,
@@ -1333,6 +1376,10 @@ pub fn live_changes(
         }
         if lane_changed(old, track) {
             send(Change::Lane(index, prepared_lane(track)));
+        }
+        let pan = mixer_lane(ControlOwner::Track(track), "pan");
+        if pan != mixer_lane(ControlOwner::Track(old), "pan") {
+            send(Change::PanLane(index, pan.cloned().map(Arc::new)));
         }
         if !returns_changed
             && !after.returns().is_empty()
@@ -1653,9 +1700,15 @@ fn return_changes(
         let Some(old) = old.map(|i| &before.returns()[i]) else {
             continue;
         };
-        let gain = return_gains(ret);
-        if gain.map(f32::to_bits) != return_gains(old).map(f32::to_bits) {
-            send(Change::ReturnGain(index, gain));
+        if ret.volume_db().to_bits() != old.volume_db().to_bits()
+            || ret.pan().to_bits() != old.pan().to_bits()
+            || ret.muted() != old.muted()
+            || ["volume", "pan"].into_iter().any(|id| {
+                mixer_lane(ControlOwner::Return(ret), id)
+                    != mixer_lane(ControlOwner::Return(old), id)
+            })
+        {
+            send(Change::ReturnGain(index, ReturnFader::new(ret)));
         }
         bus_block_changes(Some(index), old.effects(), ret.effects(), rate, &mut send);
         bus_param_changes(
