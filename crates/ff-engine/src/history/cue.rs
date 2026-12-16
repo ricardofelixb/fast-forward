@@ -148,10 +148,13 @@ impl MasterHistory {
                     f64::from(left).midpoint(f64::from(right))
                 });
             if let Some(level) = band.push(sample) {
-                if t >= from {
+                if t < from {
+                    // Warm up the filters without counting rises before the guard window.
+                    floor = level;
+                } else {
                     rise = rise.max(level - floor);
+                    floor = floor.min(level);
                 }
-                floor = floor.min(level);
             }
         }
         rise
