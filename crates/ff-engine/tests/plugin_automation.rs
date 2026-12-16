@@ -117,7 +117,8 @@ fn one_return_handles_send_throws_with_changing_feedback() {
     );
     for (beat, feedback) in [(0.0, 0.35_f64), (8.0, 0.55), (16.0, 0.35)] {
         input.transport(TransportCommand::Seek(Ticks::try_from(beat).unwrap()));
-        live.process(&mut [0.0; 128]);
+        // A seek can land in the middle of the processor's current block.
+        live.process(&mut [0.0; 4 * ff_clap::BLOCK_FRAMES]);
         let value = state
             .params()
             .unwrap()

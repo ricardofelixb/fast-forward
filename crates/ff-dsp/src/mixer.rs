@@ -6,16 +6,17 @@ use std::{mem, sync::Arc};
 
 use ff_clap::BlockTime;
 use ff_core::{
-    Block, CatalogEntry, CatalogOrigin, CatalogPayload, CommandError, Cursor, KitPreview, Lane,
-    Master, Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKey, TrackKind,
+    Block, CatalogEntry, CatalogOrigin, CatalogPayload, CommandError, ControlOwner, Cursor,
+    KitPreview, Lane, Master, Pad, Patch, Project, ReturnEffect, Sounding, Track, TrackKey,
+    TrackKind,
 };
 
 use crate::{
     AudioPool, CompiledPatch, LiveTelemetry, Mixer, PrepareEffect, Schedule, TrackMixer,
     audio::AudioLane,
     automation::{
-        AutomationFrame, EqLane, ParamLane, cutoff_lane, enabled_eq_lanes, prepare_eq_lanes,
-        prepare_params, resolved_params,
+        AutomationFrame, EqLane, ParamLane, cutoff_lane, enabled_eq_lanes, owner_params,
+        prepare_eq_lanes, prepare_owner_params, prepare_params, resolved_params,
     },
     blocks::{BlockDsp, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
@@ -307,6 +308,7 @@ enum Change {
     ReturnGain(usize, Stereo),
     MasterEffects(EffectChain),
     BusBlock(Option<usize>, usize, BusSettings),
+    BusParams(Option<usize>, usize, Option<Arc<[ParamLane]>>),
     Returns(ReturnLayout),
 }
 
@@ -725,8 +727,12 @@ impl Mixer {
         }
     }
 
-    /// Repositions audio clips and reseeds insert automation at a transport jump.
+    /// Repositions audio clips and reseeds plugin automation at a transport jump.
     pub fn restart_live_sources(&mut self, frame: usize) {
+        self.master_effects.reset_automation();
+        for ret in self.returns.iter_mut().flatten() {
+            ret.effects.reset_automation();
+        }
         for track in self.tracks.iter_mut().flatten() {
             if let Some(lane) = &mut track.audio {
                 lane.restart(frame);
@@ -856,18 +862,19 @@ impl Mixer {
                 });
             }
             Change::BusBlock(index, block, values) => {
-                let chain = match index {
-                    None => Some(&mut self.master_effects),
-                    Some(index) => self
-                        .returns
-                        .get_mut(index)
-                        .and_then(Option::as_mut)
-                        .map(|ret| &mut ret.effects),
-                };
-                if let Some(chain) = chain {
-                    chain.configure(block, values, self.rate, self.fade_frames);
+                let (rate, fade) = (self.rate, self.fade_frames);
+                if let Some(chain) = self.bus_chain(index) {
+                    chain.configure(block, values, rate, fade);
                 }
                 return None;
+            }
+            Change::BusParams(index, stage, mut lanes) => {
+                if let Some(chain) = self.bus_chain(index) {
+                    chain.replace_params(stage, &mut lanes);
+                }
+                return lanes.map(|lanes| Retired {
+                    _data: Change::BusParams(index, stage, Some(lanes)),
+                });
             }
             Change::Strip(index, _)
             | Change::Lane(index, _)
@@ -883,6 +890,17 @@ impl Mixer {
             Change::Master { .. } | Change::Layout(_) => unreachable!("global edit applied above"),
         };
         self.change_track(index, change.0, project_frame, frame_at)
+    }
+
+    fn bus_chain(&mut self, index: Option<usize>) -> Option<&mut EffectChain> {
+        match index {
+            None => Some(&mut self.master_effects),
+            Some(index) => self
+                .returns
+                .get_mut(index)?
+                .as_mut()
+                .map(|ret| &mut ret.effects),
+        }
     }
 
     fn change_return_layout(&mut self, mut layout: ReturnLayout, project_frame: usize) -> Retired {
@@ -1228,12 +1246,25 @@ fn master_changes(old_master: &Master, master: &Master, rate: u32, mut send: imp
             limiter: master.limiter,
         });
     }
+    let owner = ControlOwner::Master(master);
     if same_bus_effects(old_master.effects(), master.effects()) {
-        bus_block_changes(None, old_master.effects(), master.effects(), rate, send);
+        bus_block_changes(
+            None,
+            old_master.effects(),
+            master.effects(),
+            rate,
+            &mut send,
+        );
+        bus_param_changes(
+            None,
+            ControlOwner::Master(old_master),
+            owner,
+            master.effects(),
+            send,
+        );
     } else {
         send(Change::MasterEffects(EffectChain::compile(
-            "master",
-            master.effects(),
+            owner,
             Some(old_master.effects()),
             rate,
         )));
@@ -1627,8 +1658,41 @@ fn return_changes(
             send(Change::ReturnGain(index, gain));
         }
         bus_block_changes(Some(index), old.effects(), ret.effects(), rate, &mut send);
+        bus_param_changes(
+            Some(index),
+            ControlOwner::Return(old),
+            ControlOwner::Return(ret),
+            ret.effects(),
+            &mut send,
+        );
     }
     changed
+}
+
+fn bus_param_changes(
+    index: Option<usize>,
+    before: ControlOwner<'_>,
+    after: ControlOwner<'_>,
+    effects: &[ReturnEffect],
+    mut send: impl FnMut(Change),
+) {
+    if before.lanes() == after.lanes() {
+        return;
+    }
+    for (stage, effect) in effects
+        .iter()
+        .enumerate()
+        .filter(|(_, effect)| effect.clap().is_some())
+    {
+        let id = Some(effect.id());
+        if owner_params(before, id).ne(owner_params(after, id)) {
+            send(Change::BusParams(
+                index,
+                stage,
+                prepare_owner_params(after, id),
+            ));
+        }
+    }
 }
 
 fn bus_block_changes(

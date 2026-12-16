@@ -109,6 +109,14 @@ impl ClapSlot {
         }
     }
 
+    /// Keeps the active processor while installing the incoming chain's schedule.
+    pub(crate) fn carry_processor(&mut self, old: &mut Self) {
+        if self.running.is_none() && self.sound.same_assignment(&old.sound) {
+            mem::swap(&mut self.running, &mut old.running);
+            self.reset_params();
+        }
+    }
+
     pub(crate) fn unprepared(&self) -> Option<CommandError> {
         self.running
             .is_none()

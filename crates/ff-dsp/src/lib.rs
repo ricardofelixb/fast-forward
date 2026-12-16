@@ -148,10 +148,10 @@ impl Mixer {
         live: bool,
     ) -> Self {
         // Only the full mix reaches the master chain.
-        let (returns, pad, master_effects) = match scope {
-            Scope::Mix => (project.returns(), None, project.master().effects()),
-            Scope::Track(_, pad) => (&[][..], pad, &[][..]),
-            Scope::Return(ret) => (std::slice::from_ref(ret), None, &[][..]),
+        let (returns, pad) = match scope {
+            Scope::Mix => (project.returns(), None),
+            Scope::Track(_, pad) => (&[][..], pad),
+            Scope::Return(ret) => (std::slice::from_ref(ret), None),
         };
         let schedule = if live {
             Schedule::Live
@@ -237,7 +237,11 @@ impl Mixer {
                 .collect(),
             audition: AuditionSlot::default(),
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
-            master_effects: EffectChain::compile("master", master_effects, None, rate),
+            master_effects: if matches!(scope, Scope::Mix) {
+                EffectChain::compile(ff_core::ControlOwner::Master(project.master()), None, rate)
+            } else {
+                EffectChain::default()
+            },
             telemetry: None,
             rate,
             tempo: project.tempo(),
@@ -337,7 +341,7 @@ impl Mixer {
         }
         let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
-            let out = ret.process(transport, metered)?;
+            let out = ret.process(transport, time, metered)?;
             if metered {
                 ret.peak.add(out);
             }
@@ -349,7 +353,9 @@ impl Mixer {
         if let Some(telemetry) = &mut self.telemetry {
             telemetry.master_chain_input.add(frame);
         }
-        let frame = self.master_effects.process(frame, transport, metered)?;
+        let frame = self
+            .master_effects
+            .process(frame, transport, time, metered)?;
         let out = self.master.as_mut().map_or(frame, |master| {
             master.process(if flush_master { [0.0; 2] } else { frame })
         });

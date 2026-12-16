@@ -6,7 +6,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{ClapSound, FileError, Project, document::next_id};
+use super::{ClapSound, FileError, Lane, Project, document::next_id};
 use crate::{
     Block, CommandError,
     patch::{parse_kind, split_endpoint},
@@ -22,6 +22,8 @@ pub struct Return {
     pub(super) pan: f64,
     pub(super) muted: bool,
     pub(super) effects: EffectChain,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) automation: Vec<Lane>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -151,6 +153,11 @@ impl ReturnEffect {
 }
 
 impl Return {
+    /// Returns the bus automation lanes.
+    pub fn automation(&self) -> &[Lane] {
+        &self.automation
+    }
+
     /// Returns the stable return identifier.
     pub fn id(&self) -> &str {
         &self.id
@@ -396,6 +403,7 @@ impl Project {
             pan: 0.0,
             muted: false,
             effects: EffectChain(effects),
+            automation: Vec::new(),
         }));
         Ok(id)
     }

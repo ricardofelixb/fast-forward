@@ -1,10 +1,11 @@
-use std::mem;
+use std::{mem, sync::Arc};
 
 use ff_clap::BlockTime;
-use ff_core::{Block, BlockKind, CommandError, Return, ReturnEffect};
+use ff_core::{Block, BlockKind, CommandError, ControlOwner, Return, ReturnEffect};
 
 use crate::{
     Compressor, CompressorSettings,
+    automation::{AutomationFrame, ParamLane, prepare_owner_params},
     clap_effect::{ClapSlot, PrepareEffect},
     effects::{Effect, Stereo},
     eq::{EqSettings, Equalizer, FLAT_BANDS, frequency_ceiling},
@@ -41,7 +42,11 @@ impl ReturnMixer {
         Self {
             input: [0.0; 2],
             chain_input: Peak::default(),
-            effects: EffectChain::compile(ret.id(), ret.effects(), old.map(Return::effects), rate),
+            effects: EffectChain::compile(
+                ControlOwner::Return(ret),
+                old.map(Return::effects),
+                rate,
+            ),
             gain: Ramp::new(return_gains(ret).map(f64::from)),
             peak: Peak::new(ret.id(), 'r'),
         }
@@ -63,13 +68,14 @@ impl ReturnMixer {
     pub(crate) fn process(
         &mut self,
         time: BlockTime,
+        automation: AutomationFrame,
         metered: bool,
     ) -> Result<Stereo, CommandError> {
         let input = mem::take(&mut self.input);
         if metered {
             self.chain_input.add(input);
         }
-        let frame = self.effects.process(input, time, metered)?;
+        let frame = self.effects.process(input, time, automation, metered)?;
         self.gain.step();
         let [left, right] = self.gain.value.map(|gain| gain as f32);
         Ok([frame[0] * left, frame[1] * right])
@@ -156,11 +162,15 @@ pub(crate) fn active_blocks(effects: &[ReturnEffect]) -> impl Iterator<Item = &B
 
 impl EffectChain {
     pub(crate) fn compile(
-        owner: &str,
-        effects: &[ReturnEffect],
+        owner: ControlOwner<'_>,
         old: Option<&[ReturnEffect]>,
         rate: u32,
     ) -> Self {
+        let effects = match owner {
+            ControlOwner::Return(ret) => ret.effects(),
+            ControlOwner::Master(master) => master.effects(),
+            ControlOwner::Track(_) => unreachable!("tracks use InsertChain"),
+        };
         Self(
             effects
                 .iter()
@@ -205,7 +215,8 @@ impl EffectChain {
                         } => (
                             false,
                             Stage::Clap {
-                                slot: ClapSlot::new(format!("{owner} effect {id}"), sound),
+                                slot: ClapSlot::new(format!("{} effect {id}", owner.id()), sound)
+                                    .with_params(prepare_owner_params(owner, Some(id))),
                                 bypassed: *bypassed,
                             },
                         ),
@@ -271,7 +282,7 @@ impl EffectChain {
             mem::swap(&mut stage.peak, &mut previous.peak);
             match (&mut stage.kind, &mut previous.kind) {
                 (Stage::Clap { slot, .. }, Stage::Clap { slot: prev, .. }) => {
-                    slot.carry_state(prev);
+                    slot.carry_processor(prev);
                 }
                 (Stage::Compressor(comp), Stage::Compressor(prev)) => {
                     comp.carry_reduction(prev);
@@ -290,10 +301,29 @@ impl EffectChain {
         Ok(())
     }
 
+    pub(crate) fn replace_params(&mut self, stage: usize, lanes: &mut Option<Arc<[ParamLane]>>) {
+        if let Some(EffectStage {
+            kind: Stage::Clap { slot, .. },
+            ..
+        }) = self.0.get_mut(stage)
+        {
+            slot.replace_params(lanes);
+        }
+    }
+
+    pub(crate) fn reset_automation(&mut self) {
+        for stage in &mut self.0 {
+            if let Stage::Clap { slot, .. } = &mut stage.kind {
+                slot.reset_params();
+            }
+        }
+    }
+
     pub(crate) fn process(
         &mut self,
         mut frame: Stereo,
         time: BlockTime,
+        automation: AutomationFrame,
         metered: bool,
     ) -> Result<Stereo, CommandError> {
         for stage in &mut self.0 {
@@ -305,7 +335,7 @@ impl EffectChain {
                 Stage::Clap {
                     slot,
                     bypassed: false,
-                } => slot.process(frame, time, None)?,
+                } => slot.process(frame, time, Some(automation))?,
                 Stage::Clap { slot, .. } => {
                     slot.advance_bypassed(time);
                     frame

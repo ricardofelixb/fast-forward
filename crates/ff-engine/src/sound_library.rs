@@ -184,7 +184,7 @@ pub(crate) fn prepare(
             param,
             ..
         } if split_param_target(target).is_some() => {
-            *param = automation::prepare_target(project.track(track)?, target, live)?;
+            *param = automation::prepare_target(project.control_owner(track)?, target, live)?;
             return Ok(());
         }
         Command::AutomationMove { track, target, .. }
@@ -193,7 +193,7 @@ pub(crate) fn prepare(
         | Command::AutomationClear { track, target, .. }
             if split_param_target(target).is_some() =>
         {
-            automation::prepare_target(project.track(track)?, target, live)?;
+            automation::prepare_target(project.control_owner(track)?, target, live)?;
             return Ok(());
         }
         Command::TrackPlugin { track, plugin } => {

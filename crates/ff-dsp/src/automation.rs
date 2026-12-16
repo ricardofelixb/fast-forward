@@ -2,7 +2,7 @@ use std::{mem, ops::Range, sync::Arc};
 
 use ff_clap::{AUTOMATION_EVENTS, BLOCK_FRAMES, ParamEdge};
 use ff_core::{
-    AutomationScale, Block, BlockKind, EqControl, Insert, InsertEffect, Lane, Track,
+    AutomationScale, Block, BlockKind, ControlOwner, EqControl, Insert, InsertEffect, Lane, Track,
     split_eq_target, split_param_target,
 };
 
@@ -107,11 +107,15 @@ pub(crate) fn resolved_params<'a>(
     track: &'a Track,
     insert: Option<&'a str>,
 ) -> impl Iterator<Item = (u32, &'a Lane)> {
-    let plugin = match insert {
-        Some(id) => track.clap_insert(id).map(ff_core::ClapSound::clap_id),
-        None => track.clap_id(),
-    };
-    track.automation().iter().filter_map(move |lane| {
+    owner_params(ControlOwner::Track(track), insert)
+}
+
+pub(crate) fn owner_params<'a>(
+    owner: ControlOwner<'a>,
+    insert: Option<&'a str>,
+) -> impl Iterator<Item = (u32, &'a Lane)> + use<'a> {
+    let plugin = owner.clap(insert).map(ff_core::ClapSound::clap_id);
+    owner.lanes().iter().filter_map(move |lane| {
         let param = lane.param()?;
         let (owner, id) = split_param_target(lane.target())?;
         if !lane.enabled() || owner != insert || plugin != Some(param.plugin.as_str()) {
@@ -123,7 +127,14 @@ pub(crate) fn resolved_params<'a>(
 }
 
 pub(crate) fn prepare_params(track: &Track, insert: Option<&str>) -> Option<Arc<[ParamLane]>> {
-    let lanes: Arc<[_]> = resolved_params(track, insert)
+    prepare_owner_params(ControlOwner::Track(track), insert)
+}
+
+pub(crate) fn prepare_owner_params(
+    owner: ControlOwner<'_>,
+    insert: Option<&str>,
+) -> Option<Arc<[ParamLane]>> {
+    let lanes: Arc<[_]> = owner_params(owner, insert)
         .map(|(id, lane)| ParamLane {
             lane: lane.clone(),
             id,
