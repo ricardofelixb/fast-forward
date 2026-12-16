@@ -870,6 +870,17 @@ exit_code: 0
         },
         {
           "default": null,
+          "help": "Keep live master history around a speech cue; --last defaults to 8 seconds",
+          "max": null,
+          "min": null,
+          "name": "cue",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
           "help": "Keep the WAV at this path instead of using a temporary file",
           "max": null,
           "min": null,
@@ -2522,6 +2533,59 @@ exit_code: 0
       "needs_app": true,
       "params": [],
       "summary": "Record immediately from stop",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward cue enable",
+      "group": "cue",
+      "kind": "session",
+      "name": "cue enable",
+      "needs_app": true,
+      "params": [
+        {
+          "default": "1",
+          "help": "1-based channel of the selected input",
+          "max": 65535,
+          "min": 1,
+          "name": "channel",
+          "required": false,
+          "type": "integer",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": "0",
+          "help": "Detector-only gain for quiet microphones; does not change input or playback levels",
+          "max": 30.0,
+          "min": 0.0,
+          "name": "gain-db",
+          "required": false,
+          "type": "float",
+          "unit": "dB",
+          "values": null
+        }
+      ],
+      "summary": "Mark spoken phrase onsets against playback",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward cue disable",
+      "group": "cue",
+      "kind": "session",
+      "name": "cue disable",
+      "needs_app": true,
+      "params": [],
+      "summary": "Stop marking speech and forget cues",
+      "undoable": false
+    },
+    {
+      "example": "fast-forward cue list --json",
+      "group": "cue",
+      "kind": "query",
+      "name": "cue list",
+      "needs_app": true,
+      "params": [],
+      "summary": "List speech cues and detector counts",
       "undoable": false
     },
     {

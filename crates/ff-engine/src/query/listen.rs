@@ -60,7 +60,7 @@ enum DefaultRange {
 }
 
 #[derive(Deserialize, Serialize)]
-struct Position {
+pub(crate) struct Position {
     beat: f64,
     bar: u64,
     beat_in_bar: f64,
@@ -131,6 +131,7 @@ pub(crate) fn captured(
     live: &Status,
     requested: f64,
     out: Option<&str>,
+    cue: Option<Value>,
 ) -> Result<Value> {
     let path = live.project_path.as_deref();
     let file = destination(path, out)?;
@@ -174,15 +175,17 @@ pub(crate) fn captured(
     let mut metrics = serde_json::to_value(measurement(&measured, None))?;
     metrics["limiter_reduction_db"] = Value::Null;
     let captured = time(len);
-    Ok(
-        json!({"source":"history", "capture":"master_post_ab_trim_pre_click",
-        "requested_s": requested, "captured_s":captured, "partial":captured < requested,
+    let mut reply = json!({"source":"history", "capture":"master_post_ab_trim_pre_click",
+        "requested_s": requested, "captured_s":captured, "partial":len < frames(requested, rate).max(1),
         "history": {"generation":window.generation, "capacity_s":f64::from(SECONDS)},
         "project":identity(path, Some(live)),
         "transport":{"playing":live.transport.playing,"position":position(live.transport.position)},
         "ended_ago_s":round(window.ended_ago_s, 10.0),"segments":segments,"gaps":gaps,
-        "audio":audio(&file, rate, measured.duration_s), "measured":metrics}),
-    )
+        "audio":audio(&file, rate, measured.duration_s), "measured":metrics});
+    if let Some(cue) = cue {
+        reply["cue"] = cue;
+    }
+    Ok(reply)
 }
 
 pub(crate) fn read(
@@ -196,14 +199,14 @@ pub(crate) fn read(
         from,
         to,
         tail,
-        last,
         out,
+        ..
     } = command
     else {
         unreachable!("listen query is dispatched only for Listen");
     };
     command.validate()?;
-    if last.is_some() {
+    if command.listen_history().is_some() {
         return Err(listen_live_only().into());
     }
     if let Some(track) = track {
@@ -433,10 +436,11 @@ fn round(value: f64, scale: f64) -> f64 {
     clippy::cast_sign_loss,
     reason = "validated song beats give a nonnegative bar index that fits u64"
 )]
-fn position(beat: f64) -> Position {
+pub(crate) fn position(beat: f64) -> Position {
     let bar = Ticks::BAR.beats();
+    let beat = round(beat, 1000.0);
     Position {
-        beat: round(beat, 1000.0),
+        beat,
         bar: (beat / bar).floor() as u64 + 1,
         beat_in_bar: round(beat % bar + 1.0, 1000.0),
     }

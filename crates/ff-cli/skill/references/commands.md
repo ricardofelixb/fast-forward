@@ -99,7 +99,7 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 @ kit pad set
 @ kit pad remove
 @ kit remove
-## Mixer, inserts, returns and sends
+## Mixer, inserts, returns, sends and automation
 @ mixer
 @ track volume
 @ track pan
@@ -132,7 +132,6 @@ Effects on the master run in order before the limiter. `master effect add` takes
 @ master effect move
 @ master effect set
 @ master effect remove
-## Automation
 Use automation when a mix or sound setting should change over the course of the song, including send levels and EQ band controls via targets like `send.r1` and `i1.band1.frequency`. See the [mix automation guide](mix-automation.md) for moves to make at section changes. `automation targets` lists visible, writable, automatable parameters for the track's CLAP instrument and inserts. Use `param:<id>`, `param:<name>`, or `param:<module/name>` in the edit commands and in `automation list <track> --target <control>`. For inserts, prefix the selector with the insert ID and a dot, as in `i1.param:Feedback`. CLAP insert rows in `automation targets --json` include an `insert` field with that ID. A digits-only selector is always an ID, and the song stores the ID. Use that ID to edit an existing lane without loading the plugin; name selectors require the plugin's parameter catalog. Points use plain parameter values, not formatted text; stepped parameters round to integers. A lane whose plugin assignment changes stays in the song and lists as `unresolved`.
 @ automation targets
 @ automation list
@@ -141,7 +140,7 @@ Use automation when a mix or sound setting should change over the course of the 
 @ automation enable
 @ automation remove
 @ automation clear
-## Audio files
+## Audio files, listening and measurement
 `audio tempo FILE` estimates a file's BPM without editing the song. See [Audio clips and tempo](sound-and-mix.md#audio-clips-and-tempo) to set or clear a clip's source tempo. `clip list --json` and the clip's `audio` object in `state --json` include `source_tempo` only when set. `audio fade` applies beat lengths to the first and last loop passes. `audio crossfade` blends around an exact butt joint on the same track and uses the later clip's curve. A gap or muted neighbor leaves the stored crossfade inactive; check `crossfade_active` in `clip list --json`. Swing works on recorded clips with `audio swing` and on MIDI with `note swing`. Both take `--grid 1/8` or `--grid 1/16` and a 0 to 100 percent amount. Audio swing delays odd steps from the source offset on each pass without changing clip length or pitch. Set `--amount 0` to turn it off. `clip list --json` and the `audio` object in `state --json` include `swing` with `grid` and `amount` when set.
 @ audio info
 @ audio tempo
@@ -156,7 +155,6 @@ Use automation when a mix or sound setting should change over the course of the 
 @ generate
 @ generate models
 @ generate models-dir
-## Listening, measuring and export
 Mix section by section with `overview --json`; it renders the mix once and each audible track once. Use `seek` to move the playhead, `play` to start at its current position, and `stop` to pause in place. `meters --json` adds per-strip and master `chain_input` peaks plus `inserts` (`insert`, `peak`, `reduction_db`) alongside the strip peaks. Use `spectrum` instead of `measure` to pinpoint frequencies in 1/3-octave bands. `measure --json` and `audio measure --json` report `true_peak_dbtp`, `plr_db` (true peak minus LUFS) and `phase_correlation` beside the existing levels and `side_to_mid_db`. `low_phase_correlation` and `low_mono_loss_db` measure below 120 Hz; mono loss bottoms out at -120 dB for cancellation. `small_speaker` contains `survival_db` relative to stereo RMS and `upper_bass_db`, `low_mid_db`, `mid_db` and `presence_db` relative to simulated speaker RMS. Unavailable readings are `null`. See [Sound and mix](sound-and-mix.md#check-a-mix-against-a-reference) for how to use the readings. Use a `clash --json` range's `centre_hz` and `q` as `--frequency-hz` and `--q` when setting a cut with `track insert eq`. Use `listen --last SECONDS` for the captured live master, not a fresh render. See the [listening guide](listening.md).
 @ play
 @ seek
@@ -173,7 +171,7 @@ Mix section by section with `overview --json`; it renders the mix once and each 
 @ audio measure
 @ audio compare
 @ render
-## Keyboard and capture
+## Keyboard, capture and app
 @ midi list
 @ midi connect
 @ midi rescan
@@ -186,12 +184,14 @@ Mix section by section with `overview --json`; it renders the mix once and each 
 @ hum enable
 @ hum status
 @ hum disable
+@ cue enable
+@ cue disable
+@ cue list
 @ click on
 @ click off
 @ count-in on
 @ count-in off
 @ record
-## App
 @ launcher install
 @ launcher remove
 @ controller setup

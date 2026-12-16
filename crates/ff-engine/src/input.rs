@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use ff_core::{Project, Track};
+use ff_core::{Project, Track, TrackKey};
 use serde::{Deserialize, Serialize};
 
 use crate::RequestError;
@@ -473,6 +473,44 @@ impl Capture {
         track: String,
         project: &Project,
     ) -> Result<InputReader, RequestError> {
+        self.attach_route(|| {
+            let key = project.track(&track)?.key();
+            Ok((Some(key), self.route(track, project)))
+        })
+    }
+
+    pub(crate) fn require_enabled(&self) -> Result<(), RequestError> {
+        self.backend
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(|| InputFailure::Disabled.request_error())
+    }
+
+    pub(crate) fn attach_channel(&self, channel: NonZeroU16) -> Result<InputReader, RequestError> {
+        self.require_enabled()?;
+        self.attach_route(|| {
+            let route = self.channel_route(String::new(), Some(channel));
+            match route.state {
+                InputRouteState::Active => Ok((None, route)),
+                InputRouteState::DeviceUnavailable(failure) => Err(failure.request_error()),
+                InputRouteState::ChannelUnavailable => Err(RequestError::new(
+                    "cue_channel_unavailable",
+                    format!("The selected input has no channel {channel}."),
+                    "Check the channel count with fast-forward input status.",
+                )),
+                _ => Err(RequestError::new(
+                    "cue_no_input",
+                    "Cues need a selected input.",
+                    "Run fast-forward input list, then fast-forward input select ID.",
+                )),
+            }
+        })
+    }
+
+    fn attach_route(
+        &self,
+        resolve: impl FnOnce() -> Result<(Option<TrackKey>, InputRoute), RequestError>,
+    ) -> Result<InputReader, RequestError> {
         let mut feed = self.feed.lock();
         if feed.attached {
             return Err(RequestError::new(
@@ -481,9 +519,10 @@ impl Capture {
                 "Release the existing input reader first.",
             ));
         }
-        feed.track = Some(project.track(&track)?.key());
+        let (track, route) = resolve()?;
+        feed.track = track;
+        feed.direct_channel = if track.is_none() { route.channel } else { None };
         feed.attached = true;
-        let route = self.route(track, project);
         feed.set_route(route);
         Ok(self.feed.reader())
     }
@@ -494,6 +533,13 @@ impl Capture {
 
     fn sync(&self, feed: &mut feed::ReadSide, project: &Project, force: bool) {
         if let Some(old) = feed.route.as_mut().filter(|_| feed.attached) {
+            if let Some(channel) = feed.direct_channel {
+                let route = self.channel_route(String::new(), Some(channel));
+                if force || *old != route {
+                    feed.set_route(route);
+                }
+                return;
+            }
             let target = if force {
                 // An explicit project open resets the reader against the new document.
                 let target = project.track(&old.track).ok();
@@ -520,15 +566,20 @@ impl Capture {
     }
 
     fn route_for(&self, track: String, target: Option<&Track>) -> InputRoute {
-        let channel = target.and_then(Track::input_channel);
-        let device = feed::device_state(self.status.state, self.status.reason);
-        let state = match (target, channel, self.stream.as_ref()) {
-            (None, _, _) => InputRouteState::TrackMissing,
-            (_, None, _) => InputRouteState::ChannelOff,
-            (_, Some(channel), Some(stream)) if channel.get() > stream.config.channels => {
+        let mut route = self.channel_route(track, target.and_then(Track::input_channel));
+        if target.is_none() {
+            route.state = InputRouteState::TrackMissing;
+        }
+        route
+    }
+
+    fn channel_route(&self, track: String, channel: Option<NonZeroU16>) -> InputRoute {
+        let state = match (channel, self.stream.as_ref()) {
+            (None, _) => InputRouteState::ChannelOff,
+            (Some(channel), Some(stream)) if channel.get() > stream.config.channels => {
                 InputRouteState::ChannelUnavailable
             }
-            _ => device,
+            _ => feed::device_state(self.status.state, self.status.reason),
         };
         InputRoute {
             track,

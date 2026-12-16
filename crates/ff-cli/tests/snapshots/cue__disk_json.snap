@@ -1,0 +1,5 @@
+---
+source: crates/ff-cli/tests/cue.rs
+expression: text
+---
+{"error":{"code":"cue_live_only","hint":"Drop -p to use it live.","message":"cue enable only works in a running app. Drop -p to use it live."}}

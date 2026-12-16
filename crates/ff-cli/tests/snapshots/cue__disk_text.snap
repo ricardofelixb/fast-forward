@@ -1,0 +1,5 @@
+---
+source: crates/ff-cli/tests/cue.rs
+expression: text
+---
+error: cue enable only works in a running app. Drop -p to use it live.

@@ -25,11 +25,15 @@ impl FakeInput {
         Self::session_with_format(InputFormat::I16)
     }
 
-    pub(crate) fn session_with_format(format: InputFormat) -> (Self, SessionHandle) {
-        let fake = Self {
+    pub(crate) fn new(format: InputFormat) -> Self {
+        Self {
             callbacks: Arc::default(),
             format,
-        };
+        }
+    }
+
+    pub(crate) fn session_with_format(format: InputFormat) -> (Self, SessionHandle) {
+        let fake = Self::new(format);
         let session =
             Session::start_with_input(None, false, fake.clone()).expect("start test session");
         (fake, session)

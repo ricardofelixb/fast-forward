@@ -113,13 +113,65 @@ impl fmt::Debug for AudioOutput {
 
 enum Output {
     Device(DeviceOutput),
+    Simulated(SimulatedOutput),
     Silent {
         _clock: SilentClock,
         reason: &'static str,
     },
 }
 
+/// A frame-driven output for in-process tests. It never opens a device or starts a clock thread.
+#[derive(Clone)]
+pub struct SimulatedOutput {
+    engine: Arc<Mutex<LiveEngine>>,
+    clock: Arc<dyn Fn() -> Instant + Send + Sync>,
+}
+
+impl fmt::Debug for SimulatedOutput {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SimulatedOutput").finish_non_exhaustive()
+    }
+}
+
+impl SimulatedOutput {
+    /// Advances the attached engine by one stereo block with the injected callback clock.
+    ///
+    /// # Panics
+    /// Panics if a previous simulated callback panicked while holding the engine lock.
+    pub fn process(&self, out: &mut [f32]) {
+        self.engine
+            .lock()
+            .expect("simulated output lock")
+            .process_at(out, (self.clock)());
+    }
+}
+
 impl AudioOutput {
+    pub(crate) fn simulated(
+        engine: LiveEngine,
+        clock: impl Fn() -> Instant + Send + Sync + 'static,
+    ) -> (Self, SimulatedOutput) {
+        let output = SimulatedOutput {
+            engine: Arc::new(Mutex::new(engine)),
+            clock: Arc::new(clock),
+        };
+        (Self(Output::Simulated(output.clone())), output)
+    }
+
+    pub(crate) fn now(&self) -> Instant {
+        if let Output::Simulated(output) = &self.0 {
+            (output.clock)()
+        } else {
+            Instant::now()
+        }
+    }
+
+    pub(crate) fn flush_simulated_controls(&self) {
+        if let Output::Simulated(output) = &self.0 {
+            output.process(&mut []);
+        }
+    }
+
     /// Opens a stereo output, trying the default host first and a silent clock last.
     ///
     /// # Errors
@@ -176,7 +228,7 @@ impl AudioOutput {
     pub fn status(&self) -> Option<AudioStatus> {
         match &self.0 {
             Output::Device(device) => Some(device.status()),
-            Output::Silent { .. } => None,
+            Output::Silent { .. } | Output::Simulated(_) => None,
         }
     }
 
@@ -184,6 +236,7 @@ impl AudioOutput {
     pub fn reason(&self) -> Option<&'static str> {
         match &self.0 {
             Output::Silent { reason, .. } => Some(reason),
+            Output::Simulated(_) => Some("simulated output"),
             Output::Device(_) => None,
         }
     }
@@ -404,6 +457,7 @@ struct OutputCallback {
 
 impl OutputCallback {
     fn process(&mut self, out: &mut [f32]) {
+        let at = Instant::now();
         if self.state.failed.load(Ordering::Acquire) {
             out.fill(0.0);
             return;
@@ -424,7 +478,7 @@ impl OutputCallback {
             if std::mem::take(&mut self.reset_history) {
                 engine.reset_history();
             }
-            engine.process(out);
+            engine.process_at(out, at);
             // PipeWire treats Fixed as node.latency, not a guarantee. Measure only
             // callbacks carrying the engine, not those from the staged stream.
             if let Ok(frames @ 1..) = u32::try_from(out.len() / 2) {
@@ -468,7 +522,7 @@ impl SilentClock {
                     if now < next {
                         thread::park_timeout(next - now);
                     } else {
-                        engine.process(&mut scratch);
+                        engine.process_at(&mut scratch, now);
                         next += period;
                         // Avoid a burst of callbacks after the machine sleeps.
                         if now > next + period {

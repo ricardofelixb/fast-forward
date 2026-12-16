@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::{
     Reply, Request, RequestError,
-    audio::{AudioOptions, AudioOutput, AudioStatus},
+    audio::{AudioOptions, AudioOutput, AudioStatus, SimulatedOutput},
     controller::ControllerStatus,
     edits::{execute_batch_with, execute_edit_with},
     history::Window,
@@ -36,6 +36,7 @@ use crate::{
 };
 
 mod ab;
+mod cue;
 mod hum;
 
 pub use ab::AbStatus;
@@ -115,6 +116,7 @@ pub struct Session {
     live_output: bool,
     input: Capture,
     hum: HumInput,
+    cues: cue::Cues,
     engine: EngineInput,
     midi: Option<Ports>,
     eq_tap: Option<Arc<EqSpectrumTap>>,
@@ -162,13 +164,20 @@ enum Message {
         Option<u64>,
         mpsc::SyncSender<Result<Snapshot, RequestError>>,
     ),
-    History(
-        f64,
-        Option<u64>,
-        mpsc::SyncSender<Result<(Status, Window), RequestError>>,
-    ),
+    History {
+        seconds: f64,
+        cue: Option<String>,
+        generation: Option<u64>,
+        reply: mpsc::SyncSender<Result<HistoryReply, RequestError>>,
+    },
     AttachInput(String, mpsc::SyncSender<Result<InputReader, RequestError>>),
     AttachMidi(mpsc::SyncSender<MidiRouter>),
+}
+
+struct HistoryReply {
+    status: Status,
+    window: Window,
+    cue: Option<Value>,
 }
 
 /// A cloneable connection to the document owner.
@@ -278,6 +287,41 @@ impl Session {
         )
     }
 
+    /// Starts a session with an injected input backend and a manually driven output clock.
+    /// It opens no audio or MIDI device of its own.
+    ///
+    /// # Errors
+    /// Returns an error when the project or session cannot start, or the rate is zero.
+    pub fn start_with_simulated_audio(
+        path: Option<PathBuf>,
+        backend: impl InputBackend + 'static,
+        rate: u32,
+        clock: impl Fn() -> std::time::Instant + Send + Sync + 'static,
+    ) -> Result<(SessionHandle, SimulatedOutput)> {
+        anyhow::ensure!(rate > 0, "simulation needs a nonzero rate");
+        let mut driver = None;
+        let session = Self::start_with_audio(
+            path,
+            AudioOptions::default(),
+            true,
+            || Project::new("Untitled"),
+            backend,
+            true,
+            |project, _, meters, eq_tap, path| {
+                let (engine, mut input) =
+                    LiveEngine::new_with_plugins(project, rate, meters, path, false);
+                let engine = engine.with_eq_tap(eq_tap).with_history(&mut input);
+                let (output, handle) = AudioOutput::simulated(engine, clock);
+                driver = Some(handle);
+                Ok((output, input))
+            },
+        )?;
+        Ok((
+            session,
+            driver.context("opening a simulated session must return its driver")?,
+        ))
+    }
+
     fn start_with_audio(
         project_path: Option<PathBuf>,
         audio: AudioOptions,
@@ -326,6 +370,7 @@ impl Session {
             output,
             input: Capture::new(input_backend),
             hum: HumInput::default(),
+            cues: cue::Cues::default(),
             engine,
             midi,
             eq_tap: eq_tap.clone(),
@@ -392,8 +437,14 @@ impl Session {
                 Ok(Message::SoundSnapshot(generation, reply)) => {
                     let _sent = reply.send(self.sound_snapshot(generation));
                 }
-                Ok(Message::History(seconds, generation, reply)) => {
-                    let _sent = reply.send(self.history_window(seconds, generation));
+                Ok(Message::History {
+                    seconds,
+                    cue,
+                    generation,
+                    reply,
+                }) => {
+                    let _sent =
+                        reply.send(self.history_window(seconds, cue.as_deref(), generation));
                 }
                 Ok(Message::AttachInput(track, respond)) => {
                     let project = audition_project(&self.document, self.ab.as_ref());
@@ -424,7 +475,7 @@ impl Session {
     fn poll_interval(&self) -> Duration {
         Duration::from_millis(if self.engine.recording() {
             1
-        } else if self.hum.active() {
+        } else if self.hum.active() || self.cues.enabled {
             2
         } else {
             10
@@ -445,6 +496,13 @@ impl Session {
     fn poll_status(&mut self, published: &RwLock<Snapshot>) -> bool {
         // Fence hum before capture closes a failed stream, even with no new samples.
         let hum_changed = self.hum.poll(&mut self.engine);
+        if self.cues.enabled {
+            if let Some(history) = &mut self.engine.history {
+                history.drain();
+            }
+            self.cues
+                .poll(self.engine.history.as_ref(), self.output.now());
+        }
         let count_in_ended = self.engine.recording()
             && self.engine.status().playing
             && published
@@ -531,6 +589,7 @@ impl Session {
             self.engine.set_project_path(self.project_path.as_deref());
         }
         if opened {
+            self.cues.reset_history();
             self.engine.reset(self.document.project());
         } else if edited || path_changed {
             self.engine.update_prepared(
@@ -622,11 +681,14 @@ impl Session {
     fn history_window(
         &mut self,
         seconds: f64,
+        cue_id: Option<&str>,
         generation: Option<u64>,
-    ) -> Result<(Status, Window), RequestError> {
+    ) -> Result<HistoryReply, RequestError> {
         if generation.is_some_and(|expected| expected != self.load_generation) {
             return Err(project_changed());
         }
+        let now = self.output.now();
+        let cue = cue_id.map(|id| self.cues.select(id, now)).transpose()?;
         let history = self.engine.history.as_mut().ok_or_else(|| {
             RequestError::new(
                 "listen_no_history",
@@ -634,14 +696,32 @@ impl Session {
                 "Start fast-forward serve without --no-audio.",
             )
         })?;
-        let window = history.window(seconds).ok_or_else(|| {
-            RequestError::new(
-                "listen_no_history",
-                "Nothing has played since the session started or the project was opened.",
-                "Play the song, then run fast-forward listen --last 30.",
-            )
-        })?;
-        Ok((self.status(), window))
+        let (window, cue) = if let Some(cue) = cue {
+            let window = history
+                .cue_window(cue.heard, cue.at, now, seconds)
+                .ok_or_else(|| cue::expired(cue_id.expect("a selected cue has an ID request")))?;
+            let first = window
+                .segments
+                .first()
+                .expect("nonempty history has a segment")
+                .first;
+            let offset = (cue.heard.frame as f64 - first as f64) / f64::from(window.rate);
+            (window, Some(cue.listen(offset)))
+        } else {
+            let window = history.window(seconds).ok_or_else(|| {
+                RequestError::new(
+                    "listen_no_history",
+                    "Nothing has played since the session started or the project was opened.",
+                    "Play the song, then run fast-forward listen --last 30.",
+                )
+            })?;
+            (window, None)
+        };
+        Ok(HistoryReply {
+            status: self.status(),
+            window,
+            cue,
+        })
     }
 
     fn sound_snapshot(&mut self, generation: Option<u64>) -> Result<Snapshot, RequestError> {
@@ -761,6 +841,7 @@ impl Session {
                 if let Some(history) = &mut self.engine.history {
                     history.invalidate();
                 }
+                self.cues.reset_history();
                 return Ok(json!(audio));
             }
             Request::Command(Command::InputList) => return Ok(json!(self.input.list()?)),
@@ -768,6 +849,7 @@ impl Session {
             Request::Command(Command::InputSelect { device_id }) => {
                 if !self.input.is_selected(&device_id) {
                     self.hum_lost(HumBindingChange::SelectionChanged);
+                    self.cues.detach(false);
                 }
                 self.input.select(
                     device_id,
@@ -777,11 +859,31 @@ impl Session {
             }
             Request::Command(Command::InputOff) => {
                 self.hum_lost(HumBindingChange::SelectionChanged);
+                self.cues.detach(false);
                 self.input
                     .off(audition_project(&self.document, self.ab.as_ref()));
                 return Ok(json!(self.input_status()));
             }
+            Request::Command(Command::CueEnable { channel, gain_db }) => {
+                self.cues.enable(
+                    &mut self.input,
+                    channel,
+                    gain_db.unwrap_or_default(),
+                    self.live_output,
+                    self.hum.active(),
+                )?;
+                return Ok(self.cues.status(self.output.now()));
+            }
+            Request::Command(Command::CueDisable | Command::CueList) => {
+                if matches!(request, Request::Command(Command::CueDisable)) {
+                    self.cues.disable();
+                }
+                return Ok(self.cues.status(self.output.now()));
+            }
             Request::Command(Command::HumEnable) => {
+                if self.cues.enabled {
+                    return Err(cue::busy("cue"));
+                }
                 return Ok(json!(self.hum.enable(
                     &mut self.engine,
                     &self.input,
@@ -1381,7 +1483,10 @@ impl Session {
     }
 
     fn await_audio(&mut self) -> Result<(), RequestError> {
-        if !self.engine.wait_for_transport() {
+        if !self
+            .engine
+            .wait_for_transport(|| self.output.flush_simulated_controls())
+        {
             return Err(audio_timeout());
         }
         self.engine.commit_recording(&mut self.document)?;
@@ -1754,11 +1859,8 @@ impl SessionHandle {
     }
 
     fn sound_query(&self, command: &Command, generation: Option<u64>) -> Reply {
-        if let Command::Listen {
-            last: Some(seconds),
-            out,
-            ..
-        } = command
+        if let Command::Listen { out, .. } = command
+            && let Some((seconds, cue)) = command.listen_history()
         {
             let (send, receive) = mpsc::sync_channel(0);
             let result = command
@@ -1766,14 +1868,23 @@ impl SessionHandle {
                 .map_err(RequestError::from)
                 .and_then(|()| {
                     self.send
-                        .send(Message::History(*seconds, generation, send))
+                        .send(Message::History {
+                            seconds,
+                            cue: cue.map(str::to_owned),
+                            generation,
+                            reply: send,
+                        })
                         .map_err(|_closed| session_closed())?;
                     receive.recv().map_err(|_closed| session_closed())?
                 });
             let (revision, result) = match result {
-                Ok((status, window)) => (
+                Ok(HistoryReply {
+                    status,
+                    window,
+                    cue,
+                }) => (
                     status.revision,
-                    query::listen::captured(&window, &status, *seconds, out.as_deref())
+                    query::listen::captured(&window, &status, seconds, out.as_deref(), cue)
                         .map_err(RequestError::from),
                 ),
                 Err(error) => (self.view().status.revision, Err(error)),

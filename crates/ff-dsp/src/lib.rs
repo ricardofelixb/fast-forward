@@ -27,6 +27,7 @@ mod render;
 mod returns;
 mod shift;
 pub(crate) mod spectrum;
+pub mod speech_onset;
 mod strip;
 mod tempo;
 mod voice;

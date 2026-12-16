@@ -32,7 +32,7 @@ fast-forward spectrum [--track T] [--pad PAD] [--return R] [--from B] [--to B] [
 fast-forward clash <track> [other] [--from B] [--to B]   Find frequency ranges two tracks share
 fast-forward overview [--from B] [--to B]   Show sections, playing tracks, levels and automation
 fast-forward render <file> [--from B] [--to B] [--tail SECONDS] [--rate HZ] [--bits BITS]   Render a stereo WAV
-fast-forward listen [--track T] [--from B] [--to B] [--tail SECONDS] [--last SECONDS] [--out WAV]   Render and measure a passage to hear
+fast-forward listen [--track T] [--from B] [--to B] [--tail SECONDS] [--last SECONDS] [--cue ID|latest] [--out WAV]   Render and measure a passage to hear
 fast-forward ab start [title]   Bookmark the original mix or resume editing B
 fast-forward ab switch [side]   Audition A or B without stopping playback
 fast-forward ab match [on|off]   Match B's live audition loudness to A
@@ -83,6 +83,9 @@ fast-forward controller setup [--print]   Install the Komplete Kontrol udev rule
 fast-forward controller status   Show the udev rule and access to supported Komplete Kontrol keyboards
 fast-forward count-in on   Count four beats before recording from stop
 fast-forward count-in off   Record immediately from stop
+fast-forward cue enable [--channel N] [--gain-db DB]   Mark spoken phrase onsets against playback
+fast-forward cue disable   Stop marking speech and forget cues
+fast-forward cue list   List speech cues and detector counts
 fast-forward generate models   List local audio generation models and licenses
 fast-forward generate models-dir [path] [--reset]   Show, set or reset the local audio generation models directory
 fast-forward hum enable   Monitor hummed notes from the armed track's assigned input

@@ -13,8 +13,11 @@ use ff_core::AbSide;
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 
+mod cue;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use cue::Heard;
 
 pub(crate) const SECONDS: u32 = 30;
 
@@ -42,6 +45,23 @@ pub(crate) enum Cause {
     Gap,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Transport {
+    Playing,
+    Stopped,
+    CountIn,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Callback {
+    pub(crate) at: Instant,
+    pub(crate) buffer: usize,
+    pub(crate) offset: usize,
+    pub(crate) frames: usize,
+    pub(crate) transport: Transport,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Span {
     pub(crate) first: usize,
@@ -52,6 +72,8 @@ pub(crate) struct Span {
     pub(crate) stamp: Stamp,
     pub(crate) cause: Option<Cause>,
     pub(crate) missing: bool,
+    callback: Option<Callback>,
+    generation: u64,
 }
 
 impl Span {
@@ -109,6 +131,8 @@ pub(crate) struct MasterHistory {
     rate: u32,
     ring: Box<[[f32; 2]]>,
     segments: VecDeque<Span>,
+    callbacks: VecDeque<Span>,
+    idle: VecDeque<Span>,
     end: usize,
     reset_at: usize,
     generation: u64,
@@ -152,6 +176,8 @@ pub(crate) fn channel(rate: u32) -> (HistoryTap, MasterHistory) {
             rate,
             ring: vec![[0.0; 2]; SECONDS as usize * rate as usize].into_boxed_slice(),
             segments: VecDeque::new(),
+            callbacks: VecDeque::new(),
+            idle: VecDeque::new(),
             end: 0,
             reset_at: 0,
             generation: 0,
@@ -167,7 +193,7 @@ impl HistoryTap {
         self.reset_at = self.end;
         self.next = Some(Cause::Play);
         self.prior = None;
-        self.publish();
+        self.publish(None);
     }
 
     pub(crate) fn split(&mut self, cause: Cause) {
@@ -180,7 +206,14 @@ impl HistoryTap {
         }
     }
 
-    pub(crate) fn capture(&mut self, samples: &[[f32; 2]], beat: f64, tempo: f64, stamp: Stamp) {
+    pub(crate) fn capture(
+        &mut self,
+        samples: &[[f32; 2]],
+        beat: f64,
+        tempo: f64,
+        stamp: Stamp,
+        callback: Callback,
+    ) {
         let first = self.end;
         self.end += samples.len();
         if self.spans.is_full() || self.samples.push_entire_slice(samples).is_err() {
@@ -204,27 +237,47 @@ impl HistoryTap {
                 stamp,
                 cause,
                 missing: false,
+                callback: Some(callback),
+                generation: self.generation,
             })
             .expect("only this producer fills checked descriptor slots");
     }
 
-    pub(crate) fn finish(&mut self) {
+    pub(crate) fn idle(&mut self, callback: Callback) {
+        // This record describes what was heard but stores no stopped or count-in audio.
+        let _ = self.spans.push(Span {
+            first: self.end,
+            frames: 0,
+            beat: 0.0,
+            tempo: 0.0,
+            beats_per_frame: 0.0,
+            stamp: Stamp::default(),
+            cause: None,
+            missing: false,
+            callback: Some(callback),
+            generation: self.generation,
+        });
+    }
+
+    pub(crate) fn finish(&mut self, at: Instant) {
         if self.end != self.published {
-            self.publish();
+            self.publish(Some(at));
         }
     }
 
-    fn publish(&mut self) {
+    fn publish(&mut self, at: Option<Instant>) {
         let shared = &self.progress;
         shared.version.fetch_add(1, SeqCst);
         shared.reset_at.store(self.reset_at, SeqCst);
         shared.generation.store(self.generation, SeqCst);
         shared.copied.store(self.end - self.dropped, SeqCst);
         shared.dropped.store(self.dropped, SeqCst);
-        shared.nanos.store(
-            u64::try_from(self.epoch.elapsed().as_nanos()).unwrap_or(u64::MAX),
-            SeqCst,
-        );
+        if let Some(at) = at {
+            let nanos = at.saturating_duration_since(self.epoch).as_nanos();
+            shared
+                .nanos
+                .store(u64::try_from(nanos).unwrap_or(u64::MAX), SeqCst);
+        }
         shared.version.fetch_add(1, SeqCst);
         self.published = self.end;
     }
@@ -249,6 +302,8 @@ impl MasterHistory {
         if generation != self.generation {
             self.generation = generation;
             self.segments.clear();
+            self.callbacks.clear();
+            self.idle.clear();
             self.end = reset_at;
             self.reset_at = reset_at;
         }
@@ -258,13 +313,20 @@ impl MasterHistory {
                 break;
             }
             let _ = self.spans.pop();
-            if span.end() <= start {
+            if span.frames == 0 {
+                if span.generation == generation {
+                    self.idle.push_back(span);
+                }
+                continue;
+            }
+            if span.end() <= start || span.generation != generation {
                 self.samples
                     .read_chunk(span.frames)
                     .expect("descriptor follows its samples")
                     .commit_all();
                 continue;
             }
+            self.callbacks.push_back(span);
             let saved = span.clip(start);
             self.gap(saved.first, Some(saved), start);
             let chunk = self
@@ -289,6 +351,30 @@ impl MasterHistory {
         if let Some(first) = self.segments.front_mut() {
             *first = first.clip(start);
         }
+        while self
+            .callbacks
+            .front()
+            .is_some_and(|span| span.end() <= start)
+        {
+            self.callbacks.pop_front();
+        }
+        if let Some(at) = self
+            .idle
+            .back()
+            .and_then(|span| span.callback)
+            .map(|callback| callback.at)
+        {
+            while self
+                .idle
+                .front()
+                .and_then(|span| span.callback)
+                .is_some_and(|callback| {
+                    at.saturating_duration_since(callback.at) > Duration::from_secs(2)
+                })
+            {
+                self.idle.pop_front();
+            }
+        }
         self.newest = Duration::from_nanos(nanos);
     }
 
@@ -307,12 +393,15 @@ impl MasterHistory {
             stamp: Stamp::default(),
             cause: Some(Cause::Gap),
             missing: true,
+            callback: None,
+            generation: self.generation,
         });
         gap.beat = prior.map_or(gap.beat, |span| span.beat_at(first - span.first));
         gap.first = first;
         gap.frames = to - first;
         gap.cause = Some(Cause::Gap);
         gap.missing = true;
+        gap.callback = None;
         store(
             &mut self.ring,
             first,
@@ -347,9 +436,18 @@ impl MasterHistory {
         if self.generation < self.requested_generation || self.end == self.reset_at {
             return None;
         }
+        let age = self
+            .epoch
+            .elapsed()
+            .saturating_sub(self.newest)
+            .as_secs_f64();
+        self.copy_window(seconds, self.end, age)
+    }
+
+    fn copy_window(&self, seconds: f64, end: usize, ended_ago_s: f64) -> Option<Window> {
         let requested = ff_dsp::frames(seconds, self.rate).clamp(1, self.ring.len());
-        let start = self.end.saturating_sub(requested).max(self.reset_at);
-        let len = self.end - start;
+        let start = end.saturating_sub(requested).max(self.start());
+        let len = end.checked_sub(start).filter(|len| *len > 0)?;
         let slot = start % self.ring.len();
         let first = len.min(self.ring.len() - slot);
         let mut samples = Vec::with_capacity(len);
@@ -359,16 +457,16 @@ impl MasterHistory {
             samples,
             rate: self.rate,
             generation: self.generation,
-            ended_ago_s: self
-                .epoch
-                .elapsed()
-                .saturating_sub(self.newest)
-                .as_secs_f64(),
+            ended_ago_s,
             segments: self
                 .segments
                 .iter()
-                .filter(|span| span.end() > start)
-                .map(|span| span.clip(start))
+                .filter(|span| span.end() > start && span.first < end)
+                .map(|span| {
+                    let mut span = span.clip(start);
+                    span.frames = span.frames.min(end - span.first);
+                    span
+                })
                 .collect(),
         })
     }
