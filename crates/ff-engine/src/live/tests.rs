@@ -23,6 +23,36 @@ fn audition_tone(name: &str) -> Document {
 }
 
 #[test]
+fn history_maps_each_frame_in_the_latest_thirty_seconds_across_loops() {
+    let mut doc = audition_tone("looped playback");
+    for (name, args) in [("loop set", &["0", "4"][..]), ("loop on", &[][..])] {
+        doc.execute(Command::parse_text(name, args).unwrap()).unwrap();
+    }
+    let rate = 8_000;
+    let (engine, mut input) = LiveEngine::new(doc.project(), rate, Arc::default());
+    let (mut engine, mut history) = engine.with_history(rate);
+    input.transport(super::TransportCommand::Play);
+    let mut out = [0.0; 256];
+    for _ in 0..(45 * rate / 128) {
+        engine.process(&mut out);
+        history.drain();
+    }
+    let window = history.window(30.0).unwrap();
+    assert_eq!(window.samples.len(), 30 * rate as usize);
+    let mut frame = 15 * rate as usize;
+    assert_eq!(window.segments.len(), 16);
+    for span in &window.segments {
+        assert_eq!(span.cause, super::Cause::Loop);
+        for offset in 0..span.frames {
+            let expected = ((frame + offset) % (2 * rate as usize)) as f64 * 2.0 / f64::from(rate);
+            assert!((span.beat_at(offset) - expected).abs() < 1e-10);
+        }
+        frame += span.frames;
+    }
+    assert_eq!(frame, 45 * rate as usize);
+}
+
+#[test]
 fn audition_trim_ramps_the_live_mix_and_back_to_unity() {
     let doc = audition_tone("audition");
     let (mut engine, mut input) = LiveEngine::new(doc.project(), 48_000, Arc::default());
