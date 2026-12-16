@@ -117,6 +117,10 @@ pub(super) fn cues(mut out: impl Write, data: &Value) -> Result<()> {
     if input["state"] != "active" {
         write!(out, " ({})", input["state"].as_str().unwrap_or("off"))?;
     }
+    let gain = data["detector"]["gain_db"].as_f64().unwrap_or_default();
+    if gain > 0.0 {
+        write!(out, ", detector gain +{gain} dB")?;
+    }
     let cues = data["cues"].as_array().expect("cue status contains a list");
     if cues.is_empty() {
         writeln!(out, ": no cues.")?;

@@ -1079,6 +1079,8 @@ commands! {
     HumStatus => "hum status", Query, "Show the live hum route and dropped evidence", "fast-forward hum status --json";
     CueEnable {
         channel: NonZeroU16 => param("channel", Integer { min: 1, max: 65_535 }, false, Some("1"), Flag("N"), "1-based channel of the selected input"),
+        #[serde(rename = "gain-db")]
+        gain_db: Option<f64> => param("gain-db", Float { min: 0.0, max: Some(30.0), unit: "dB" }, false, Some("0"), Flag("DB"), "Detector-only gain for quiet microphones; does not change input or playback levels"),
     } => "cue enable", Session, "Mark spoken phrase onsets against playback", "fast-forward cue enable";
     CueDisable => "cue disable", Session, "Stop marking speech and forget cues", "fast-forward cue disable";
     CueList => "cue list", Query, "List speech cues and detector counts", "fast-forward cue list --json";

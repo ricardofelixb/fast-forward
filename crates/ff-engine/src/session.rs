@@ -864,10 +864,11 @@ impl Session {
                     .off(audition_project(&self.document, self.ab.as_ref()));
                 return Ok(json!(self.input_status()));
             }
-            Request::Command(Command::CueEnable { channel }) => {
+            Request::Command(Command::CueEnable { channel, gain_db }) => {
                 self.cues.enable(
                     &mut self.input,
                     channel,
+                    gain_db.unwrap_or_default(),
                     self.live_output,
                     self.hum.active(),
                 )?;

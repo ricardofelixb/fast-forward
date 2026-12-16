@@ -457,6 +457,23 @@ fn two_minutes_of_delayed_trial_playback_do_not_create_cues() {
 }
 
 #[test]
+fn rejects_a_quiet_playback_copy_when_detector_gain_makes_it_eligible() {
+    let mut rig = Rig::new();
+    rig.command("track add", &["Trial"]);
+    rig.command("note add", &["t1", "G3", "1", "0.75"]);
+    select(&rig.session);
+    rig.command("cue enable", &["--gain-db", "20"]);
+    rig.command("play", &[]);
+    rig.feed(120, 0.0, 10.0_f32.powf(-40.0 / 20.0), 0);
+    let status = rig.cues();
+    assert_eq!(status["cues"], serde_json::json!([]), "{status}");
+    assert!(
+        status["rejected"]["bleed"].as_u64().unwrap() > 0,
+        "{status}"
+    );
+}
+
+#[test]
 fn rejects_delayed_master_but_accepts_speech_over_it() {
     let mut rig = Rig::new();
     let dir = tempfile::tempdir().unwrap();

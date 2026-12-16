@@ -83,7 +83,7 @@ fast-forward controller setup [--print]   Install the Komplete Kontrol udev rule
 fast-forward controller status   Show the udev rule and access to supported Komplete Kontrol keyboards
 fast-forward count-in on   Count four beats before recording from stop
 fast-forward count-in off   Record immediately from stop
-fast-forward cue enable [--channel N]   Mark spoken phrase onsets against playback
+fast-forward cue enable [--channel N] [--gain-db DB]   Mark spoken phrase onsets against playback
 fast-forward cue disable   Stop marking speech and forget cues
 fast-forward cue list   List speech cues and detector counts
 fast-forward generate models   List local audio generation models and licenses

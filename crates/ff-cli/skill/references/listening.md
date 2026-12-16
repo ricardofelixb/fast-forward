@@ -14,6 +14,8 @@ Check `partial` for a window shorter than requested and `gaps` for dropped playb
 
 Suggest cues when a user wants to say "right there" during playback. Get their consent before using `input select ID` or `cue enable`. Cues are off by default and use one channel of the input they selected. Headphones help avoid playback bleed. Turn Hum off first if it is using the reader.
 
+If `cue list --json` counts speech as `quiet`, try `cue disable` then `cue enable --gain-db 20` with the user's consent. Gain defaults to 0 dB and accepts 0 to 30 dB. It changes only the detector's minimum level, not the device, reported mic levels or playback. Check `detector.gain_db` in `cue list --json`. Use the lowest gain that works.
+
 When the words arrive, run `fast-forward listen --cue latest --json`. `latest` checks the last 20 seconds. Use `fast-forward cue list --json` to find a still-available ID if the conversation took longer. This is captured master history, with up to one second after the start of the phrase and an eight-second total window by default. Cues mark phrase starts, not specific words. Microphone audio is not retained or returned. Confirm the passage with the user, and leave the editing decision to them. If no useful cue is available, ask for beats and use `listen --from BEAT --to BEAT` for a fresh render. Run `fast-forward cue disable` when finished.
 
 ## Deliver the audio

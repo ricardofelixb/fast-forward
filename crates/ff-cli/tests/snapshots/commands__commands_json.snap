@@ -2552,6 +2552,17 @@ exit_code: 0
           "type": "integer",
           "unit": null,
           "values": null
+        },
+        {
+          "default": "0",
+          "help": "Detector-only gain for quiet microphones; does not change input or playback levels",
+          "max": 30.0,
+          "min": 0.0,
+          "name": "gain-db",
+          "required": false,
+          "type": "float",
+          "unit": "dB",
+          "values": null
         }
       ],
       "summary": "Mark spoken phrase onsets against playback",

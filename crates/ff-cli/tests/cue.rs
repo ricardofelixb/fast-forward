@@ -60,9 +60,17 @@ fn disk_and_silent_session_return_cue_specific_replies() {
     snapshot("enable_no_audio_text", &["cue", "enable"], "input_disabled");
     snapshot(
         "enable_no_audio_json",
-        &["cue", "enable", "--json"],
+        &["cue", "enable", "--gain-db", "20", "--json"],
         "input_disabled",
     );
+    for invalid in ["-1", "30.01", "NaN"] {
+        let out = ff(dir, &["cue", "enable", "--gain-db", invalid, "--json"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let reply: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(reply["error"]["code"], "invalid_argument");
+    }
     snapshot("list_disabled_text", &["cue", "list"], "");
     snapshot("list_disabled_json", &["cue", "list", "--json"], "");
     snapshot(

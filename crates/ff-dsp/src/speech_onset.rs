@@ -148,6 +148,7 @@ struct Candidate {
 pub struct SpeechOnset {
     band: BandEnvelope,
     rate: u32,
+    min_level_dbfs: f64,
     frame: u64,
     floor: Option<f64>,
     crossing: Option<u64>,
@@ -168,6 +169,7 @@ impl SpeechOnset {
         Self {
             band: BandEnvelope::new(rate),
             rate,
+            min_level_dbfs: MIN_LEVEL_DBFS,
             frame: 0,
             floor: None,
             crossing: None,
@@ -183,9 +185,18 @@ impl SpeechOnset {
         }
     }
 
+    /// Offsets the absolute gate without changing the noise floor or measured signal.
+    /// Set this before feeding samples.
+    #[must_use]
+    pub fn with_gain_db(mut self, gain_db: f64) -> Self {
+        self.min_level_dbfs = MIN_LEVEL_DBFS - gain_db;
+        self
+    }
+
     /// Invalidates the envelope and pending candidate on a stream discontinuity.
     pub fn reset(&mut self) {
         *self = Self {
+            min_level_dbfs: self.min_level_dbfs,
             rejected: self.rejected,
             ..Self::new(self.rate)
         };
@@ -225,14 +236,15 @@ impl SpeechOnset {
             .take()
             .unwrap_or_else(|| self.frame - u64::from(self.band.hop));
         let floor = self.floor.unwrap_or(level);
-        let threshold = (floor + RISE_DB).max(MIN_LEVEL_DBFS);
+        let min_level = self.min_level_dbfs;
+        let threshold = (floor + RISE_DB).max(min_level);
         // A single quiet hop must not drag the floor down for the next several seconds.
         let next_floor =
             (floor + (level - floor) / 8.0).min(floor + 3.0 * f64::from(HOP_MS) / 1000.0);
         self.floor = Some(next_floor);
-        self.amplitude = 10.0_f64.powf((next_floor + RISE_DB).max(MIN_LEVEL_DBFS) / 20.0);
+        self.amplitude = 10.0_f64.powf((next_floor + RISE_DB).max(min_level) / 20.0);
         let was_rising = std::mem::replace(&mut self.rising, level >= threshold);
-        if level < (floor + 6.0).max(MIN_LEVEL_DBFS) {
+        if level < (floor + 6.0).max(min_level) {
             self.quiet_hops = (self.quiet_hops + 1).min(400 / HOP_MS);
             self.armed |= self.quiet_hops == 400 / HOP_MS;
         } else {
@@ -276,7 +288,7 @@ impl SpeechOnset {
                     loud: 1,
                 });
             }
-        } else if level < MIN_LEVEL_DBFS && level >= floor + RISE_DB && !self.quiet_counted {
+        } else if level < min_level && level >= floor + RISE_DB && !self.quiet_counted {
             self.rejected.quiet += 1;
             self.quiet_counted = true;
         }

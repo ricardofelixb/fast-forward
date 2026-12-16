@@ -28,6 +28,7 @@ pub(super) struct Cues {
     input: Option<Attachment>,
     device: Option<String>,
     channel: Option<NonZeroU16>,
+    gain_db: f64,
     state: &'static str,
     rejected: Rejected,
     highest: u64,
@@ -71,6 +72,7 @@ impl Cues {
         &mut self,
         capture: &mut Capture,
         channel: NonZeroU16,
+        gain_db: f64,
         live_output: bool,
         hum: bool,
     ) -> Result<(), RequestError> {
@@ -106,12 +108,13 @@ impl Cues {
                 .map_or(id, |device| device.name)
         });
         self.channel = Some(channel);
+        self.gain_db = gain_db;
         self.state = "active";
         self.enabled = true;
         self.input = Some(Attachment {
             reader,
             rate,
-            detector: SpeechOnset::new(rate),
+            detector: SpeechOnset::new(rate).with_gain_db(gain_db),
             scratch: vec![0.0; (rate as usize / 10).clamp(1, 512)].into_boxed_slice(),
             spans: VecDeque::new(),
             next: 0,
@@ -150,7 +153,7 @@ impl Cues {
         json!({"enabled":self.enabled,"input":{"device":self.device,"channel":self.channel,
             "state":if self.enabled { self.state } else { "off" }},
             "detector":{"band_hz":BAND_HZ,"min_speech_ms":MIN_SPEECH_MS,"rise_db":RISE_DB,
-                "min_level_dbfs":MIN_LEVEL_DBFS,"refractory_ms":REFRACTORY_MS},
+                "min_level_dbfs":MIN_LEVEL_DBFS,"gain_db":self.gain_db,"refractory_ms":REFRACTORY_MS},
             "rejected":rejected,"cues":self.entries.iter().map(|cue| cue.summary(now)).collect::<Vec<_>>()})
     }
 
