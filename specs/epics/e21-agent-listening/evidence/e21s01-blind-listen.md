@@ -18,17 +18,21 @@ Final transcript excerpt:
 
 The WAV path is redacted. The first attempt read MIDI notes and answered from the file without reporting levels. The guide now forbids that substitution and names the measurements to report. The final attempt used a fresh randomized fixture and did not inspect the notes.
 
-## Blind audio host: pending
+## Blind audio host: 6/6 correct
 
-Six fixtures were prepared with independent randomized directions. No audio delivery or answers have been recorded. The operator keeps the direction list separate from the agents and checks it after receiving their answers.
+- Host: Codex CLI 0.177.4.
+- Model: Codex based on GPT-6. No more specific model identifier was available.
+- Tool: `functions.exec audio()` delivered `audio/wav`.
+
+The operator ran the story executable with `fast-forward -p trial.ffp listen --from 0 --to 4 --json` separately for each randomized fixture and passed the returned `audio.file` and `audio.mime_type` to the audio helper. Judgments were made in one blind batch in the conductor session, not in six fresh agents. No MIDI, measurements or answers were exposed before all six judgments were recorded. The operator unlinked the six temporary WAVs after delivery, then checked `operator-truth.tsv`.
 
 | Trial | Truth | Answer | Audio delivered |
 | --- | --- | --- | --- |
-| 1 | withheld | pending | pending |
-| 2 | withheld | pending | pending |
-| 3 | withheld | pending | pending |
-| 4 | withheld | pending | pending |
-| 5 | withheld | pending | pending |
-| 6 | withheld | pending | pending |
+| 1 | down | down | success |
+| 2 | up | up | success |
+| 3 | down | down | success |
+| 4 | up | up | success |
+| 5 | up | up | success |
+| 6 | down | down | success |
 
-Result: pending blind trials
+Result: pass

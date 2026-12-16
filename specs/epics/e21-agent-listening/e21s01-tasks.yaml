@@ -1,7 +1,7 @@
 story_id: e21s01
 title: "Listen to a passage before and after a creative edit"
 spec: e21s01-listen.md
-status: failing
+status: passing
 bcps: 8
 verify: "cargo nextest run -p ff-engine --locked --lib && cargo nextest run -p ff-engine --locked --test plugin_render --test session && cargo nextest run -p ff-cli --locked --test listen --test notes_to_wav --test measure --test live_session && cargo nextest run -p ff-cli --no-default-features --locked --test listen && cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)' && cargo clippy -p ff-core -p ff-engine -p ff-cli --all-targets --locked -- -D warnings && cargo clippy -p ff-cli --no-default-features --all-targets --locked -- -D warnings && grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s01-blind-listen.md"
 tasks:
@@ -25,7 +25,7 @@ tasks:
     verify: "cargo nextest run -p ff-cli --locked --test commands --test cli && cargo nextest run -p ff-cli --locked -E 'test(skill_)'"
   - id: 4
     description: "Run the blind audio trial and the text-only trial from the Verification Script in a host with an audio input tool and one without, and commit the evidence file with its Result line."
-    status: failing
+    status: passing
     risk: P1
     allure: {severity: critical, categories: [acceptance]}
     verify: "grep -qx 'Result: pass' specs/epics/e21-agent-listening/evidence/e21s01-blind-listen.md"
