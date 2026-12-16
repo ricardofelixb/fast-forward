@@ -129,6 +129,44 @@ impl Rig {
 }
 
 #[test]
+fn detector_gain_requires_opt_in_and_leaves_cue_levels_and_master_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rig = Rig::new();
+    select(&rig.session);
+    assert_eq!(
+        rig.command("cue enable", &["--gain-db", "20"])["detector"]["gain_db"],
+        20.0
+    );
+    assert_eq!(rig.command("cue enable", &[])["detector"]["gain_db"], 20.0);
+    rig.command("play", &[]);
+    rig.step(451, false);
+    rig.feed(35, 0.003, 0.0, 0);
+    rig.step(106, false);
+    let cues = rig.cues();
+    assert_eq!(cues["cues"].as_array().unwrap().len(), 1, "{cues}");
+    assert!(
+        cues["cues"][0]["level_dbfs"].as_f64().unwrap() < -55.0,
+        "{cues}"
+    );
+    let path = dir.path().join("quiet.wav");
+    let reply = listen(&rig, &path, "latest", "2");
+    assert!((reply["cue"]["onset"]["beat"].as_f64().unwrap() - 9.0).abs() <= 0.05);
+    assert!(
+        hound::WavReader::open(path)
+            .unwrap()
+            .samples::<i16>()
+            .all(|sample| sample.unwrap() == 0)
+    );
+    rig.command("cue disable", &[]);
+    assert_eq!(rig.command("cue enable", &[])["detector"]["gain_db"], 0.0);
+    rig.step(20, false);
+    rig.feed(35, 0.003, 0.0, 0);
+    let cues = rig.cues();
+    assert!(cues["cues"].as_array().unwrap().is_empty(), "{cues}");
+    assert_eq!(cues["rejected"]["quiet"], 1);
+}
+
+#[test]
 fn backs_up_to_the_heard_beat_and_exports_only_master() {
     let mut rig = Rig::new();
     select(&rig.session);
