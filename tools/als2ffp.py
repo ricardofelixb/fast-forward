@@ -18,15 +18,12 @@ from tempfile import TemporaryDirectory
 import unicodedata
 import xml.etree.ElementTree as ET
 
+from als2ffp_automation import Automation, value as val
+
 
 PPQ = 960
 PREP_RATE = 48000
 SILENT = "unassigned-live-instrument"
-
-
-def val(node, path, default=None):
-    field = node.find(path) if node is not None else None
-    return field.get("Value", default) if field is not None else default
 
 
 def dec(value):
@@ -329,48 +326,17 @@ class Arrangement:
         self.next_id[kind] += 1
         return f"{kind[0]}{value}"
 
-    def mixer(self, track):
-        """Read only mixer controls this layer can translate."""
+    def strip_limits(self, track):
         track_id = track.get("Id", "master")
         mixer = track.find("DeviceChain/Mixer")
-        base = db(num(mixer, "Volume/Manual", "1"))
-        pan = float(num(mixer, "Pan/Manual"))
-        muted = val(mixer, "Speaker/Manual", "true") == "false"
-        target = mixer.find("Volume/AutomationTarget") if mixer is not None else None
-        events, other, approximated = [], 0, False
-        for env in track.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
-            lane = env.findall("Automation/Events/*")
-            if target is not None and val(env, "EnvelopeTarget/PointeeId") == target.get("Id"):
-                events.extend((dec(e.attrib["Time"]), db(dec(e.attrib["Value"])))
-                              for e in lane if e.tag == "FloatEvent")
-                approximated |= any(e.tag != "FloatEvent" or "CurveControl1X" in e.attrib for e in lane)
-            else:
-                other += bool(lane)
-        points = {max(0, tick(time)): value for time, value in sorted(events, key=lambda e: e[0])}
-        if approximated:
-            self.issue("unsupported", track_id, "nonlinear or non-float volume automation reduced to breakpoints")
-        if len(points) < len(events):
-            self.issue("dropped", track_id, "volume events sharing a tick; kept the last event")
-        if other:
-            self.issue("unsupported", track_id, f"{other} non-volume automation envelopes")
         devices = track.findall("DeviceChain/DeviceChain/Devices/*")
         if devices:
-            self.issue("unsupported", track_id, f"Live devices not translated: {', '.join(sorted({d.tag for d in devices}))}")
+            kinds = ", ".join(sorted({d.tag for d in devices}))
+            self.issue("unsupported", track_id, f"Live device processing not reproduced: {kinds}")
         if mixer is not None and any(num(s, "Send/Manual") != 0 for s in mixer.findall("Sends/TrackSendHolder")):
             self.issue("unsupported", track_id, "nonzero sends")
-        if track.tag == "GroupTrack" and (pan or val(mixer, "SoloSink") == "true"):
+        if track.tag == "GroupTrack" and (num(mixer, "Pan/Manual") or val(mixer, "SoloSink") == "true"):
             self.issue("unsupported", track_id, "group pan or solo")
-        return base, pan, muted, sorted(points.items())
-
-    def mix(self, track_id, levels):
-        base = sum(m[0] for m in levels)
-        points = sorted({b for m in levels for b, _ in m[3]})
-        values = [sum(curve_at(m[3], b) if m[3] else m[0] for m in levels) for b in points]
-        if any(v != clamp(v, -60, 6) for v in [base, *values]):
-            self.issue("unsupported", track_id, "volume limited to the Fast Forward range")
-        lane = [{"target": "volume", "enabled": True, "points": [
-            {"beat": b / PPQ, "value": clamp(v, -60, 6)} for b, v in zip(points, values)]}] if points else []
-        return clamp(base, -60, 6), clamp(levels[0][1], -1, 1), any(m[2] for m in levels), lane
 
     def notes(self, clip):
         for key_track in clip.findall("Notes/KeyTracks/KeyTrack"):
@@ -488,10 +454,9 @@ class Arrangement:
         if tick(loop_start) < 0 or tick(loop_end) <= tick(loop_start):
             raise ValueError("invalid arrangement loop bounds")
         tracks, patches = [], []
-        source = live.findall("Tracks/*")
-        groups = {t.get("Id"): t for t in source if t.tag == "GroupTrack"}
-        group_mix = {key: self.mixer(group) for key, group in groups.items()}
-        for track in source:
+        self.strip_limits(master)
+        for track in live.findall("Tracks/*"):
+            self.strip_limits(track)
             source_id = track.get("Id")
             if track.tag not in ("MidiTrack", "AudioTrack"):
                 if track.tag != "GroupTrack":
@@ -500,36 +465,19 @@ class Arrangement:
             audio = track.tag == "AudioTrack"
             track_id = self.new_id("track")
             self.report["tracks"].append({"source_track_id": source_id, "track_id": track_id})
-            levels, seen, parent = [self.mixer(track)], set(), track
-            while True:
-                group_id = val(parent, "TrackGroupId", "-1")
-                default = "AudioOut/GroupTrack" if group_id != "-1" else "AudioOut/Master"
-                output = val(parent, "DeviceChain/AudioOutputRouting/Target", default)
-                if output != "AudioOut/GroupTrack":
-                    if output != "AudioOut/Master":
-                        self.issue("unsupported", source_id, "custom audio output routing not translated")
-                    break
-                if group_id not in groups or group_id in seen:
-                    self.issue("unsupported", source_id, "missing or cyclic parent group")
-                    break
-                seen.add(group_id)
-                levels.append(group_mix[group_id])
-                parent = groups[group_id]
-            volume, pan, muted, automation = self.mix(source_id, levels)
             if not audio:
                 patches = [{"name": SILENT, "blocks": [], "cables": []}]
                 if not self.args.patch_map:
                     self.issue("unsupported", source_id, "unassigned instrument; notes use a silent patch")
             tracks.append({"id": track_id, "name": val(track, "Name/EffectiveName", track_id),
-                           "kind": "audio" if audio else "notes", "volume_db": volume, "pan": pan,
-                           "muted": muted, "soloed": val(track, "DeviceChain/Mixer/SoloSink") == "true",
-                           "sends": [], "automation": automation,
+                           "kind": "audio" if audio else "notes", "volume_db": 0, "pan": 0,
+                           "muted": False, "soloed": val(track, "DeviceChain/Mixer/SoloSink") == "true",
+                           "sends": [], "automation": [],
                            "patch": "init" if audio else SILENT, "clips": list(self.clips(track, audio))})
-        volume, _, _, automation = self.mix("master", [self.mixer(master)])
         return {"format": "fast-forward", "format_version": 2, "name": self.args.name,
                 "tempo": float(tempo), "loop": {"on": val(transport, "LoopOn") == "true",
                                                 "start": tick(loop_start) / PPQ, "end": tick(loop_end) / PPQ},
-                "master": {"volume_db": volume, "automation": automation, "limiter": True, "limiter_gain_db": 0},
+                "master": {"volume_db": 0, "limiter": True, "limiter_gain_db": 0},
                 "tracks": tracks, "returns": [], "patches": patches, "next_id": self.next_id}
 
 
@@ -541,6 +489,7 @@ def main():
     parser.add_argument("name")
     parser.add_argument("search_dirs", type=Path, nargs="*")
     parser.add_argument("--patch-map", type=Path, help="local JSON mapping Live MIDI track IDs to FF patch references")
+    parser.add_argument("--automation-map", type=Path, help="local JSON calibration rules for native patch controls")
     args = parser.parse_intermixed_args()
     if args.name in ("", ".", "..") or any(c in args.name for c in "/\\\0"):
         parser.error("NAME must be a single filename component")
@@ -555,10 +504,16 @@ def main():
             stage = Path(directory).resolve()
             arrangement = Arrangement(args, stage)
             try:
-                data = arrangement.project(load_set(args.set))
+                live = load_set(args.set)
+                data = arrangement.project(live)
                 staged = stage / project.name
+                if args.patch_map:
+                    write_json(staged, data)
+                    arrangement.assign_patches(staged, data)
+                    data = json.loads(staged.read_text(encoding="utf-8"))
+                    staged.unlink()
+                Automation(live, data, arrangement.report, tick, PPQ).apply(args.automation_map)
                 write_json(staged, data)
-                arrangement.assign_patches(staged, data)
                 arrangement.media.publish(project, data)
                 arrangement.report["status"] = "converted"
             except errors as error:

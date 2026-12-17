@@ -114,8 +114,9 @@ class Conversion(unittest.TestCase):
         self.assertAlmostEqual(leaf["volume_db"], -12.0412, places=4)
         self.assertEqual(leaf["pan"], -0.25)
         points = leaf["automation"][0]["points"]
-        self.assertEqual([p["beat"] for p in points], [0, 4])
-        self.assertAlmostEqual(points[1]["value"], -6.0206, places=4)
+        self.assertEqual([p["beat"] for p in points], [0, 3839 / 960, 4])
+        self.assertAlmostEqual(points[1]["value"], -12.0412, places=4)
+        self.assertAlmostEqual(points[2]["value"], -6.0206, places=4)
         self.assertEqual([c["span_ticks"] for c in leaf["clips"]], [720, 960, 240])
         notes = [n for c in leaf["clips"] for n in c["notes"]]
         self.assertEqual([(n["pitch"], n["vel"], round(n["length"] * 960)) for n in notes],

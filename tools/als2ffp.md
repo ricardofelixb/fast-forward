@@ -30,9 +30,10 @@ never reads device state into a Fast Forward patch.
 
 The importer splits clip loops into editable passes on the 960 PPQ grid. For
 unwarped transposed clips, it resamples the WAV to preserve both pitch and
-playback speed and adjusts the offsets and loops to match. It keeps volume
-breakpoints and flattens gain and mute only for groups in a track's audio path.
-A track routed directly to Master skips its folder's mixer.
+playback speed and adjusts the offsets and loops to match. It imports editable
+fader and pan automation and flattens gain and mute only for groups in a track's
+audio path. A track routed directly to Master skips its folder's mixer. See
+[Importing Live automation](als2ffp-automation.md) for calibration and diagnostics.
 
 The importer uses one song tempo and approximates Live's warp and automation
 curves. It imports only notes that start within the visible clip passes. Session
