@@ -147,6 +147,21 @@ class Automation(unittest.TestCase):
         self.assertFalse(self.project.exists())
         self.assertEqual(self.manifest()["counts"]["unmapped_envelopes"], 1)
 
+    @unittest.skipUnless(FF, "FAST_FORWARD required to validate native targets")
+    def test_narrow_calibration_knot_does_not_disappear_between_curve_probes(self):
+        plugin = f'<PluginDevice Id="5">{control("Tone", 0, 41)}</PluginDevice>'
+        source = track("Midi", 7, "", chain=devices(plugin),
+                       envelopes=envelopes(envelope(41, event(0, 0), event(8, 1))))
+        mapping = self.root / "controls.json"
+        mapping.write_text(json.dumps([{"source_track_id": "7", "source_device_id": "5",
+                                        "source_parameter_name": "Tone", "target": "env1.sustain",
+                                        "calibration": [[0, 0], [0.029, 0], [0.03, 1], [0.031, 0], [1, 0]]}]))
+        self.load(self.convert(source, "--automation-map", str(mapping), *self.patch_options()))
+        for tick in (223, 226, 230, 234, 239):
+            level = max(0, 1 - abs(tick / (960 * 8) - 0.03) / 0.001)
+            rows = self.check_ff("automation", "list", "t1", "--at", str(tick / 960))["tracks"][0]["lanes"]
+            self.assertAlmostEqual(rows[0]["value"], level, delta=0.001)
+
     def patch_options(self):
         mapping = self.root / "patches.json"
         mapping.write_text(json.dumps({"7": "init"}))
