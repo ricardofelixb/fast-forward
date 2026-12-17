@@ -123,7 +123,7 @@ class Automation:
         self.report = report
         self.output = report["automation"] = {"version": 1, "lanes": [], "envelopes": [], "counts": {}}
 
-    def lane(self, track, target, signals, convert, bounds, tolerance, exponential=False, notes=()):
+    def lane(self, track, target, signals, convert, bounds, tolerance, exponential=False, notes=(), knots=()):
         signals = list(signals)
         active = [s for s in signals if s.envelope is not None]
         if not active:
@@ -134,7 +134,7 @@ class Automation:
             return convert([s.at(time, before) for s in signals])
 
         try:
-            points, facts = sample(times, at, self.quantize, self.ppq, bounds, tolerance, exponential)
+            points, facts = sample(times, at, self.quantize, self.ppq, bounds, tolerance, exponential, knots)
         except ValueError as error:
             for s in active:
                 s.row["reason"] = str(error)
@@ -286,7 +286,8 @@ class Automation:
             calibration = Calibration(rule, descriptor, signal.envelope.step)
             detail = self.lane(track, target, [signal], lambda v: calibration(v[0]), calibration.bounds,
                                calibration.tolerance, calibration.exponential,
-                               notes=("scale approximated from locally supplied calibration anchors",))
+                               notes=("scale approximated from locally supplied calibration anchors",),
+                               knots=signal.envelope.crossings(calibration.x[1:-1]))
             if detail is not None:
                 detail["calibration"] = {"interpolation": calibration.mode, "anchors": rule["calibration"],
                                          "unit": descriptor["unit"]}

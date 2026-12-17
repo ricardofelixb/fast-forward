@@ -3,7 +3,7 @@
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation
-from math import isfinite
+from math import ceil, floor, isfinite, log
 
 
 INITIAL_TIME = Decimal(-63072000)
@@ -30,7 +30,7 @@ def bezier(fraction, handles):
 
     x1, y1, x2, y2 = handles
     lo, hi = 0.0, 1.0
-    for _ in range(24):
+    for _ in range(42):
         u = (lo + hi) / 2
         if cubic(u, x1, x2) < fraction:
             lo = u
@@ -89,7 +89,22 @@ class Envelope:
         return lerp(left, right, bezier(fraction, handles) if handles and fraction < 1 else fraction)
 
 
-def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False):
+    def crossings(self, values):
+        if self.step:
+            return
+        for i, (start, end) in enumerate(zip(self.times, self.times[1:])):
+            _, left, handles = self.nodes[i]
+            right = self.nodes[i + 1][0]
+            lo, hi = sorted((left, right))
+            for value in values[bisect_right(values, lo):bisect_left(values, hi)]:
+                fraction = (value - left) / (right - left)
+                if handles:
+                    x1, y1, x2, y2 = handles
+                    fraction = bezier(fraction, (y1, x1, y2, x2))
+                yield start + (end - start) * Decimal(fraction)
+
+
+def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, knots=()):
     """Fit the target interpolator with editable points at unique nonnegative ticks."""
     low, high = bounds
     facts = dict(quantized_times=0, tick_collisions=0, jumps=0, sampled_points=0,
@@ -116,18 +131,25 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False):
     anchors = {0: at(Decimal(0))}
     for tick, source in sorted(buckets.items()):
         facts["tick_collisions"] += len(source) - 1
-        facts["jumps"] += sum(at(time, True) != at(time) for time in source)
+        jumps = sum(at(time, True) != at(time) for time in source)
+        facts["jumps"] += jumps
         anchors[tick] = at(source[-1])
-        if tick > 0 and any(at(time, True) != at(time) for time in source):
+        if tick > 0 and jumps:
             # FF has no duplicate beats. Hold as far as it can, then take one tick to jump.
             anchors.setdefault(tick - 1, at(beat(tick - 1)))
 
-    if exponential:
-        from math import log
-        metric = log
-    else:
-        metric = float
+    # Probe both ticks bracketing each calibration knot: even a very narrow turn can matter.
+    for knot in knots:
+        if knot < 0:
+            continue
+        for tick in (floor(knot * ppq), ceil(knot * ppq)):
+            if tick not in anchors:
+                anchors[tick] = at(beat(tick))
+                facts["sampled_points"] += 1
+                if facts["sampled_points"] > 8192:
+                    raise ValueError("automation needs more than 8192 additional sample points")
 
+    metric = log if exponential else float
     points = sorted(anchors.items())
 
     def fit(a, left, b, right):
@@ -137,12 +159,13 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False):
         # Probe both shoulders as well as the midpoint, where S-curves can cross the chord.
         probes = sorted({a + span * i // 8 for i in range(1, 8)} - {a, b})
         l, r = metric(left), metric(right)
-        error, tick, y = max((abs(metric(y) - lerp(l, r, (t - a) / span)), t, y)
-                             for t in probes if (y := at(beat(t))) is not None)
-        if error > tolerance:
+        values = {t: at(beat(t)) for t in probes}
+        if any(abs(metric(y) - lerp(l, r, (t - a) / span)) > tolerance for t, y in values.items()):
             if facts["sampled_points"] >= 8192:
                 raise ValueError("automation needs more than 8192 additional sample points")
             facts["sampled_points"] += 1
+            tick = a + span // 2
+            y = values[tick]
             yield from fit(a, left, tick, y)
             yield tick, y
             yield from fit(tick, y, b, right)
