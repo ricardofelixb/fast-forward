@@ -1,6 +1,7 @@
 """Translate editable track automation and retain the undecoded Live envelopes."""
 
-from math import log10
+from decimal import Decimal
+from math import log10, prod
 
 from als2ffp_envelope import Envelope, numeric, sample
 
@@ -113,7 +114,9 @@ class Automation:
         self.project = project
         self.quantize, self.ppq = quantize, ppq
         self.sources = [SourceTrack(track) for track in live.findall("Tracks/*") + live.findall("MasterTrack")]
-        self.tracks = {row["source_track_id"]: row["track_id"] for row in report["tracks"]}
+        self.by_id = {s.id: s for s in self.sources}
+        self.tracks = {row["track_id"]: row["source_track_id"] for row in report["tracks"]}
+        self.report = report
         self.output = report["automation"] = {"version": 1, "lanes": [], "envelopes": [], "counts": {}}
 
     def lane(self, track, target, signals, convert, bounds, tolerance, exponential=False, notes=()):
@@ -150,14 +153,93 @@ class Automation:
         for s in active:
             s.row["destinations"].append({"owner": owner_id, "target": target})
 
+    def ancestry(self, source):
+        levels = [source]
+        while levels[-1].track.tag != "MasterTrack":
+            track = levels[-1].track
+            group_id = value(track, "TrackGroupId", "-1")
+            default = "AudioOut/GroupTrack" if group_id != "-1" else "AudioOut/Master"
+            routing = value(track, "DeviceChain/AudioOutputRouting/Target", default)
+            if routing != "AudioOut/GroupTrack":
+                if routing != "AudioOut/Master":
+                    self.report["issues"].append({"category": "unsupported", "source_track_id": source.id,
+                                                  "detail": "custom audio output routing not translated"})
+                break
+            group = self.by_id.get(group_id)
+            if group is None or group.track.tag != "GroupTrack" or group in levels:
+                self.report["issues"].append({"category": "unsupported", "source_track_id": source.id,
+                                              "detail": "missing or cyclic parent group"})
+                break
+            levels.append(group)
+        return levels
+
+    def mix(self, track, source):
+        levels = self.ancestry(source)
+        master = source.track.tag == "MasterTrack"
+        faders = [s.control(s.mixer, "Volume", "1") for s in levels]
+        speakers = [s.control(s.mixer, "Speaker", "true", step=True) for s in levels]
+        switches = []
+        for speaker in speakers:
+            states = {speaker.at(t) for t in (Decimal(0), *(t for t in speaker.times if t > 0))}
+            if len(states) > 1 or master:
+                switches.append(speaker)
+            else:
+                track["muted"] |= not next(iter(states))
+                if speaker.row is not None:
+                    speaker.row["destinations"].append({"owner": track["id"], "target": "muted"})
+
+        utilities = []
+        for level in levels:
+            for device in level.devices:
+                if device.tag != "StereoGain":
+                    continue
+                on = level.control(device, "On", "true", step=True)
+                gain = level.control(device, "Gain", "1")
+                mute = level.control(device, "Mute", "false", step=True)
+                if not (on.base or on.at(Decimal(0)) or any(on.at(t) for t in on.times if t > 0)):
+                    for signal in (on, gain, mute):
+                        if signal.row is not None:
+                            signal.row["reason"] = "Utility is bypassed throughout playback"
+                    continue
+                utilities.extend((on, gain, mute))
+
+        first_switch = len(faders)
+        first_utility = first_switch + len(switches)
+
+        def volume(values):
+            controls = iter(values[first_utility:])
+            gain = prod(gain if on and not mute else 0 if on else 1
+                        for on, gain, mute in zip(controls, controls, controls))
+            return decibels(prod(values[:first_switch]) * gain if all(values[first_switch:first_utility]) else 0)
+
+        notes = []
+        if len(levels) > 1:
+            notes.append("group faders and speakers flattened onto the track; group processing is not reproduced")
+        if utilities:
+            notes.append("Utility gain folded into the fader; device order, other controls and send routing are not reproduced")
+        if switches or utilities:
+            notes.append("off or zero gain is limited to -60 dB, not silence, when represented by the fader")
+        signals = faders + switches + utilities
+        base = volume([s.base for s in signals])
+        track["volume_db"] = max(VOLUME[0], min(VOLUME[1], base))
+        if base != track["volume_db"] or utilities or (master and any(not s.base for s in switches)):
+            self.report["issues"].append({"category": "approximation", "source_track_id": source.id,
+                                          "detail": "; ".join(notes + (["base gain limited to the Fast Forward range"]
+                                                                      if base != track["volume_db"] else []))})
+        self.lane(track, "volume", signals, volume, VOLUME, 0.025, notes=notes)
+        if not master:
+            pan = source.control(source.mixer, "Pan", "0")
+            track["pan"] = max(-1, min(1, pan.base))
+            self.lane(track, "pan", [pan], lambda v: v[0], (-1, 1), 0.001)
+
     def apply(self):
-        by_id = {s.id: s for s in self.sources}
         for track in self.project["tracks"]:
-            source_id = next((sid for sid, tid in self.tracks.items() if tid == track["id"]), None)
-            if source_id in by_id:
-                strip = by_id[source_id]
-                volume = strip.control(strip.mixer, "Volume", "1")
-                self.lane(track, "volume", [volume], lambda v: decibels(v[0]), VOLUME, 0.025)
+            source = self.by_id.get(self.tracks.get(track["id"]))
+            if source is not None:
+                track["muted"] = False
+                self.mix(track, source)
+        if (master := next((s for s in self.sources if s.track.tag == "MasterTrack"), None)) is not None:
+            self.mix(self.project["master"], master)
         rows = [row for strip in self.sources for row in strip.rows]
         for row in rows:
             if row["destinations"]:
