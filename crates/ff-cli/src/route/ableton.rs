@@ -109,7 +109,7 @@ pub(super) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
             python.arg(flag).arg(absolute(file)?);
         }
     }
-    let status = python
+    python
         .arg("--")
         .args([&set, project_dir, &absolute(out)?])
         .arg(name)
@@ -119,7 +119,13 @@ pub(super) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
                 .flatten()
                 .map(absolute)
                 .collect::<std::io::Result<Vec<_>>>()?,
-        )
+        );
+    let loss = convert(&mut python, &project, &manifest)?;
+    output::ableton_imported(&project, &manifest, &loss, json)
+}
+
+fn convert(python: &mut Process, project: &Path, manifest: &Path) -> Result<Loss> {
+    let status = python
         .env(
             "FAST_FORWARD",
             env::current_exe().context("cannot locate the running Fast Forward executable")?,
@@ -146,7 +152,7 @@ pub(super) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
         );
     }
     let report: Value = serde_json::from_reader(
-        fs::File::open(&manifest).context("the Live importer did not write a manifest")?,
+        fs::File::open(manifest).context("the Live importer did not write a manifest")?,
     )
     .context("cannot read the Live conversion manifest")?;
     if report["status"] != "converted" || !project.is_file() {
@@ -155,7 +161,7 @@ pub(super) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
             manifest.display()
         );
     }
-    output::ableton_imported(&project, &manifest, &Loss::from_report(&report), json)
+    Ok(Loss::from_report(&report))
 }
 
 #[derive(Default, Serialize)]
@@ -195,6 +201,8 @@ impl Loss {
                 Some("missing") => loss.missing_media += 1,
                 Some("ambiguous") => loss.ambiguous_media += 1,
                 Some("dropped") => loss.dropped_items += 1,
+                // Static fader/group approximations are reported outside mix_effects.
+                Some("approximation") => loss.approximate_mix_effects += 1,
                 Some("unsupported")
                     if issue["detail"] == "unassigned instrument; notes use a silent patch" =>
                 {
@@ -212,7 +220,7 @@ impl Loss {
             match item["category"].as_str() {
                 Some("approximation") => loss.approximate_mix_effects += 1,
                 Some("unsupported_fx" | "unsupported_routing" | "unmapped_send") => {
-                    loss.unsupported_mix_effects += 1
+                    loss.unsupported_mix_effects += 1;
                 }
                 _ => (),
             }

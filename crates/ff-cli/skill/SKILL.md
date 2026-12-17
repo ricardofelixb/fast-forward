@@ -1,6 +1,6 @@
 ---
 name: fast-forward
-description: Use Fast Forward or `fast-forward` to make, change, mix, or export a song, beat, or loop from a description or by ear.
+description: Use Fast Forward or `fast-forward` to make, import, change, mix, or export a song, beat, or loop from a description or by ear.
 metadata:
   version: "{{version}}"
 ---
@@ -36,6 +36,7 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 ## References
 
 - The [command reference](references/commands.md) is generated from this binary. Add `--help` to a command to see its usage.
+- For Live 11 sets, use `fast-forward import ableton SET.als --out DIR`. Follow the [conversion and repair guide](references/ableton-import.md) to check the manifest, recover gaps and compare against an original reference. A converted set is not a sound match.
 - The [song workflow](references/workflow.md) takes a brief from a first draft to a WAV export.
 - The [listening guide](references/listening.md) shows how to compare a passage, deliver the WAV to an audio tool, and handle a text-only host.
 - In a live session, run `fast-forward ab start 'Tame the drums'` before a multi-edit mix turn and leave the comparison open for the user to review. See the [live session guide](references/session.md) for switching sides and saving after review.

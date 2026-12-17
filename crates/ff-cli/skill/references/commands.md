@@ -125,7 +125,6 @@ Find or audition sounds before assigning them. Use `factory:drums` for the facto
 @ send set
 @ send remove
 @ return remove
-Effects on the master run in order before the limiter. `master effect add` takes the built-in `eq`, `compressor` or `drive`, a return effect like `delay`, or `clap --plugin ID`. `mixer --json` lists them under `master.effects`. Set built-in values with `master effect set eq1.low_gain -3` and CLAP values with `plugin param set`. Keep the master fader at 0 dB or below. With `--gain-db` alone the limiter stays on or off as it was; while off, its input gain is ignored.
 @ master volume
 @ master limiter
 @ master effect add

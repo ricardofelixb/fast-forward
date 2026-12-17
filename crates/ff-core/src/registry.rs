@@ -1332,7 +1332,7 @@ impl Command {
                         .entry(param.name)
                         .or_insert_with(|| Value::Array(Vec::new()))
                         .as_array_mut()
-                        .expect("repeat flags are stored as arrays")
+                        .ok_or_else(|| spec.arg_error(&format!("--{key} requires a list")))?
                         .push(value);
                 } else if values.insert(param.name.into(), value).is_some() {
                     return Err(spec.arg_error(&format!("duplicate flag --{key}")));

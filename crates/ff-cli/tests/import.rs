@@ -39,9 +39,7 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
     fs::write(&wrong, "#!/bin/sh\nexit 42\n").unwrap();
     fs::set_permissions(&wrong, fs::Permissions::from_mode(0o700)).unwrap();
     let path = std::env::join_paths(
-        [wrong_bin]
-            .into_iter()
-            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+        std::iter::once(wrong_bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
     for dir in [root.to_path_buf(), root.join("wrong modules")] {
@@ -52,9 +50,25 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
     }
     fs::create_dir(root.join("Live Project")).unwrap();
     let set = root.join("Live Project/My Set.als");
-    let source = live_set(r#"<MidiTrack Id="42"/>"#);
+    let source = live_set(
+        r#"
+<MidiTrack Id="42"><DeviceChain><DeviceChain><Devices><AuPluginDevice Id="5">
+  <ParameterList><PluginFloatParameter Id="41"><ParameterName Value="Tone"/>
+    <ParameterValue><Manual Value="0"/><AutomationTarget Id="41"/></ParameterValue>
+  </PluginFloatParameter></ParameterList>
+</AuPluginDevice></Devices></DeviceChain></DeviceChain>
+<AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0">
+  <EnvelopeTarget><PointeeId Value="41"/></EnvelopeTarget>
+  <Automation><Events><FloatEvent Time="0" Value="0"/><FloatEvent Time="4" Value="1"/></Events></Automation>
+</AutomationEnvelope></Envelopes></AutomationEnvelopes></MidiTrack>"#,
+    );
     fs::write(&set, &source).unwrap();
     fs::write(root.join("my patches.json"), r#"{"42":"init"}"#).unwrap();
+    fs::write(
+        root.join("my automation.json"),
+        r#"[{"source_track_id":"42","source_device_id":"5","source_parameter_name":"Tone",
+             "target":"filter1.cutoff","interpolation":"linear","calibration":[[0,100],[1,6400]]}]"#,
+    ).unwrap();
     let run = |args: &[&str]| {
         home::command_in_home(&bin, root)
             .env("PATH", &path)
@@ -72,6 +86,8 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
         "new projects",
         "--patch-map",
         "my patches.json",
+        "--automation-map",
+        "my automation.json",
         "--json",
     ]);
     assert!(
@@ -79,7 +95,7 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
         "{output:?}\n{}",
         fs::read_to_string(root.join("new projects/My Set.manifest.json")).unwrap_or_default()
     );
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr.as_slice(), b"");
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(reply["project"], "new projects/My Set.ffp");
     assert_eq!(reply["manifest"], "new projects/My Set.manifest.json");
@@ -91,6 +107,8 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
     let report = json_file(&root.join("new projects/My Set.manifest.json"));
     assert_eq!(report["status"], "converted");
     assert_eq!(report["tracks"][0]["source_track_id"], "42");
+    assert_eq!(report["automation"]["counts"]["mapped_envelopes"], 1);
+    assert_eq!(reply["loss"]["approximate_automation_lanes"], 1);
     assert_eq!(fs::read_to_string(set).unwrap(), source);
 }
 
@@ -135,8 +153,7 @@ fn import_reports_partial_fidelity_in_text_and_json() {
     .unwrap();
     fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
     let path = std::env::join_paths(
-        [root.join("fixture tools")]
-            .into_iter()
+        std::iter::once(root.join("fixture tools"))
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
     .unwrap();
@@ -172,7 +189,7 @@ fn import_reports_partial_fidelity_in_text_and_json() {
     assert!(!text.contains("ambiguous.wav"));
     let output = run("JSON reply", &["--json"]);
     assert!(output.status.success(), "{output:?}");
-    assert!(output.stderr.is_empty());
+    assert_eq!(output.stderr.as_slice(), b"");
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
     for key in [
         "missing_media",
@@ -183,7 +200,7 @@ fn import_reports_partial_fidelity_in_text_and_json() {
     ] {
         assert_eq!(reply["loss"][key], 1, "{key}: {reply}");
     }
-    assert_eq!(reply["loss"]["approximate_mix_effects"], 2);
+    assert_eq!(reply["loss"]["approximate_mix_effects"], 3);
     let report = json_file(&root.join("output/JSON reply.manifest.json"));
     assert_eq!(report["tracks"][1]["track_id"], "t2");
     assert!(
@@ -223,7 +240,7 @@ fn import_rejects_project_mode_and_existing_outputs_and_keeps_failure_manifest()
     symlink("not created", dir.join("demo.manifest.json")).unwrap();
     let output = run(&[], &["--json"]);
     assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout.as_slice(), b"");
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert!(
         error["error"]["message"]
@@ -248,7 +265,7 @@ fn import_rejects_project_mode_and_existing_outputs_and_keeps_failure_manifest()
     fs::write(root.join("demo.als"), live_set("").replace("11.0", "12.0")).unwrap();
     let output = run(&[], &["--name", "Bad Set", "--json"]);
     assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout.as_slice(), b"");
     let error: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(error["error"]["code"], "ableton_import_failed");
     assert_eq!(
@@ -264,4 +281,18 @@ fn import_rejects_project_mode_and_existing_outputs_and_keeps_failure_manifest()
     let report = json_file(&dir.join("Bad Set.manifest.json"));
     assert_eq!(report["status"], "failed");
     assert_eq!(report["issues"][0]["detail"], "expected a Live 11 set");
+
+    let output = home::command_in_home(BIN, root)
+        .env("PATH", root)
+        .args(["import", "ableton", "demo.als", "--out", "missing python"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(output.stdout.as_slice(), b"");
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("install Python 3.10")
+    );
+    assert!(!root.join("missing python").exists());
 }

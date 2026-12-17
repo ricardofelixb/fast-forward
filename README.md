@@ -378,6 +378,23 @@ Run `fast-forward skill install` once to put the Fast Forward skill and its comm
 `~/.agents/skills/fast-forward/` for pi, Codex, and Gemini. If `~/.claude/` exists, the command
 links the shared copy from `~/.claude/skills/fast-forward`. No Fast Forward session is needed.
 
+## Import an Ableton Live 11 arrangement
+
+```sh
+fast-forward import ableton 'Live Project/My Set.als' --out 'Converted Songs' --json
+```
+
+This creates a new `.ffp` and a conversion manifest. It needs Python 3.10+ (`python3` on PATH),
+`ffmpeg` and `ffprobe` for audio, and `rubberband` for time stretching or warped pitch shifts
+beyond one octave. No checkout, running session or Ableton installation is needed. Use
+`--project-dir` if the set isn't in the Live project root, and repeat `--search-dir` for additional
+media folders. The output defaults to the set's name; `--name` changes it. Existing projects and
+manifests are not overwritten.
+
+Conversion does not reproduce Live's sound. Read the manifest for missing media, silent MIDI
+instruments, unmapped automation, and mix/effect differences. Run
+`fast-forward skill --reference ableton-import` for the included repair and comparison workflow.
+
 ## Edit a live project
 
 Run `fast-forward open song.ffp` for a window or `fast-forward serve song.ffp` for a headless session. To start fresh,
