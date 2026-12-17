@@ -54,26 +54,14 @@ class MixEffects:
         self.automation = automation
         self.project = automation.project
         self.output = report["mix_effects"] = {"version": 1, "returns": [], "diagnostics": []}
-        self.by_id = {s.id: s for s in automation.sources}
         tracks = {row["track_id"]: row["source_track_id"] for row in report["tracks"]}
-        self.tracks = [(track, self.by_id[tracks[track["id"]]]) for track in self.project["tracks"]]
+        self.tracks = [(track, automation.by_id[tracks[track["id"]]]) for track in self.project["tracks"]]
         self.pre = {p.get("Id"): p.get("Value") == "true" for p in live.findall("SendsPre/SendPreBool")}
         self.enabled_devices = {}
 
     def diagnostic(self, source, category, detail, **fields):
         self.output["diagnostics"].append({"source_track_id": source.id, "category": category,
                                            "detail": detail, **fields})
-
-    def members(self, source):
-        """Walk actual output edges, not just visual group membership."""
-        levels = [source]
-        while (group_id := value(levels[-1].track, "TrackGroupId", "-1")) != "-1":
-            output = value(levels[-1].track, "DeviceChain/AudioOutputRouting/Target", "AudioOut/GroupTrack")
-            group = self.by_id.get(group_id)
-            if output != "AudioOut/GroupTrack" or group is None or group.track.tag != "GroupTrack" or group in levels:
-                break
-            levels.append(group)
-        return levels
 
     def enabled(self, source, device):
         if device in self.enabled_devices:
@@ -96,7 +84,7 @@ class MixEffects:
         gains = []
         notes = ("EQ Eight output gain folded into the destination fader; its original position in the "
                  "device chain and group send taps is not reproduced",)
-        for level in self.members(source):
+        for level in self.automation.ancestry(source):
             for device in level.devices:
                 if device.tag != "Eq8" or not self.enabled(level, device):
                     continue
@@ -276,7 +264,7 @@ class MixEffects:
                     signal.row["reason"] = reason
                 self.diagnostic(source, "unmapped_send", reason, slot=slot)
         for track, source in self.tracks:
-            levels = self.members(source)
+            levels = self.automation.ancestry(source)
             for ret in destinations.values():
                 contributions = [(level, signal) for level in levels
                                  for signal in by_source.get(level.id, {}).get(ret, ())]
@@ -345,7 +333,8 @@ class MixEffects:
         strip = source.track
         output = value(strip, "DeviceChain/AudioOutputRouting/Target")
         standard = output in (None, "AudioOut/Master") or (output == "AudioOut/GroupTrack" and
-                    len(self.members(source)) > 1) or (strip.tag == "MasterTrack" and output == "AudioOut/External/S0")
+                    len(self.automation.ancestry(source)) > 1) or (
+                        strip.tag == "MasterTrack" and output == "AudioOut/External/S0")
         if not standard:
             self.diagnostic(source, "unsupported_routing", "custom audio output routing is not translated", target=output)
         elif output == "AudioOut/Master" and value(strip, "TrackGroupId", "-1") != "-1":
@@ -361,7 +350,7 @@ class MixEffects:
     def apply(self):
         self.sends(self.returns())
         for track, source in self.tracks:
-            for level in self.members(source):
+            for level in self.automation.ancestry(source):
                 for device in level.devices:
                     self.track_effect(track, level, device, inherited=level is not source)
         for source in self.automation.sources:

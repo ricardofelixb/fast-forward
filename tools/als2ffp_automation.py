@@ -125,6 +125,7 @@ class Automation:
         self.tracks = {row["track_id"]: row["source_track_id"] for row in report["tracks"]}
         self.report = report
         self.output = report["automation"] = {"version": 1, "lanes": [], "envelopes": [], "counts": {}}
+        self.group_routes = {}
         self.effects = MixEffects(live, self, report)
 
     def lane(self, track, target, signals, convert, bounds, tolerance, exponential=False, notes=(), knots=()):
@@ -168,6 +169,9 @@ class Automation:
         return detail
 
     def ancestry(self, source):
+        """Walk the audio output edges shared by the mixer and effect import."""
+        if source in self.group_routes:
+            return self.group_routes[source]
         levels = [source]
         while levels[-1].track.tag != "MasterTrack":
             track = levels[-1].track
@@ -185,7 +189,8 @@ class Automation:
                                               "detail": "missing or cyclic parent group"})
                 break
             levels.append(group)
-        return levels
+        self.group_routes[source] = tuple(levels)
+        return self.group_routes[source]
 
     def mix(self, track, source):
         levels = self.ancestry(source)
