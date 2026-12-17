@@ -58,6 +58,7 @@ class MixEffects:
         tracks = {row["track_id"]: row["source_track_id"] for row in report["tracks"]}
         self.tracks = [(track, self.by_id[tracks[track["id"]]]) for track in self.project["tracks"]]
         self.pre = {p.get("Id"): p.get("Value") == "true" for p in live.findall("SendsPre/SendPreBool")}
+        self.enabled_devices = {}
 
     def diagnostic(self, source, category, detail, **fields):
         self.output["diagnostics"].append({"source_track_id": source.id, "category": category,
@@ -74,6 +75,22 @@ class MixEffects:
             levels.append(group)
         return levels
 
+    def enabled(self, source, device):
+        if device in self.enabled_devices:
+            return self.enabled_devices[device]
+        switch = source.control(device, "On", read(device, "On", "true"), step=True)
+        enabled = bool(switch.at(0))
+        self.enabled_devices[device] = enabled
+        if switch.row is not None:
+            state = "on" if enabled else "off"
+            if any(bool(switch.at(t)) != enabled for t in switch.times if t > 0):
+                reason = f"native device bypass cannot be automated; fixed at its beat 0 state ({state})"
+                self.diagnostic(source, "approximation", reason, device=source.device_info(device))
+            else:
+                reason = f"arrangement keeps device {state} throughout playback"
+            switch.row["reason"] = reason
+        return enabled
+
     def eq_gains(self, destination, source):
         """Supply dB offsets to the existing mixer lane before its single clamp."""
         gains = []
@@ -81,7 +98,7 @@ class MixEffects:
                  "device chain and group send taps is not reproduced",)
         for level in self.members(source):
             for device in level.devices:
-                if device.tag != "Eq8" or read(device, "On", "true") == "false":
+                if device.tag != "Eq8" or not self.enabled(level, device):
                     continue
                 signal = level.control(device, "GlobalGain", read(device, "GlobalGain", "0"))
                 if signal.base or signal.envelope is not None:
@@ -141,10 +158,7 @@ class MixEffects:
         return mapped
 
     def track_effect(self, track, source, device, inherited):
-        if device.tag not in ("Eq8", "AutoFilter"):
-            return
-        if read(device, "On", "true") == "false":
-            self.explain(source, device, "device is bypassed at the source manual setting")
+        if device.tag not in ("Eq8", "AutoFilter") or not self.enabled(source, device):
             return
         if device.tag == "Eq8" and read(device, "Mode", "0") != "0":
             reason = "native EQ cannot reproduce the EQ Eight L/R or M/S modes"
@@ -181,10 +195,9 @@ class MixEffects:
         track.setdefault("inserts", []).append({"id": insert_id, "kind": "eq", "bypassed": False, "bands": bands})
         self.diagnostic(source, "approximation", "; ".join(notes), device=source.device_info(device),
                         owner=track["id"], insert_id=insert_id)
-        self.explain(source, device.find("On"), "native EQ insert bypass cannot be automated")
 
     def return_effect(self, source, bus, device):
-        if read(device, "On", "true") == "false" or device.tag not in ("Delay", "Reverb"):
+        if device.tag not in ("Delay", "Reverb") or not self.enabled(source, device):
             return
         kind = device.tag.lower()
         effect_id = f"{kind}{len(bus['effects']) + 1}"
@@ -287,8 +300,11 @@ class MixEffects:
 
     def report_device(self, source, device, in_rack=False):
         kind = device.tag
-        if read(device, "On", "true") == "false":
-            reason = "device is bypassed at the source manual setting"
+        if kind == "StereoGain" and not in_rack and source.track.tag != "ReturnTrack":
+            # Utility gain, mute and bypass belong to the parent mixer conversion.
+            return
+        if not self.enabled(source, device):
+            reason = "device is bypassed at the imported playback state"
             self.explain(source, device, reason)
             self.diagnostic(source, "bypassed_fx", reason, device=source.device_info(device))
             return
@@ -318,9 +334,6 @@ class MixEffects:
             return
         elif kind in ("Delay", "Reverb") and not bus:
             reason = "Fast Forward has no native delay or reverb insert for this track chain"
-        elif kind == "StereoGain" and strip_kind != "ReturnTrack":
-            # Utility gain, mute and bypass belong to the parent mixer conversion.
-            return
         elif strip_kind == "GroupTrack" and kind in ("Compressor2", "GlueCompressor"):
             reason = "group compression cannot be distributed to members: it acts on their summed signal"
         else:
