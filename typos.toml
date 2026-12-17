@@ -11,8 +11,10 @@ als2ffp = "als2ffp"
 als2ffp_automation = "als2ffp_automation"
 als2ffp_calibration = "als2ffp_calibration"
 als2ffp_envelope = "als2ffp_envelope"
+als2ffp_mix = "als2ffp_mix"
 test_als2ffp = "test_als2ffp"
 test_als2ffp_automation = "test_als2ffp_automation"
+test_als2ffp_mix = "test_als2ffp_mix"
 ALS2FFP = "ALS2FFP"
 
 [default.extend-words]

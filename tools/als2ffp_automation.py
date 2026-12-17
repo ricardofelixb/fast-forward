@@ -8,6 +8,7 @@ from als2ffp_envelope import Envelope, numeric, sample
 
 
 VOLUME = (-60, 6)
+FADER_GATE_NOTE = "off or zero gain is limited to -60 dB, not silence, when represented by the fader"
 
 
 def value(node, path, default=None):
@@ -116,6 +117,8 @@ class Signal:
 
 class Automation:
     def __init__(self, live, project, report, quantize, ppq):
+        from als2ffp_mix import MixEffects
+
         self.project = project
         self.quantize, self.ppq = quantize, ppq
         self.sources = [SourceTrack(track) for track in live.findall("Tracks/*") + live.findall("MasterTrack")]
@@ -123,6 +126,8 @@ class Automation:
         self.tracks = {row["track_id"]: row["source_track_id"] for row in report["tracks"]}
         self.report = report
         self.output = report["automation"] = {"version": 1, "lanes": [], "envelopes": [], "counts": {}}
+        self.group_routes = {}
+        self.effects = MixEffects(live, self, report)
 
     def lane(self, track, target, signals, convert, bounds, tolerance, exponential=False, notes=(), knots=()):
         signals = list(signals)
@@ -165,6 +170,9 @@ class Automation:
         return detail
 
     def ancestry(self, source):
+        """Walk the audio output edges shared by the mixer and effect import."""
+        if source in self.group_routes:
+            return self.group_routes[source]
         levels = [source]
         while levels[-1].track.tag != "MasterTrack":
             track = levels[-1].track
@@ -182,15 +190,15 @@ class Automation:
                                               "detail": "missing or cyclic parent group"})
                 break
             levels.append(group)
-        return levels
+        self.group_routes[source] = tuple(levels)
+        return self.group_routes[source]
 
-    def mix(self, track, source):
-        levels = self.ancestry(source)
-        master = source.track.tag == "MasterTrack"
-        faders = [s.control(s.mixer, "Volume", "1") for s in levels]
-        speakers = [s.control(s.mixer, "Speaker", "true", step=True) for s in levels]
+    @staticmethod
+    def speaker_switches(track, levels, master=False):
+        """Set constant mute states and return the switches that need a fader."""
         switches = []
-        for speaker in speakers:
+        for level in levels:
+            speaker = level.control(level.mixer, "Speaker", "true", step=True)
             states = {speaker.at(t) for t in (Decimal(0), *(t for t in speaker.times if t > 0))}
             if len(states) > 1 or master:
                 switches.append(speaker)
@@ -198,6 +206,13 @@ class Automation:
                 track["muted"] |= not next(iter(states))
                 if speaker.row is not None:
                     speaker.row["destinations"].append({"owner": track["id"], "target": "muted"})
+        return switches
+
+    def mix(self, track, source):
+        levels = self.ancestry(source)
+        master = source.track.tag == "MasterTrack"
+        faders = [s.control(s.mixer, "Volume", "1") for s in levels]
+        switches = self.speaker_switches(track, levels, master)
 
         utilities = []
         for level in levels:
@@ -214,25 +229,28 @@ class Automation:
                     continue
                 utilities.extend((on, gain, mute))
 
+        eq_gains, eq_notes = self.effects.eq_gains(track, source)
         first_switch = len(faders)
         first_utility = first_switch + len(switches)
+        first_eq = first_utility + len(utilities)
 
         def volume(values):
             if not all(values[first_switch:first_utility]):
                 return decibels(0)
-            devices = values[first_utility:]
+            devices = values[first_utility:first_eq]
             gain = prod((0 if mute else gain) if on else 1
                         for on, gain, mute in zip(devices[::3], devices[1::3], devices[2::3]))
-            return decibels(prod(values[:first_switch]) * gain)
+            return decibels(prod(values[:first_switch]) * gain) + sum(values[first_eq:])
 
         notes = []
         if len(levels) > 1:
-            notes.append("group faders and speakers flattened onto the track; group processing is not reproduced")
+            notes.append("group faders and speakers flattened onto the track; there is no shared group bus")
         if utilities:
-            notes.append("Utility gain folded into the fader; device order, other controls and send routing are not reproduced")
+            notes.append("Utility gain folded into the fader; its original gain staging through effects and sends is not preserved")
         if switches or utilities:
-            notes.append("off or zero gain is limited to -60 dB, not silence, when represented by the fader")
-        signals = faders + switches + utilities
+            notes.append(FADER_GATE_NOTE)
+        notes.extend(eq_notes)
+        signals = faders + switches + utilities + eq_gains
         base = volume([s.base for s in signals])
         track["volume_db"] = max(VOLUME[0], min(VOLUME[1], base))
         if base != track["volume_db"] or utilities or (master and any(not s.base for s in switches)):
@@ -308,6 +326,7 @@ class Automation:
                                          "unit": descriptor["unit"]}
 
     def finish(self):
+        self.effects.apply()
         rows = [row for strip in self.sources for row in strip.rows]
         for row in rows:
             if row["destinations"]:

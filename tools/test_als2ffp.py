@@ -68,11 +68,11 @@ class Conversion(unittest.TestCase):
         self.output = self.root / "output"
         self.project = self.output / "example.ffp"
 
-    def convert(self, tracks, *args):
+    def convert(self, tracks, *args, live_settings=""):
         self.source.write_bytes(gzip.compress(f'''<Ableton MinorVersion="11.0_1"><LiveSet>
           <MasterTrack><DeviceChain><Mixer><Volume><Manual Value="1"/></Volume>
           <Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MasterTrack>
-          <Transport/><Tracks>{tracks}</Tracks></LiveSet></Ableton>'''.encode()))
+          {live_settings}<Transport/><Tracks>{tracks}</Tracks></LiveSet></Ableton>'''.encode()))
         return subprocess.run([sys.executable, CONVERTER, self.source, self.source_project,
                                self.output, "example", *args], capture_output=True, text=True)
 
