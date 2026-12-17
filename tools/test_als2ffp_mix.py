@@ -213,6 +213,30 @@ class Mix(unittest.TestCase):
         self.assertTrue(any(row["category"] == "approximation" and "beat 0" in row["detail"]
                             for row in report["mix_effects"]["diagnostics"]))
 
+    def test_diagnoses_active_utility_controls_without_changing_gain(self):
+        stereo = (control("Mono", "true", 76) + control("PhaseInvertL", "true", 77)
+                  + control("BassMono", "false", 78) + control("StereoWidth", 0.75, 79))
+        group = track("Group", 5, "", chain=devices(
+            f'<StereoGain Id="1">{control("Gain", 0.5, 70)}{stereo}</StereoGain>'),
+            envelopes=envelopes(envelope(78, event(1, "true", "Bool"))))
+        bypassed = f'<StereoGain Id="2">{control("On", "false", 72)}{control("Mono", "true", 80)}</StereoGain>'
+        neutral = f'<StereoGain Id="3">{control("Gain", 0.5, 81)}{control("StereoWidth", 1, 82)}</StereoGain>'
+        inactive = (f'<StereoGain Id="4">{control("On", "true", 83)}{control("PhaseInvertR", "false", 84)}'
+                    '</StereoGain>')
+        child = track("Midi", 6, "", chain=devices(bypassed, neutral, inactive), group="5",
+                      envelopes=envelopes(envelope(83, event(1, "false", "Bool")),
+                                          envelope(84, event(1, "true", "Bool"))))
+        strip, = self.load(self.convert(group + child))["tracks"]
+        self.assertAlmostEqual(strip["volume_db"], 20 * math.log10(0.25))
+        report = self.report()
+        diagnostics = [r for r in report["mix_effects"]["diagnostics"] if r["category"] == "unsupported_fx"]
+        diagnostic, = diagnostics
+        self.assertEqual(diagnostic["device"]["id"], "1")
+        self.assertEqual(set(diagnostic["controls"]), {"Mono", "PhaseInvertL", "BassMono", "StereoWidth"})
+        row = next(r for r in report["automation"]["envelopes"] if r["automation_target_id"] == "78")
+        self.assertIn("Utility BassMono", row["reason"])
+        self.assertFalse(row["destinations"])
+
     def test_sidecar_distinguishes_rack_macros_plugins_and_unmapped_routing(self):
         plugin = ('<PluginDevice Id="6"><PluginDesc><Vst3PluginInfo><Name Value="Fixture FX"/>'
                   '</Vst3PluginInfo></PluginDesc><ParameterList><PluginFloatParameter>'
