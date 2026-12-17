@@ -148,7 +148,9 @@ class Automation(unittest.TestCase):
         self.assertEqual(self.manifest()["counts"]["unmapped_envelopes"], 1)
 
     def patch_options(self):
-        return []
+        mapping = self.root / "patches.json"
+        mapping.write_text(json.dumps({"7": "init"}))
+        return ["--patch-map", str(mapping)]
 
     def manifest(self):
         return json.loads((self.output / "example.manifest.json").read_text())["automation"]

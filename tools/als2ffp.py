@@ -494,6 +494,7 @@ def main():
     parser.add_argument("name")
     parser.add_argument("search_dirs", type=Path, nargs="*")
     parser.add_argument("--patch-map", type=Path, help="local JSON mapping Live MIDI track IDs to FF patch references")
+    parser.add_argument("--automation-map", type=Path, help="local JSON calibration rules for native patch controls")
     args = parser.parse_intermixed_args()
     if args.name in ("", ".", "..") or any(c in args.name for c in "/\\\0"):
         parser.error("NAME must be a single filename component")
@@ -516,7 +517,13 @@ def main():
                     arrangement.assign_patches(staged, data)
                     data = json.loads(staged.read_text(encoding="utf-8"))
                     staged.unlink()
-                Automation(live, data, arrangement.report, tick, PPQ).apply()
+                automation = Automation(live, data, arrangement.report, tick, PPQ)
+                try:
+                    automation.apply_mix()
+                    if args.automation_map:
+                        automation.apply_mappings(args.automation_map)
+                finally:
+                    automation.finish()
                 write_json(staged, data)
                 arrangement.media.publish(project, data)
                 arrangement.report["status"] = "converted"

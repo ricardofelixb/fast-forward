@@ -3,6 +3,7 @@
 from decimal import Decimal
 from math import log10, prod
 
+from als2ffp_calibration import Calibration, native_targets, rules
 from als2ffp_envelope import Envelope, numeric, sample
 
 
@@ -83,6 +84,9 @@ class SourceTrack:
 
     def control(self, owner, name, default, step=False):
         parameter = owner.find(name) if owner is not None else None
+        return self.signal(parameter, default, step)
+
+    def signal(self, parameter, default, step=False):
         manual = numeric(value(parameter, "Manual", default))
         rows = self.by_parameter.get(parameter, [])
         if len(rows) > 1:
@@ -148,10 +152,12 @@ class Automation:
             approximations.append("source times share a tick; kept the last outgoing value")
         if facts["clipped"]:
             approximations.append("value limited to the Fast Forward target range")
-        self.output["lanes"].append({"owner": owner_id, "target": target, "points": len(points),
-                                     "approximations": approximations, **facts})
+        detail = {"owner": owner_id, "target": target, "points": len(points),
+                  "approximations": approximations, **facts}
+        self.output["lanes"].append(detail)
         for s in active:
             s.row["destinations"].append({"owner": owner_id, "target": target})
+        return detail
 
     def ancestry(self, source):
         levels = [source]
@@ -232,7 +238,7 @@ class Automation:
             track["pan"] = max(-1, min(1, pan.base))
             self.lane(track, "pan", [pan], lambda v: v[0], (-1, 1), 0.001)
 
-    def apply(self):
+    def apply_mix(self):
         for track in self.project["tracks"]:
             source = self.by_id.get(self.tracks.get(track["id"]))
             if source is not None:
@@ -240,6 +246,52 @@ class Automation:
                 self.mix(track, source)
         if (master := next((s for s in self.sources if s.track.tag == "MasterTrack"), None)) is not None:
             self.mix(self.project["master"], master)
+    def apply_mappings(self, path):
+        tracks = {self.tracks.get(t["id"]): t for t in self.project["tracks"]}
+        used = set()
+        discovery = {}
+        for rule in rules(path):
+            source_id = rule["source_track_id"]
+            target = rule["target"]
+            track = tracks.get(source_id)
+            strip = self.by_id.get(source_id)
+            if track is None or strip is None:
+                raise ValueError(f"automation mapping track {source_id} was not imported")
+            matches = [(parameter, row) for parameter, entries in strip.by_parameter.items() for row, _ in entries
+                       if row["device"] is not None and row["device"]["id"] == rule["source_device_id"] and
+                       row["parameter_name"] == rule["source_parameter_name"] and
+                       ("source_target_id" not in rule or rule["source_target_id"] == row["automation_target_id"])]
+            if len(matches) != 1:
+                raise ValueError(f"automation mapping on track {source_id} for {rule['source_parameter_name']!r} "
+                                 f"matched {len(matches)} envelopes; expected one")
+            parameter, row = matches[0]
+            if (source_id, target) in used or row["destinations"]:
+                raise ValueError(f"duplicate automation mapping on track {source_id} for {target}")
+            used.add((source_id, target))
+            if source_id not in discovery:
+                discovery[source_id] = native_targets(self.project, track)
+            descriptor = discovery[source_id].get(target)
+            if descriptor is None:
+                raise ValueError(f"{target} is not an automatable native patch target on track {source_id}")
+            if row["manual"] is None:
+                row["reason"] = "missing source manual value for calibration"
+                continue
+            try:
+                signal = strip.signal(parameter, row["manual"])
+            except ValueError as error:
+                row["reason"] = str(error)
+                continue
+            if signal.envelope is None:
+                continue
+            calibration = Calibration(rule, descriptor, signal.envelope.step)
+            detail = self.lane(track, target, [signal], lambda v: calibration(v[0]), calibration.bounds,
+                               calibration.tolerance, calibration.exponential,
+                               notes=("scale approximated from locally supplied calibration anchors",))
+            if detail is not None:
+                detail["calibration"] = {"interpolation": calibration.mode, "anchors": rule["calibration"],
+                                         "unit": descriptor["unit"]}
+
+    def finish(self):
         rows = [row for strip in self.sources for row in strip.rows]
         for row in rows:
             if row["destinations"]:
