@@ -26,6 +26,15 @@ def read(owner, path, default):
     return value(owner, f"{path}/Manual", value(owner, path, default))
 
 
+def rack_devices(node):
+    """Find the first device list on each branch without visiting a child rack twice."""
+    if node.tag == "Devices":
+        yield from node
+    else:
+        for child in node:
+            yield from rack_devices(child)
+
+
 def reverb_size(decay_ms):
     # Estimate a 60 dB tail using the native comb's typical 40 ms line. In
     # Fast Forward size changes both the feedback and the delay-line length.
@@ -276,9 +285,73 @@ class MixEffects:
                                     contributors=[level.id for level, _ in contributions])
                 self.automation.lane(track, target, signals, send_gain, VOLUME, 0.025, notes=notes)
 
+    def report_device(self, source, device, in_rack=False):
+        kind = device.tag
+        if read(device, "On", "true") == "false":
+            reason = "device is bypassed at the source manual setting"
+            self.explain(source, device, reason)
+            self.diagnostic(source, "bypassed_fx", reason, device=source.device_info(device))
+            return
+        if (branches := device.find("Branches")) is not None:
+            for control in device:
+                if control.tag.startswith("MacroControls."):
+                    self.explain(source, control, "rack macro routing and parameter ranges are not translated")
+            detail = "rack chains, chain mixer and macro routing are not translated"
+            self.diagnostic(source, "unsupported_fx", detail, device=source.device_info(device), chains=len(branches))
+            for nested in rack_devices(branches):
+                self.report_device(source, nested, in_rack=True)
+            self.explain(source, device, detail)
+            return
+        strip_kind = source.track.tag
+        bus = strip_kind in ("MasterTrack", "ReturnTrack")
+        if kind.endswith("PluginDevice"):
+            reason = "plugin parameter has no automatic native mapping; plugin device was not translated"
+        elif kind in ("Eq8", "AutoFilter") and bus:
+            reason = "multiband and pass filters are not available on the Fast Forward master or return bus"
+        elif in_rack:
+            reason = "device is inside a rack whose chain routing is not translated"
+        elif kind in ("Eq8", "AutoFilter"):
+            self.explain(source, device, "this EQ or filter control has no native translation")
+            return
+        elif kind in ("Delay", "Reverb") and strip_kind == "ReturnTrack":
+            self.explain(source, device, "this control is not represented in the native return effect")
+            return
+        elif kind in ("Delay", "Reverb") and not bus:
+            reason = "Fast Forward has no native delay or reverb insert for this track chain"
+        elif kind == "StereoGain" and strip_kind != "ReturnTrack":
+            # Utility gain, mute and bypass belong to the parent mixer conversion.
+            return
+        elif strip_kind == "GroupTrack" and kind in ("Compressor2", "GlueCompressor"):
+            reason = "group compression cannot be distributed to members: it acts on their summed signal"
+        else:
+            reason = "device has no configured native translation on this strip"
+        self.explain(source, device, reason)
+        self.diagnostic(source, "unsupported_fx", reason, device=source.device_info(device))
+
+    def report_routing(self, source):
+        strip = source.track
+        output = value(strip, "DeviceChain/AudioOutputRouting/Target")
+        standard = output in (None, "AudioOut/Master") or (output == "AudioOut/GroupTrack" and
+                    len(self.members(source)) > 1) or (strip.tag == "MasterTrack" and output == "AudioOut/External/S0")
+        if not standard:
+            self.diagnostic(source, "unsupported_routing", "custom audio output routing is not translated", target=output)
+        elif output == "AudioOut/Master" and value(strip, "TrackGroupId", "-1") != "-1":
+            self.diagnostic(source, "unsupported_routing", "track routes past its visual parent group; group effects "
+                            "and sends are not copied to this output", target=output)
+        if strip.tag == "GroupTrack":
+            pan = source.control(source.mixer, "Pan", "0")
+            if pan.base or pan.envelope is not None:
+                reason = "flattened groups have no group pan control"
+                self.explain(source, source.mixer.find("Pan"), reason)
+                self.diagnostic(source, "unsupported_routing", reason)
+
     def apply(self):
         self.sends(self.returns())
         for track, source in self.tracks:
             for level in self.members(source):
                 for device in level.devices:
                     self.track_effect(track, level, device, inherited=level is not source)
+        for source in self.automation.sources:
+            self.report_routing(source)
+            for device in source.devices:
+                self.report_device(source, device)
