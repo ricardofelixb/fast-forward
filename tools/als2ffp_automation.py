@@ -217,16 +217,18 @@ class Automation:
                     continue
                 utilities.extend((on, gain, mute))
 
+        eq_gains, eq_notes = self.effects.eq_gains(track, source)
         first_switch = len(faders)
         first_utility = first_switch + len(switches)
+        first_eq = first_utility + len(utilities)
 
         def volume(values):
             if not all(values[first_switch:first_utility]):
                 return decibels(0)
-            devices = values[first_utility:]
+            devices = values[first_utility:first_eq]
             gain = prod((0 if mute else gain) if on else 1
                         for on, gain, mute in zip(devices[::3], devices[1::3], devices[2::3]))
-            return decibels(prod(values[:first_switch]) * gain)
+            return decibels(prod(values[:first_switch]) * gain) + sum(values[first_eq:])
 
         notes = []
         if len(levels) > 1:
@@ -235,7 +237,8 @@ class Automation:
             notes.append("Utility gain folded into the fader; device order, other controls and send routing are not reproduced")
         if switches or utilities:
             notes.append("off or zero gain is limited to -60 dB, not silence, when represented by the fader")
-        signals = faders + switches + utilities
+        notes.extend(eq_notes)
+        signals = faders + switches + utilities + eq_gains
         base = volume([s.base for s in signals])
         track["volume_db"] = max(VOLUME[0], min(VOLUME[1], base))
         if base != track["volume_db"] or utilities or (master and any(not s.base for s in switches)):

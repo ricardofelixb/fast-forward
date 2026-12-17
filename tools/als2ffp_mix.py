@@ -65,6 +65,22 @@ class MixEffects:
             levels.append(group)
         return levels
 
+    def eq_gains(self, destination, source):
+        """Supply dB offsets to the existing mixer lane before its single clamp."""
+        gains = []
+        notes = ("EQ Eight output gain folded into the destination fader; its original position in the "
+                 "device chain and group send taps is not reproduced",)
+        for level in self.members(source):
+            for device in level.devices:
+                if device.tag != "Eq8" or read(device, "On", "true") == "false":
+                    continue
+                signal = level.control(device, "GlobalGain", read(device, "GlobalGain", "0"))
+                if signal.base or signal.envelope is not None:
+                    gains.append(signal)
+                    self.diagnostic(level, "approximation", notes[0], device=level.device_info(device),
+                                    owner=destination.get("id", "master"), target="volume", base_db=signal.base)
+        return gains, notes if gains else ()
+
     @staticmethod
     def explain(source, node, reason):
         if node is None:
@@ -197,13 +213,19 @@ class MixEffects:
             self.project["next_id"]["return"] += 1
             ret = f"r{index}"
             volume = source.control(source.mixer, "Volume", "1")
-            bus = {"id": ret, "name": value(source.track, "Name/EffectiveName", ret),
-                   "volume_db": bounded(decibels(volume.base), VOLUME), "pan": 0,
+            bus = {"id": ret, "name": value(source.track, "Name/EffectiveName", ret), "pan": 0,
                    "muted": read(source.mixer, "Speaker", "true") == "false", "effects": []}
+            eq_gains, notes = self.eq_gains(bus, source)
+
+            def gain_db(values):
+                return decibels(values[0]) + sum(values[1:])
+
+            signals = [volume, *eq_gains]
+            bus["volume_db"] = bounded(gain_db([signal.base for signal in signals]), VOLUME)
             self.project["returns"].append(bus)
             destinations[str(slot)] = ret
             self.output["returns"].append({"source_track_id": source.id, "slot": slot, "return_id": ret})
-            self.automation.lane(bus, "volume", [volume], lambda v: decibels(v[0]), VOLUME, 0.025)
+            self.automation.lane(bus, "volume", signals, gain_db, VOLUME, 0.025, notes=notes)
             bus["pan"] = self.control(bus, source, source.mixer, "Pan", "pan", "0", (-1, 1), 0.001)
             for device in source.devices:
                 self.return_effect(source, bus, device)
