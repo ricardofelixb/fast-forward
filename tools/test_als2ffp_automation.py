@@ -3,8 +3,10 @@
 import json
 import math
 import unittest
+from decimal import Decimal
 
 import test_als2ffp as fixture
+from als2ffp_envelope import sample
 from test_als2ffp import FF, track
 
 
@@ -192,7 +194,7 @@ class Automation(unittest.TestCase):
         self.assertEqual(unmapped["parameter_name"], "Decay")
         self.assertEqual(unmapped["reason"], "source value outside calibration anchors; no extrapolation")
 
-    def test_repeated_fades_keep_late_anchors_and_report_underfit_segments(self):
+    def test_repeated_fades_keep_late_anchors_and_accuracy(self):
         events = [event(0, 1)]
         for bar in range(1, 129):
             events.extend((event(4 * bar, 0), event(4 * bar, 1)))
@@ -202,13 +204,22 @@ class Automation(unittest.TestCase):
         self.assertEqual(report["counts"]["mapped_events"], 258)
         lane, = report["lanes"]
         self.assertEqual(lane["target"], "volume")
-        self.assertGreater(lane["sampling_limited_segments"], 0)
-        self.assertTrue(any("sampling limit" in note for note in lane["approximations"]))
+        self.assertEqual(lane["sampling_limited_segments"], 0)
         if FF:
             for beat, db in [(2, -6.0206), (510, -6.0206), (512 - 1 / 960, -60),
                              (512, 0), (2560, -6.0206), (4608, -60)]:
                 row, = self.check_ff("automation", "list", "t1", "--at", str(beat))["tracks"][0]["lanes"]
                 self.assertAlmostEqual(row["value"], db, delta=0.05)
+
+    def test_sampling_limit_reports_underfit_without_losing_anchors(self):
+        def value(time, before=False):
+            return float((time / 256) ** 2)
+
+        points, facts = sample([Decimal(128), Decimal(256)], value, lambda beat: round(beat * 960),
+                               960, (0, 1), 1e-12)
+        self.assertEqual(facts["sampling_limited_segments"], 2)
+        anchors = {p["beat"]: p["value"] for p in points if p["beat"] in (0, 128, 256)}
+        self.assertEqual(anchors, {0: 0, 128: 0.25, 256: 1})
 
     def patch_options(self):
         mapping = self.root / "patches.json"
