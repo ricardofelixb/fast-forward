@@ -86,8 +86,9 @@ class Envelope:
             return left
         right = self.nodes[i][0]
         fraction = float((time - self.times[i - 1]) / (self.times[i] - self.times[i - 1]))
-        return lerp(left, right, bezier(fraction, handles) if handles and fraction < 1 else fraction)
-
+        value = lerp(left, right, bezier(fraction, handles) if handles and fraction < 1 else fraction)
+        # In-range events must not overshoot a calibration anchor through rounding.
+        return max(min(left, right), min(max(left, right), value))
 
     def crossings(self, values):
         if self.step:
