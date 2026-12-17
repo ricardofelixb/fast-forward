@@ -1,6 +1,11 @@
 //! Exercise standalone Live conversion through the installed-like executable.
+#![forbid(unsafe_code)]
 
-use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+use std::{
+    fs,
+    os::unix::fs::{PermissionsExt, symlink},
+    path::Path,
+};
 
 use serde_json::Value;
 use tempfile::tempdir;
@@ -17,7 +22,8 @@ fn live_set(tracks: &str) -> String {
 }
 
 fn json_file(path: &Path) -> Value {
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    serde_json::from_slice(&fs::read(path).expect("fixture manifest was written"))
+        .expect("manifest is JSON")
 }
 
 #[test]
@@ -86,4 +92,176 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
     assert_eq!(report["status"], "converted");
     assert_eq!(report["tracks"][0]["source_track_id"], "42");
     assert_eq!(fs::read_to_string(set).unwrap(), source);
+}
+
+#[test]
+fn import_reports_partial_fidelity_in_text_and_json() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let tracks = r#"
+<MidiTrack Id="9"><DeviceChain><DeviceChain><Devices>
+  <StereoGain Id="3"><Mono><Manual Value="true"/><AutomationTarget Id="81"/></Mono></StereoGain>
+  <Eq8 Id="4"><GlobalGain><Manual Value="-3"/></GlobalGain></Eq8>
+</Devices></DeviceChain></DeviceChain><AutomationEnvelopes><Envelopes><AutomationEnvelope Id="0">
+  <EnvelopeTarget><PointeeId Value="81"/></EnvelopeTarget>
+  <Automation><Events><BoolEvent Time="0" Value="true"/></Events></Automation>
+</AutomationEnvelope></Envelopes></AutomationEnvelopes></MidiTrack>
+<AudioTrack Id="18"><DeviceChain><MainSequencer><Sample><ArrangerAutomation><Events>
+  <AudioClip Id="33"><CurrentStart Value="0"/><CurrentEnd Value="2"/>
+    <SampleRef><FileRef><RelativePath Value="not here.wav"/></FileRef></SampleRef>
+  </AudioClip>
+  <AudioClip Id="34"><CurrentStart Value="2"/><CurrentEnd Value="4"/>
+    <SampleRef><FileRef><RelativePath Value="ambiguous.wav"/></FileRef></SampleRef>
+  </AudioClip>
+</Events></ArrangerAutomation></Sample></MainSequencer></DeviceChain></AudioTrack>"#;
+    fs::write(root.join("draft.als"), live_set(tracks)).unwrap();
+    for dir in [
+        "explicit project",
+        "media one",
+        "media two",
+        "fixture tools",
+    ] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    for dir in ["media one", "media two"] {
+        fs::write(root.join(dir).join("ambiguous.wav"), b"mock audio").unwrap();
+    }
+    // At the process boundary, supply duration metadata without requiring ffmpeg in Rust CI.
+    let probe = root.join("fixture tools/ffprobe");
+    fs::write(
+        &probe,
+        "#!/bin/sh\nprintf '%s\\n' '{\"streams\":[{\"duration\":\"1\"}]}'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = std::env::join_paths(
+        [root.join("fixture tools")]
+            .into_iter()
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let run = |name: &str, extra: &[&str]| {
+        home::command_in_home(BIN, root)
+            .env("PATH", &path)
+            .args([
+                "import",
+                "ableton",
+                "draft.als",
+                "--out",
+                "output",
+                "--name",
+                name,
+                "--project-dir",
+                "explicit project",
+                "--search-dir",
+                "media one",
+                "--search-dir",
+                "media two",
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    let output = run("Plain reply", &[]);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("output/Plain reply.ffp"));
+    assert!(text.contains("output/Plain reply.manifest.json"));
+    assert!(text.contains("1 missing, 1 ambiguous"));
+    assert!(text.contains("1 silent"));
+    assert!(!text.contains("ambiguous.wav"));
+    let output = run("JSON reply", &["--json"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty());
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for key in [
+        "missing_media",
+        "ambiguous_media",
+        "silent_instruments",
+        "unmapped_envelopes",
+        "unsupported_mix_effects",
+    ] {
+        assert_eq!(reply["loss"][key], 1, "{key}: {reply}");
+    }
+    assert_eq!(reply["loss"]["approximate_mix_effects"], 2);
+    let report = json_file(&root.join("output/JSON reply.manifest.json"));
+    assert_eq!(report["tracks"][1]["track_id"], "t2");
+    assert!(
+        report["issues"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["source_track_id"] == "18"
+                && row["source_clip_id"] == "34"
+                && row["category"] == "ambiguous")
+    );
+}
+
+#[test]
+fn import_rejects_project_mode_and_existing_outputs_and_keeps_failure_manifest() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    fs::write(root.join("demo.als"), live_set("")).unwrap();
+    let run = |before: &[&str], after: &[&str]| {
+        home::command_in_home(BIN, root)
+            .args(before)
+            .args(["import", "ableton", "demo.als", "--out", "converted"])
+            .args(after)
+            .output()
+            .unwrap()
+    };
+    let output = run(&["-p", "song.ffp"], &[]);
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("omit -p")
+    );
+    assert!(!root.join("converted").exists());
+    let dir = root.join("converted");
+    fs::create_dir(&dir).unwrap();
+    symlink("not created", dir.join("demo.manifest.json")).unwrap();
+    let output = run(&[], &["--json"]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("already exists")
+    );
+    assert_eq!(
+        fs::read_link(dir.join("demo.manifest.json")).unwrap(),
+        Path::new("not created")
+    );
+    assert!(!dir.join("demo.ffp").exists());
+    fs::write(dir.join("taken.ffp"), "previous edits").unwrap();
+    let output = run(&[], &["--name", "taken"]);
+    assert!(!output.status.success());
+    assert_eq!(
+        fs::read_to_string(dir.join("taken.ffp")).unwrap(),
+        "previous edits"
+    );
+    assert!(!dir.join("taken.manifest.json").exists());
+
+    fs::write(root.join("demo.als"), live_set("").replace("11.0", "12.0")).unwrap();
+    let output = run(&[], &["--name", "Bad Set", "--json"]);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "ableton_import_failed");
+    assert_eq!(
+        error["error"]["details"]["manifest"],
+        "converted/Bad Set.manifest.json"
+    );
+    assert!(
+        !String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("als2ffp:")
+    );
+    assert!(!dir.join("Bad Set.ffp").exists());
+    let report = json_file(&dir.join("Bad Set.manifest.json"));
+    assert_eq!(report["status"], "failed");
+    assert_eq!(report["issues"][0]["detail"], "expected a Live 11 set");
 }
