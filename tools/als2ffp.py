@@ -501,7 +501,14 @@ class Arrangement:
             track_id = self.new_id("track")
             self.report["tracks"].append({"source_track_id": source_id, "track_id": track_id})
             levels, seen, parent = [self.mixer(track)], set(), track
-            while (group_id := val(parent, "TrackGroupId", "-1")) != "-1":
+            while True:
+                group_id = val(parent, "TrackGroupId", "-1")
+                default = "AudioOut/GroupTrack" if group_id != "-1" else "AudioOut/Master"
+                output = val(parent, "DeviceChain/AudioOutputRouting/Target", default)
+                if output != "AudioOut/GroupTrack":
+                    if output != "AudioOut/Master":
+                        self.issue("unsupported", source_id, "custom audio output routing not translated")
+                    break
                 if group_id not in groups or group_id in seen:
                     self.issue("unsupported", source_id, "missing or cyclic parent group")
                     break
