@@ -116,6 +116,45 @@ fn hold_matches_offline_during_retriggers_and_envelope_automation() {
 }
 
 #[test]
+fn pedal_down_catches_a_note_that_ends_on_the_same_tick() {
+    let mut doc = Document::new(Project::new("hold boundary"));
+    edit(&mut doc, "track add", &["keys"]);
+    edit(&mut doc, "tempo set", &["128"]);
+    // At 48 kHz, tick 200 is frame 4687.5. Adding the beats for ticks
+    // 40 and 160 first rounds to just below that half-frame.
+    edit(
+        &mut doc,
+        "note add",
+        &["t1", "C4", "0.041666666666666664", "0.16666666666666666"],
+    );
+    edit(
+        &mut doc,
+        "automation set",
+        &["t1", "hold", "0.20833333333333334", "1"],
+    );
+    edit(&mut doc, "automation set", &["t1", "hold", "2", "0"]);
+
+    let peak = |samples: &[f32]| {
+        // Beats 1 to 1.5, after the normal release would have ended.
+        samples[45_000..67_500]
+            .iter()
+            .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+    };
+    let offline = ff_dsp::render(doc.project(), Some(1.0));
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let mut actual = vec![0.0; 67_500];
+    for block in actual.chunks_mut(512) {
+        live.process(block);
+    }
+    let (live_peak, render_peak) = (peak(&actual), peak(&offline));
+    assert!(
+        live_peak > 0.01 && render_peak > 0.01,
+        "same-tick pedal-down must sustain the note: live={live_peak}, render={render_peak}"
+    );
+}
+
+#[test]
 fn hold_edge_at_note_off_uses_the_seek_anchored_clock() {
     let mut doc = Document::new(Project::new("hold"));
     edit(&mut doc, "track add", &["keys"]);
