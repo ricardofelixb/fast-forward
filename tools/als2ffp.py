@@ -3,12 +3,19 @@
 
 import argparse
 from bisect import bisect_right
+from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import gzip
+import hashlib
 import json
 import math
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
+import unicodedata
 import xml.etree.ElementTree as ET
 
 
@@ -100,9 +107,145 @@ def segments(clip, start, end, units_per_beat):
         yield left, min(edge + period * index, end), loop_start
 
 
+FORMATS = {".wav": "wav", ".flac": "flac", ".mp3": "mp3", ".m4a": "mov", ".mp4": "mov",
+           ".aif": "aiff", ".aiff": "aiff", ".aifc": "aiff", ".ogg": "ogg", ".opus": "ogg"}
+
+
+def name_key(name):
+    return "".join(unicodedata.normalize("NFC", name).casefold().split())
+
+
+def run(*command):
+    result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=600)
+    if result.returncode:
+        raise ValueError(f"{command[0]}: {result.stderr.strip() or result.stdout.strip() or result.returncode}")
+    return result.stdout
+
+
+def media_input(path):
+    # A fixed demuxer and the local-file protocol exclude playlists and network inputs.
+    return ["-protocol_whitelist", "file", "-f", FORMATS[path.suffix.lower()]]
+
+
+class Media:
+    def __init__(self, args, stage):
+        self.roots = tuple(dict.fromkeys(p.resolve() for p in [args.project_dir, *args.search_dirs]))
+        self.bundle = "als-" + hashlib.sha256(args.name.encode()).hexdigest()[:16]
+        self.stage = stage
+        self.index = None
+        self.durations, self.prepared = {}, {}
+
+    def allowed(self, path):
+        if path.suffix.lower() not in FORMATS:
+            return None
+        try:
+            resolved = path.resolve(strict=True)
+        except (OSError, RuntimeError):
+            return None
+        if (any(resolved.is_relative_to(root) for root in self.roots)
+                and resolved.suffix.lower() in FORMATS and resolved.is_file()):
+            return resolved
+        return None
+
+    def candidates(self, base):
+        if self.index is None:
+            self.index = defaultdict(list)
+            for root in self.roots:
+                if not root.is_dir():
+                    raise ValueError(f"media search directory does not exist: {root}")
+                for directory, dirs, files in os.walk(root):
+                    dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                    for file in sorted(files):
+                        path = Path(directory, file)
+                        if path.suffix.lower() in FORMATS:
+                            self.index[name_key(path.stem)].append(path)
+        return self.index[name_key(base.stem)]
+
+    def duration(self, path):
+        if path not in self.durations:
+            try:
+                result = json.loads(run("ffprobe", "-v", "error", *media_input(path),
+                                        "-select_streams", "a:0", "-show_entries",
+                                        "stream=duration:format=duration", "-of", "json", path))
+                stream, = result["streams"]
+                duration = dec(stream.get("duration") or result["format"]["duration"])
+                self.durations[path] = duration if duration > 0 else None
+            except (ValueError, KeyError, InvalidOperation):
+                self.durations[path] = None
+        return self.durations[path]
+
+    def locate(self, clip, issue):
+        ref = clip.find("SampleRef/FileRef")
+        stored = Path(val(ref, "Path", "").replace("\\", "/"))
+        rel = Path(val(ref, "RelativePath", "").replace("\\", "/"))
+        base = stored if stored.name else rel
+        frames = num(clip, "SampleRef/DefaultDuration")
+        rate = num(clip, "SampleRef/DefaultSampleRate")
+        expected = frames / rate if frames > 0 and rate > 0 else None
+        safe_relative = bool(rel.name) and not rel.is_absolute() and ".." not in rel.parts
+        direct = [([self.roots[0] / rel], False)] if safe_relative else []
+        if stored.is_absolute():
+            direct.append(([stored], False))
+
+        def match(paths, substitute):
+            found = set()
+            for item in paths:
+                path = self.allowed(item)
+                if path is not None and (duration := self.duration(path)) is not None:
+                    if expected is None or abs(duration - expected) <= Decimal("0.05"):
+                        found.add(path)
+            if len(found) > 1:
+                issue("ambiguous", f"{base.name}: {', '.join(map(str, sorted(found)))}")
+            elif found and substitute:
+                issue("substituted", f"{base.name} -> {next(iter(found))} (matched recorded duration)")
+            return found
+
+        for paths, substitute in direct:
+            if found := match(paths, substitute):
+                return next(iter(found)) if len(found) == 1 else None
+        candidates = self.candidates(base) if base.name else []
+        same = [p for p in candidates if name_key(p.name) == name_key(base.name)]
+        if found := match(same, False):
+            return next(iter(found)) if len(found) == 1 else None
+        if expected is not None and (found := match([p for p in candidates if p not in same], True)):
+            return next(iter(found)) if len(found) == 1 else None
+        issue("missing", f"{base.name or '(no filename)'}: no matching audio in the search roots"
+                         + (f" ({float(expected):g} s expected)" if expected is not None else ""))
+        return None
+
+    def prepare(self, source):
+        if source not in self.prepared:
+            file = self.stage / f"media-{len(self.prepared) + 1:04}.wav"
+            run("ffmpeg", "-nostdin", "-v", "error", "-y", *media_input(source), "-i", source,
+                "-map", "0:a:0", "-map_metadata", "-1", "-c:a", "pcm_f32le", "-rf64", "auto", file)
+            duration = self.duration(file)
+            if duration is None:
+                raise ValueError("could not read the prepared WAV duration")
+            self.prepared[source] = (f"audio/{self.bundle}/{file.name}", duration)
+        return self.prepared[source]
+
+    def publish(self, project):
+        target = project.parent / "audio" / self.bundle
+        files = sorted(self.stage.glob("media-*.wav"))
+        if files:
+            if target.parent.is_symlink():
+                raise ValueError("output audio directory must not be a symlink")
+            target.parent.mkdir(exist_ok=True)
+            target.mkdir()
+        try:
+            for file in files:
+                file.rename(target / file.name)
+            os.link(self.stage / project.name, project)
+        except OSError:
+            if files:
+                shutil.rmtree(target)
+            raise
+
+
 class Arrangement:
-    def __init__(self, args):
+    def __init__(self, args, stage):
         self.args = args
+        self.media = Media(args, stage)
         self.next_id = dict(track=1, clip=1, note=1, **{"return": 1})
         self.report = {"status": "failed", "tracks": [], "issues": []}
 
@@ -177,6 +320,28 @@ class Arrangement:
                     yield {"id": self.new_id("note"), "pitch": pitch, "vel": velocity,
                            "start": left / PPQ, "length": (right - left) / PPQ}
 
+    def audio_passes(self, clip, start, end, issue):
+        source = self.media.locate(clip, issue)
+        if source is None:
+            return
+        gain = db(num(clip, "SampleVolume", "1"))
+        if gain != clamp(gain, -60, 12):
+            issue("unsupported", "clip gain limited to the Fast Forward range")
+        try:
+            file, duration = self.media.prepare(source)
+            for left, right, offset in segments(clip, start, end, self.spb):
+                if offset < 0:
+                    issue("dropped", "leading silence before the source file")
+                    left -= offset / self.spb
+                    offset = 0
+                if left >= right or offset >= duration:
+                    issue("dropped", "clip pass falls outside the source file")
+                    continue
+                yield left, right, {"file": file, "seconds": float(duration), "offset": float(offset),
+                                    "gain_db": clamp(gain, -60, 12)}
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            issue("dropped", f"could not prepare audio: {error}")
+
     def clips(self, track, audio):
         track_id = track.get("Id")
         lane, tag = ("Sample", "AudioClip") if audio else ("ClipTimeable", "MidiClip")
@@ -198,24 +363,29 @@ class Arrangement:
                 self.issue("overlap", track_id, "enabled clips overlap in the source arrangement", clip_id)
                 raise ValueError(f"overlapping clips on Live track {track_id}")
             previous_end = end
+            def issue(category, detail):
+                self.issue(category, track_id, detail, clip_id)
+
             if audio:
-                self.issue("unsupported", track_id, "audio clip", clip_id)
-                continue
-            notes = sorted(self.notes(clip))
-            for left, right, position in segments(clip, start, end, 1):
+                passes = ((a, b, data, []) for a, b, data in self.audio_passes(clip, start, end, issue))
+            else:
+                source_notes = sorted(self.notes(clip))
+                passes = ((a, b, None, self.note_pass(source_notes, a, b, pos))
+                          for a, b, pos in segments(clip, start, end, 1))
+            for left, right, data, notes in passes:
                 a, b = tick(left), tick(right)
                 if a == b:
                     self.issue("dropped", track_id, "clip pass is shorter than one tick", clip_id)
                     continue
                 yield {"id": self.new_id("clip"), "start": a / PPQ, "length": (b - a) / PPQ,
-                       "span_ticks": b - a, "audio": None,
-                       "notes": list(self.note_pass(notes, left, right, position))}
+                       "span_ticks": b - a, "audio": data, "notes": list(notes)}
 
     def project(self, live):
         master = live.find("MasterTrack")
         tempo = num(master, "DeviceChain/Mixer/Tempo/Manual", "120")
         if not 20 <= tempo <= 400:
             raise ValueError("tempo must be from 20 to 400 BPM")
+        self.spb = 60 / tempo
         transport = live.find("Transport")
         loop_start = num(transport, "LoopStart")
         loop_end = loop_start + num(transport, "LoopLength", "16")
@@ -271,20 +441,24 @@ def main():
         parser.error("NAME must be a single filename component")
     project = args.out_dir / f"{args.name}.ffp"
     manifest = args.out_dir / f"{args.name}.manifest.json"
-    arrangement = Arrangement(args)
+    errors = (OSError, ValueError, ET.ParseError, InvalidOperation, KeyError, subprocess.TimeoutExpired)
     try:
         args.out_dir.mkdir(parents=True, exist_ok=True)
         if any(path.exists() or path.is_symlink() for path in (project, manifest)):
             raise ValueError("project or manifest already exists; choose a new output name")
-        try:
-            write_json(project, arrangement.project(load_set(args.set)))
-            arrangement.report["status"] = "converted"
-        except (OSError, ValueError, ET.ParseError, InvalidOperation, KeyError) as error:
-            arrangement.issue("error", None, str(error))
-            raise
-        finally:
-            write_json(manifest, arrangement.report)
-    except (OSError, ValueError, ET.ParseError, InvalidOperation, KeyError) as error:
+        with TemporaryDirectory(prefix=".als2ffp-", dir=args.out_dir) as directory:
+            stage = Path(directory).resolve()
+            arrangement = Arrangement(args, stage)
+            try:
+                write_json(stage / project.name, arrangement.project(load_set(args.set)))
+                arrangement.media.publish(project)
+                arrangement.report["status"] = "converted"
+            except errors as error:
+                arrangement.issue("error", None, str(error))
+                raise
+            finally:
+                write_json(manifest, arrangement.report)
+    except errors as error:
         print(f"als2ffp: {error}", file=sys.stderr)
         return 1
     print(project)
