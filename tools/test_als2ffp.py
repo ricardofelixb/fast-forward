@@ -143,6 +143,26 @@ class Conversion(unittest.TestCase):
             self.check_ff("state")
             self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
 
+    @unittest.skipUnless(all(map(shutil.which, ("ffmpeg", "ffprobe", "rubberband"))), "audio tools required")
+    def test_nonlinear_warp_places_loop_offsets_on_the_stretched_file(self):
+        tone(self.source_project / "source.wav", 2)
+        warp = '''<IsWarped Value="true"/><PitchCoarse Value="3"/><PitchFine Value="4"/>
+          <WarpMarkers><WarpMarker BeatTime="0" SecTime="0"/>
+          <WarpMarker BeatTime="2" SecTime="0.25"/>
+          <WarpMarker BeatTime="4" SecTime="2"/></WarpMarkers>'''
+        loop = '<StartRelative Value="0.5"/><LoopOn Value="true"/>'
+        clips = audio_clip(1, 0, 1.5, "/old/source.wav", 2, warp, loop)
+        data = self.load(self.convert(track("Audio", 9, clips)))
+        first, second = data["tracks"][0]["clips"]
+        self.assertEqual((first["start"], first["length"], second["start"], second["length"]),
+                         (0, 0.5, 0.5, 1))
+        self.assertEqual((first["audio"]["offset"], second["audio"]["offset"]), (0.25, 0))
+        self.assertEqual(first["audio"]["pitch_cents"], 304)
+        self.assertEqual(first["audio"]["source_tempo"], 120)
+        self.assertAlmostEqual(first["audio"]["seconds"], 2, delta=0.05)
+        if FF:
+            self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
+
     def test_adjacent_arrangement_clips_share_the_same_tick(self):
         clips = midi_clip("175.900728", "253.492067") + midi_clip("253.492067", "257")
         data = self.load(self.convert(track("Midi", 7, clips)))
