@@ -48,6 +48,7 @@ Commands:
   cue         cue commands
   generate    Generate a local audio part as a WAV or clip
   hum         hum commands
+  import      import commands
   input       input commands
   kit         kit commands
   launcher    launcher commands

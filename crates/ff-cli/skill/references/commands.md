@@ -1,5 +1,6 @@
 # Sessions, files and project inspection
 @ project new
+@ import ableton
 @ open
 @ serve
 @ save

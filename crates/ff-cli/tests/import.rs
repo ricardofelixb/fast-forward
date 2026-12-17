@@ -27,11 +27,13 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
     let bin = root.join("installed bin/fast-forward");
     fs::create_dir(bin.parent().unwrap()).unwrap();
     fs::copy(BIN, &bin).unwrap();
-    let wrong = root.join("fast-forward");
+    let wrong_bin = root.join("wrong bin");
+    fs::create_dir(&wrong_bin).unwrap();
+    let wrong = wrong_bin.join("fast-forward");
     fs::write(&wrong, "#!/bin/sh\nexit 42\n").unwrap();
     fs::set_permissions(&wrong, fs::Permissions::from_mode(0o700)).unwrap();
     let path = std::env::join_paths(
-        [root.to_path_buf()]
+        [wrong_bin]
             .into_iter()
             .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
     )
@@ -66,7 +68,11 @@ fn import_uses_embedded_modules_and_its_own_binary_away_from_checkout() {
         "my patches.json",
         "--json",
     ]);
-    assert!(output.status.success(), "{output:?}");
+    assert!(
+        output.status.success(),
+        "{output:?}\n{}",
+        fs::read_to_string(root.join("new projects/My Set.manifest.json")).unwrap_or_default()
+    );
     assert!(output.stderr.is_empty());
     let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(reply["project"], "new projects/My Set.ffp");

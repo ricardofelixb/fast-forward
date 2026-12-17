@@ -2679,6 +2679,94 @@ exit_code: 0
       "undoable": false
     },
     {
+      "example": "fast-forward import ableton set.als --out converted",
+      "group": "import",
+      "kind": "session",
+      "name": "import ableton",
+      "needs_app": false,
+      "params": [
+        {
+          "default": null,
+          "help": "Ableton Live 11 .als file",
+          "max": null,
+          "min": null,
+          "name": "set",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Directory for the new project and conversion manifest",
+          "max": null,
+          "min": null,
+          "name": "out",
+          "required": true,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Output basename; defaults to the set's filename stem",
+          "max": null,
+          "min": null,
+          "name": "name",
+          "required": false,
+          "type": "text",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Live project root; defaults to the set's parent directory",
+          "max": null,
+          "min": null,
+          "name": "project-dir",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "Additional media search root; repeat to add more",
+          "max": null,
+          "min": null,
+          "name": "search-dir",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "JSON mapping Live MIDI track IDs to local patch references",
+          "max": null,
+          "min": null,
+          "name": "patch-map",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        },
+        {
+          "default": null,
+          "help": "JSON calibration rules for native patch automation",
+          "max": null,
+          "min": null,
+          "name": "automation-map",
+          "required": false,
+          "type": "file_path",
+          "unit": null,
+          "values": null
+        }
+      ],
+      "summary": "Convert a Live 11 arrangement to a new project without a session",
+      "undoable": false
+    },
+    {
       "example": "fast-forward input list --json",
       "group": "input",
       "kind": "query",

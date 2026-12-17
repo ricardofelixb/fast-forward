@@ -117,10 +117,19 @@ pub enum Argument {
     Positional,
     /// A named flag, with a metavar for its value.
     Flag(&'static str),
+    /// A named flag that can be passed more than once; an array on the wire.
+    RepeatFlag(&'static str),
     /// A named switch that takes no value on the command line.
     Switch,
     /// All remaining positional values; an array on the wire.
     Rest,
+}
+
+impl Argument {
+    /// Whether this argument takes a list of values on the wire.
+    pub fn is_list(self) -> bool {
+        matches!(self, Self::Rest | Self::RepeatFlag(_))
+    }
 }
 
 /// Scalar values understood by the registry.
@@ -1124,6 +1133,15 @@ commands! {
         path: Option<String> => param("path", ParamType::FilePath, false, None, Positional, "Store models in this existing directory"),
         reset: bool => param("reset", OnOff, false, Some("off"), Argument::Switch, "Use the default cache directory again"),
     } => "generate models-dir", Session, "Show, set or reset the local audio generation models directory", "fast-forward generate models-dir";
+    ImportAbleton {
+        set: String => param("set", ParamType::FilePath, true, None, Positional, "Ableton Live 11 .als file"),
+        out: String => param("out", ParamType::FilePath, true, None, Flag("DIR"), "Directory for the new project and conversion manifest"),
+        name: Option<String> => param("name", Text, false, None, Flag("NAME"), "Output basename; defaults to the set's filename stem"),
+        project_dir: Option<String> => param("project-dir", ParamType::FilePath, false, None, Flag("DIR"), "Live project root; defaults to the set's parent directory"),
+        search_dirs: Option<Vec<String>> => param("search-dir", ParamType::FilePath, false, None, Argument::RepeatFlag("DIR"), "Additional media search root; repeat to add more"),
+        patch_map: Option<String> => param("patch-map", ParamType::FilePath, false, None, Flag("FILE"), "JSON mapping Live MIDI track IDs to local patch references"),
+        automation_map: Option<String> => param("automation-map", ParamType::FilePath, false, None, Flag("FILE"), "JSON calibration rules for native patch automation"),
+    } => "import ableton", Session, "Convert a Live 11 arrangement to a new project without a session", "fast-forward import ableton set.als --out converted";
     LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
     LauncherRemove => "launcher remove", Session, "Remove Fast Forward from the app launcher", "fast-forward launcher remove";
     ControllerSetup { print: bool => param("print", OnOff, false, Some("off"), Argument::Switch, "Print the udev rule without installing it") }
@@ -1289,7 +1307,13 @@ impl Command {
                 let param = spec
                     .params
                     .iter()
-                    .find(|p| p.name == key && matches!(p.argument, Flag(_) | Argument::Switch))
+                    .find(|p| {
+                        p.name == key
+                            && matches!(
+                                p.argument,
+                                Flag(_) | Argument::RepeatFlag(_) | Argument::Switch
+                            )
+                    })
                     .ok_or_else(|| spec.arg_error(&format!("unknown flag --{key}")))?;
                 let value = if param.argument == Argument::Switch {
                     if inline.is_some() {
@@ -1303,7 +1327,14 @@ impl Command {
                             .ok_or_else(|| spec.arg_error(&format!("missing value for --{key}")))?,
                     )
                 };
-                if values.insert(param.name.into(), value).is_some() {
+                if param.argument.is_list() {
+                    values
+                        .entry(param.name)
+                        .or_insert_with(|| Value::Array(Vec::new()))
+                        .as_array_mut()
+                        .expect("repeat flags are stored as arrays")
+                        .push(value);
+                } else if values.insert(param.name.into(), value).is_some() {
                     return Err(spec.arg_error(&format!("duplicate flag --{key}")));
                 }
             } else if let Some(param) = positionals.next() {
@@ -1760,6 +1791,7 @@ impl Command {
             | Self::Generate { .. }
             | Self::GenerateModels
             | Self::GenerateModelsDir { .. }
+            | Self::ImportAbleton { .. }
             | Self::LauncherInstall
             | Self::LauncherRemove
             | Self::ControllerSetup { .. }
@@ -1987,7 +2019,7 @@ impl CommandSpec {
 
 impl ParamSpec {
     fn parse(&self, input: Value) -> Result<Value, CommandError> {
-        if self.argument == Rest {
+        if self.argument.is_list() {
             if let Value::Array(items) = input
                 && (!items.is_empty() || !self.required)
             {

@@ -122,6 +122,10 @@ fn arg(param: &ParamSpec) -> Arg {
     }
     match param.argument {
         Argument::Flag(label) => arg.long(param.name).value_name(label),
+        Argument::RepeatFlag(label) => arg
+            .long(param.name)
+            .value_name(label)
+            .action(ArgAction::Append),
         Argument::Switch => arg.long(param.name).action(ArgAction::SetTrue),
         Argument::Rest => arg.num_args(1..),
         Argument::Positional => arg.value_name(value_label(param)),
@@ -162,6 +166,7 @@ pub(crate) fn parse_line(line: &str) -> Result<ff_engine::Request> {
         Operation::Generate { .. }
             | Operation::GenerateModels
             | Operation::GenerateModelsDir { .. }
+            | Operation::ImportAbleton { .. }
             | Operation::ControllerSetup { .. }
             | Operation::ControllerStatus
     ) {
@@ -198,7 +203,7 @@ pub(crate) fn operation(matches: &ArgMatches) -> Result<Operation> {
         if param.argument == Argument::Switch {
             values.insert(param.name.into(), Value::Bool(args.get_flag(param.name)));
         } else if let Some(mut items) = args.get_many::<String>(param.name) {
-            let value = if param.argument == Argument::Rest {
+            let value = if param.argument.is_list() {
                 items.cloned().map(Value::from).collect()
             } else {
                 Value::from(

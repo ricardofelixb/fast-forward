@@ -91,6 +91,7 @@ fast-forward generate models-dir [path] [--reset]   Show, set or reset the local
 fast-forward hum enable   Monitor hummed notes from the armed track's assigned input
 fast-forward hum disable   Stop listening for hummed notes without closing the input
 fast-forward hum status   Show the live hum route and dropped evidence
+fast-forward import ableton <set> --out DIR [--name NAME] [--project-dir DIR] [--search-dir DIR]... [--patch-map FILE] [--automation-map FILE]   Convert a Live 11 arrangement to a new project without a session
 fast-forward input list   List concrete audio inputs
 fast-forward input select <device_id>   Capture from one pinned audio input
 fast-forward input off   Stop capturing audio input
