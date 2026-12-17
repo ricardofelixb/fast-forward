@@ -113,6 +113,25 @@ class Mix(unittest.TestCase):
             self.assertAlmostEqual(values["i1.band1.q"], 1.5)
             self.assertAlmostEqual(values["i3.band1.frequency"], 440 * math.sqrt(2), delta=1)
 
+    def test_eq_output_gain_combines_with_the_existing_fader_lane(self):
+        group = track("Group", 5, "", chain=devices(f'<Eq8 Id="9">{control("GlobalGain", 0, 80)}</Eq8>'),
+                      envelopes=envelopes(envelope(80, event(0, 0), event(2, -3))))
+        child = track("Midi", 6, "", group="5", mixer=control("Volume", 0.5, 70),
+                      chain=devices(f'<Eq8 Id="1">{control("GlobalGain", -5.8125, 60)}</Eq8>',
+                                    f'<Eq8 Id="2"><On Value="false"/>{control("GlobalGain", -12, 61)}</Eq8>'),
+                      envelopes=envelopes(envelope(70, event(0, 0.5), event(2, 1))))
+        strip, = self.load(self.convert(group + child))["tracks"]
+        self.assertAlmostEqual(strip["volume_db"], 20 * math.log10(0.5) - 5.8125)
+        lane, = [lane for lane in strip["automation"] if lane["target"] == "volume"]
+        self.assertAlmostEqual(lane["points"][0]["value"], strip["volume_db"])
+        self.assertAlmostEqual(lane["points"][-1]["value"], -5.8125 - 3)
+        row = next(row for row in self.report()["automation"]["envelopes"] if row["automation_target_id"] == "80")
+        self.assertEqual(row["destinations"], [{"owner": "t1", "target": "volume"}])
+        if FF:
+            cli = self.check_ff("automation", "list", "t1", "--at", "1")
+            lane, = cli["tracks"][0]["lanes"]
+            self.assertAlmostEqual(lane["value"], 20 * math.log10(0.75) - 5.8125 - 1.5, delta=0.05)
+
 
 if __name__ == "__main__":
     unittest.main()
