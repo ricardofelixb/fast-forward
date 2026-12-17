@@ -8,6 +8,7 @@ from math import ceil, floor, isfinite, log
 
 INITIAL_TIME = Decimal(-63072000)
 CURVE_KEYS = tuple(f"CurveControl{i}{axis}" for i in (1, 2) for axis in "XY")
+MAX_FIT_DEPTH = 13  # At most 8191 additional points per interval between anchors.
 
 
 def numeric(value):
@@ -109,7 +110,7 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, kn
     """Fit the target interpolator with editable points at unique nonnegative ticks."""
     low, high = bounds
     facts = dict(quantized_times=0, tick_collisions=0, jumps=0, jumps_at_start=0, sampled_points=0,
-                 clipped=False, tolerance=tolerance,
+                 sampling_limited_segments=0, clipped=False, tolerance=tolerance,
                  error_unit="log_ratio" if exponential else "target_unit")
 
     def at(time, before=False):
@@ -149,13 +150,12 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, kn
             if tick not in anchors:
                 anchors[tick] = at(beat(tick))
                 facts["sampled_points"] += 1
-                if facts["sampled_points"] > 8192:
-                    raise ValueError("automation needs more than 8192 additional sample points")
 
     metric = log if exponential else float
     points = sorted(anchors.items())
 
-    def fit(a, left, b, right):
+    def fit(a, left, b, right, remaining):
+        nonlocal limited
         span = b - a
         if span <= 1:
             return
@@ -164,17 +164,20 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, kn
         l, r = metric(left), metric(right)
         values = {t: at(beat(t)) for t in probes}
         if any(abs(metric(y) - lerp(l, r, (t - a) / span)) > tolerance for t, y in values.items()):
-            if facts["sampled_points"] >= 8192:
-                raise ValueError("automation needs more than 8192 additional sample points")
+            if not remaining:
+                limited = True
+                return
             facts["sampled_points"] += 1
             tick = a + span // 2
             y = values[tick]
-            yield from fit(a, left, tick, y)
+            yield from fit(a, left, tick, y, remaining - 1)
             yield tick, y
-            yield from fit(tick, y, b, right)
+            yield from fit(tick, y, b, right, remaining - 1)
 
     lane = [points[0]]
     for (a, left), (b, right) in zip(points, points[1:]):
-        lane.extend(fit(a, left, b, right))
+        limited = False
+        lane.extend(fit(a, left, b, right, MAX_FIT_DEPTH))
+        facts["sampling_limited_segments"] += limited
         lane.append((b, right))
     return [{"beat": tick / ppq, "value": y} for tick, y in lane], facts

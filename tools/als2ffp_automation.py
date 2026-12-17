@@ -145,6 +145,8 @@ class Automation:
         approximations = list(notes)
         if facts["sampled_points"] or any(s.envelope.curves for s in active):
             approximations.append("sampled curve or scale conversion")
+        if facts["sampling_limited_segments"]:
+            approximations.append("sampling limit reached before meeting tolerance; timing anchors retained")
         if facts["jumps"] > facts["jumps_at_start"]:
             approximations.append("one-tick transition for a jump")
         if facts["quantized_times"]:
