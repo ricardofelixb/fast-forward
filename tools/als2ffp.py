@@ -284,6 +284,24 @@ class Arrangement:
         self.next_id = dict(track=1, clip=1, note=1, **{"return": 1})
         self.report = {"status": "failed", "tracks": [], "issues": []}
 
+    def assign_patches(self, project, data):
+        if not self.args.patch_map:
+            return
+        mapping = json.loads(self.args.patch_map.read_text(encoding="utf-8"))
+        if not isinstance(mapping, dict) or any(not isinstance(v, str) or not v.strip() for v in mapping.values()):
+            raise ValueError("patch map must be a JSON object from Live track IDs to patch references")
+        notes = {t["id"] for t in data["tracks"] if t["kind"] == "notes"}
+        for row in self.report["tracks"]:
+            source, track = row["source_track_id"], row["track_id"]
+            if track in notes and source in mapping:
+                patch = mapping.pop(source)
+                run(os.environ.get("FAST_FORWARD", "fast-forward"), "-p", project, "track", "patch", "--", track, patch)
+                self.issue("substituted", source, f"assigned local patch {patch}")
+            elif track in notes:
+                self.issue("unsupported", source, "unassigned instrument; notes use a silent patch")
+        if mapping:
+            raise ValueError(f"patch map IDs are not Live MIDI tracks: {', '.join(sorted(mapping))}")
+
     def issue(self, category, track, detail, clip=None):
         row = {"category": category, "source_track_id": track, "detail": detail}
         if clip is not None:
@@ -465,7 +483,8 @@ class Arrangement:
             volume, pan, muted, automation = self.mix(source_id, levels)
             if not audio:
                 patches = [{"name": SILENT, "blocks": [], "cables": []}]
-                self.issue("unsupported", source_id, "unassigned instrument; notes use a silent patch")
+                if not self.args.patch_map:
+                    self.issue("unsupported", source_id, "unassigned instrument; notes use a silent patch")
             tracks.append({"id": track_id, "name": val(track, "Name/EffectiveName", track_id),
                            "kind": "audio" if audio else "notes", "volume_db": volume, "pan": pan,
                            "muted": muted, "soloed": val(track, "DeviceChain/Mixer/SoloSink") == "true",
@@ -486,7 +505,8 @@ def main():
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("name")
     parser.add_argument("search_dirs", type=Path, nargs="*")
-    args = parser.parse_args()
+    parser.add_argument("--patch-map", type=Path, help="local JSON mapping Live MIDI track IDs to FF patch references")
+    args = parser.parse_intermixed_args()
     if args.name in ("", ".", "..") or any(c in args.name for c in "/\\\0"):
         parser.error("NAME must be a single filename component")
     project = args.out_dir / f"{args.name}.ffp"
@@ -501,7 +521,9 @@ def main():
             arrangement = Arrangement(args, stage)
             try:
                 data = arrangement.project(load_set(args.set))
-                write_json(stage / project.name, data)
+                staged = stage / project.name
+                write_json(staged, data)
+                arrangement.assign_patches(staged, data)
                 arrangement.media.publish(project, data)
                 arrangement.report["status"] = "converted"
             except errors as error:
