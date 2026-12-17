@@ -218,6 +218,15 @@ class Conversion(unittest.TestCase):
         self.assertIn("note cannot be represented on the Fast Forward grid", issues)
         self.assertIn("clip envelopes", issues)
 
+    def test_incomplete_live_set_reports_why_it_cannot_convert(self):
+        self.source.write_text('<Ableton MinorVersion="11.0_1"><LiveSet/></Ableton>')
+        result = subprocess.run([sys.executable, CONVERTER, self.source, self.source_project,
+                                 self.output, "example"], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.project.exists())
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertIn("missing MasterTrack", self.manifest()["issues"][0]["detail"])
+
     def test_sub_tick_source_overlap_fails_without_publishing_project(self):
         result = self.convert(track("Midi", 7, midi_clip(0, 1) + midi_clip("0.9999", 2)))
         self.assertNotEqual(result.returncode, 0)
