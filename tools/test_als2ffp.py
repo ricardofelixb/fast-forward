@@ -30,11 +30,11 @@ def audio_clip(clip_id, start, end, file, seconds, options="", loop="", relative
       </SampleRef></AudioClip>'''
 
 
-def tone(path, seconds, hz=220):
+def tone(path, seconds, hz=220, onset=0):
     path.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(path), "wb") as wav:
         wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
-        wav.writeframes(b"".join(struct.pack("<h", int(5000 * math.sin(i * hz * math.tau / 8000)))
+        wav.writeframes(b"".join(struct.pack("<h", int(5000 * math.sin(i * hz * math.tau / 8000)) if i >= onset * 8000 else 0)
                                  for i in range(int(seconds * 8000))))
 
 
@@ -170,6 +170,23 @@ class Conversion(unittest.TestCase):
         self.assertTrue({("adjusted", "20"), ("missing", "55"), ("missing", "56"), ("missing", "57")} <= events)
         if FF:
             self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
+
+    @unittest.skipUnless(FF and shutil.which("ffmpeg") and shutil.which("ffprobe"), "CLI and FFmpeg required")
+    def test_unwarped_transpose_changes_speed_and_source_coordinates(self):
+        tone(self.source_project / "late.wav", 2, onset=1.5)
+        pitch = '<PitchCoarse Value="12"/>'
+        clip = audio_clip(1, 0, 2, "/old/late.wav", 2, pitch)
+        loop = '<StartRelative Value="0.5"/><LoopOn Value="true"/>'
+        clip += audio_clip(2, 2, 4, "/old/late.wav", 2, pitch, loop)
+        clips = self.load(self.convert(track("Audio", 9, clip)))["tracks"][0]["clips"]
+        self.assertTrue(self.check_ff("measure", "--to", "1.25", "--tail", "0")["silent"])
+        loud = self.check_ff("measure", "--from", "1.55", "--to", "2", "--tail", "0")
+        self.assertFalse(loud["silent"])
+        self.assertAlmostEqual(loud["centroid_hz"], 440, delta=50)
+        self.assertAlmostEqual(clips[0]["audio"]["seconds"], 1, delta=0.001)
+        self.assertEqual(clips[0]["audio"]["pitch_cents"], 0)
+        self.assertEqual([(c["start"], c["length"], c["audio"]["offset"]) for c in clips[1:]],
+                         [(2, 0.5, 0.25), (2.5, 1, 0), (3.5, 0.5, 0)])
 
     @unittest.skipUnless(all(map(shutil.which, ("ffmpeg", "ffprobe", "rubberband"))), "audio tools required")
     def test_nonlinear_warp_places_loop_offsets_on_the_stretched_file(self):
