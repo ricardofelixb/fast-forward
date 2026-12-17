@@ -2,11 +2,15 @@
 import gzip
 import json
 import os
+import math
 from pathlib import Path
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 
 
 CONVERTER = Path(os.environ.get("ALS2FFP", Path(__file__).with_name("als2ffp.py")))
@@ -16,6 +20,22 @@ FF = os.environ.get("FAST_FORWARD")
 def midi_clip(start, end, body="", loop=""):
     return f'''<MidiClip><CurrentStart Value="{start}"/><CurrentEnd Value="{end}"/>
       <Loop><LoopStart Value="0"/><LoopEnd Value="128"/>{loop}</Loop>{body}</MidiClip>'''
+
+
+def audio_clip(clip_id, start, end, file, seconds, options="", loop="", relative=""):
+    return f'''<AudioClip Id="{clip_id}"><CurrentStart Value="{start}"/><CurrentEnd Value="{end}"/>
+      <Loop><LoopStart Value="0"/><LoopEnd Value="1"/>{loop}</Loop>{options}
+      <SampleRef><FileRef><Path Value="{file}"/><RelativePath Value="{relative}"/></FileRef>
+      <DefaultDuration Value="{int(seconds * 8000)}"/><DefaultSampleRate Value="8000"/>
+      </SampleRef></AudioClip>'''
+
+
+def tone(path, seconds, hz=220):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        wav.writeframes(b"".join(struct.pack("<h", int(5000 * math.sin(i * hz * math.tau / 8000)))
+                                 for i in range(int(seconds * 8000))))
 
 
 def track(kind, track_id, clips, mixer="", chain="", group="-1", envelopes=""):
@@ -34,6 +54,8 @@ class Conversion(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
         self.source = self.root / "input.als"
+        self.source_project = self.root / "source-project"
+        self.source_project.mkdir()
         self.output = self.root / "output"
         self.project = self.output / "example.ffp"
 
@@ -42,7 +64,7 @@ class Conversion(unittest.TestCase):
           <MasterTrack><DeviceChain><Mixer><Volume><Manual Value="1"/></Volume>
           <Tempo><Manual Value="120"/></Tempo></Mixer></DeviceChain></MasterTrack>
           <Transport/><Tracks>{tracks}</Tracks></LiveSet></Ableton>'''.encode()))
-        return subprocess.run([sys.executable, CONVERTER, self.source, self.root,
+        return subprocess.run([sys.executable, CONVERTER, self.source, self.source_project,
                                self.output, "example", *args], capture_output=True, text=True)
 
     def load(self, result):
@@ -95,6 +117,31 @@ class Conversion(unittest.TestCase):
                             for i in self.manifest()["issues"]))
         if FF:
             self.check_ff("state")
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_media_resolution_refuses_short_and_ambiguous_candidates(self):
+        samples = self.root / "samples"
+        tone(samples / "Two  Words.wav", 2)
+        tone(samples / "Wrong Length.wav", 0.25)
+        tone(samples / "a" / "duplicate.wav", 1)
+        tone(samples / "b" / "duplicate.wav", 1)
+        tone(samples / "replacement.wav", 1)
+        clips = audio_clip(1, 0, 1, "/old/Two Words.wav", 2,
+                           '<SampleVolume Value="0.5"/>', '<StartRelative Value="0.75"/>')
+        clips += audio_clip(2, 1, 2, "/old/Wrong Length.m4a", 4)
+        clips += audio_clip(3, 2, 3, "/old/duplicate.wav", 1)
+        clips += audio_clip(4, 3, 4, "/old/replacement.m4a", 1)
+        data = self.load(self.convert(track("Audio", 9, clips), str(samples)))
+        first, second = data["tracks"][0]["clips"]
+        self.assertEqual((first["start"], first["audio"]["offset"], first["audio"]["seconds"]), (0, 0.75, 2))
+        self.assertAlmostEqual(first["audio"]["gain_db"], -6.0206, places=4)
+        self.assertEqual(second["start"], 3)
+        events = {(i["category"], i.get("source_clip_id")) for i in self.manifest()["issues"]
+                  if i["source_track_id"] == "9"}
+        self.assertTrue({("missing", "2"), ("ambiguous", "3"), ("substituted", "4")} <= events)
+        if FF:
+            self.check_ff("state")
+            self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
 
     def test_adjacent_arrangement_clips_share_the_same_tick(self):
         clips = midi_clip("175.900728", "253.492067") + midi_clip("253.492067", "257")
