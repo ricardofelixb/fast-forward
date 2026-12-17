@@ -163,6 +163,22 @@ class Conversion(unittest.TestCase):
         if FF:
             self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
 
+    @unittest.skipUnless(FF, "set FAST_FORWARD to the current CLI")
+    def test_external_patch_map_assigns_only_the_requested_source_track(self):
+        patch_map = self.root / "patches.json"
+        patch_map.write_text('{"7": "factory:sub-bass"}')
+        body = '''<Notes><KeyTracks><KeyTrack><MidiKey Value="48"/><Notes>
+          <MidiNoteEvent Time="0" Duration="1" Velocity="100" IsEnabled="true"/>
+          </Notes></KeyTrack></KeyTracks></Notes>'''
+        clips = midi_clip(0, 2, body)
+        result = self.convert(track("Midi", 9, clips) + track("Midi", 7, clips),
+                              "--patch-map", str(patch_map))
+        self.load(result)
+        self.assertTrue(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
+        self.assertFalse(self.check_ff("measure", "--track", "t2", "--to", "1")["silent"])
+        self.assertTrue(any(i["source_track_id"] == "7" and i["category"] == "substituted"
+                            for i in self.manifest()["issues"]))
+
     def test_adjacent_arrangement_clips_share_the_same_tick(self):
         clips = midi_clip("175.900728", "253.492067") + midi_clip("253.492067", "257")
         data = self.load(self.convert(track("Midi", 7, clips)))
