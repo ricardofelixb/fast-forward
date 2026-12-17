@@ -81,6 +81,26 @@ fn level_lane_changes_wav_and_measurement_on_disk_and_in_a_session() {
         ok(dir, args);
     }
 
+    let discovered: Value = serde_json::from_slice(&ok(
+        dir,
+        &["automation", "targets", "t1", "--all", "--json"],
+    ))
+    .unwrap();
+    assert!(
+        discovered["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["target"] != "hold")
+    );
+    assert_eq!(
+        error(
+            dir,
+            &["automation", "set", "t1", "hold", "0", "1", "--json"]
+        )["code"],
+        "unknown_target"
+    );
+
     let server = Server::bind(&dir.join("fast-forward/ff.sock")).unwrap();
     let session = Session::start_with_input(Some(song), true, no_input::NoInput).unwrap();
     let running = thread::spawn(move || server.run(&session).expect("serve fixture session"));

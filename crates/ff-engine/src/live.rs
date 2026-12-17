@@ -408,9 +408,11 @@ impl LiveEngine {
                 if playing && offset != 0 {
                     self.state.mixer.schedule_live(|beat| clock.frame_at(beat));
                 }
+                let time = self.state.transport.block_time(self.state.transport.frame);
                 *frame = self.state.mixer.next_live_frame_at(
                     self.state.transport.project_frame(),
-                    self.state.transport.block_time(self.state.transport.frame),
+                    time,
+                    |beat| clock.frame_at(beat) <= time.frame as f64,
                 );
                 self.trim_audition(frame);
                 self.state.transport.advance();

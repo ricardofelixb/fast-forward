@@ -837,6 +837,37 @@ fn skill_mix_automation_rides_follow_section_density() {
 }
 
 #[test]
+fn skill_mix_automation_holds_a_native_note_without_changing_its_length() {
+    let replies = run_mix_automation_example("hold-a-synth-note").unwrap();
+    let report = |suffix: &str| {
+        serde_json::from_str::<Value>(&replies[&format!("fast-forward -p song.ffp {suffix}")])
+            .unwrap()
+    };
+    let targets = report("automation targets t1 --json");
+    let hold = targets["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["target"] == "hold")
+        .expect("hold is discoverable");
+    assert_eq!(hold["scale"], "step");
+    assert_eq!(hold["stepped"], true);
+    assert_eq!(hold["base"], 0.0);
+    assert_eq!(hold["min"], 0.0);
+    assert_eq!(hold["max"], 1.0);
+    for (beat, value) in [(0, 0.0), (2, 1.0), (3, 0.0)] {
+        let listed = report(&format!(
+            "automation list t1 --target hold --at {beat} --json"
+        ));
+        assert_eq!(listed["tracks"][0]["lanes"][0]["value"], value);
+    }
+    let held = report("measure --track t1 --from 2 --to 2.5 --tail 0 --json");
+    let disabled = report("measure --track t1 --from 2 --to 2.5 --tail 0.01 --json");
+    assert!(held["rms_dbfs"].as_f64().unwrap() > -45.0);
+    assert!(disabled["rms_dbfs"].is_null(), "{disabled}");
+}
+
+#[test]
 fn skill_mix_automation_throws_the_delay_before_the_change() {
     let replies = run_mix_automation_example("delay-throw").unwrap();
     let overview: Value =

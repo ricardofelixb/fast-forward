@@ -59,6 +59,125 @@ fn scheduled_kit_matches_offline_when_one_pad_steals_voices() {
 }
 
 #[test]
+fn hold_matches_offline_during_retriggers_and_envelope_automation() {
+    let mut doc = Document::new(Project::new("hold"));
+    edit(&mut doc, "track add", &["keys"]);
+    edit(&mut doc, "tempo set", &["123"]);
+    for index in 0..19 {
+        let start = (f64::from(index) / 32.0).to_string();
+        edit(&mut doc, "note add", &["t1", "C4", &start, "0.25"]);
+    }
+    for (target, beat, value) in [
+        ("hold", "0.125", "1"),
+        ("hold", "2", "0"),
+        ("env1.decay", "0.75", "0.125"),
+        ("env1.decay", "1.75", "0.5"),
+        ("env1.sustain", "0.75", "0.8"),
+        ("env1.sustain", "1.75", "0.2"),
+    ] {
+        edit(&mut doc, "automation set", &["t1", target, beat, value]);
+    }
+    let mut control = Document::new(doc.project().clone());
+    edit(
+        &mut control,
+        "automation enable",
+        &["t1", "env1.sustain", "off"],
+    );
+    edit(
+        &mut control,
+        "automation enable",
+        &["t1", "env1.decay", "off"],
+    );
+    let mut unchanged = ff_dsp::Mixer::new(control.project());
+    let mut offline = ff_dsp::Mixer::new(doc.project());
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Play);
+    let (mut actual, mut expected, mut base) = ([0.0; 512], [0.0; 512], [0.0; 512]);
+    let mut changed_while_held = false;
+    for block in 0..260 {
+        live.process(&mut actual);
+        offline.process(&mut expected);
+        unchanged.process(&mut base);
+        assert_eq!(
+            actual.map(f32::to_bits),
+            expected.map(f32::to_bits),
+            "block {block}"
+        );
+        if (100..170).contains(&block) {
+            assert!(!silent(&actual), "retriggered voices vanished under hold");
+            changed_while_held |= actual.map(f32::to_bits) != base.map(f32::to_bits);
+        }
+    }
+    assert!(
+        changed_while_held,
+        "decay and sustain still apply after note-off"
+    );
+    assert!(silent(&actual), "every retrigger released at pedal-up");
+}
+
+#[test]
+fn hold_edge_at_note_off_uses_the_seek_anchored_clock() {
+    let mut doc = Document::new(Project::new("hold"));
+    edit(&mut doc, "track add", &["keys"]);
+    edit(&mut doc, "tempo set", &["123"]);
+    edit(&mut doc, "note add", &["t1", "C4", "0.25", "0.75"]);
+    edit(&mut doc, "automation set", &["t1", "hold", "1", "1"]);
+    let (mut live, mut input) = engine::new(doc.project(), 48_000);
+    input.transport(TransportCommand::Seek(Ticks::ONE));
+    input.transport(TransportCommand::Play);
+    let mut block = [0.0; 512];
+    for _ in 0..140 {
+        live.process(&mut block);
+    }
+    assert!(
+        !silent(&block),
+        "the pedal and note-off share a beat after a fractional seek"
+    );
+}
+
+#[test]
+fn held_scheduled_voice_releases_on_stop_seek_loop_and_lane_disable() {
+    for boundary in ["stop", "seek", "wrap", "disable"] {
+        let mut doc = Document::new(Project::new("hold"));
+        edit(&mut doc, "track add", &["keys"]);
+        edit(&mut doc, "note add", &["t1", "C4", "1", "0.25"]);
+        edit(&mut doc, "automation set", &["t1", "hold", "0", "1"]);
+        if boundary == "wrap" {
+            edit(&mut doc, "loop set", &["0", "2"]);
+            edit(&mut doc, "loop on", &[]);
+        }
+        let (mut live, mut input) = engine::new(doc.project(), 48_000);
+        input.transport(TransportCommand::Play);
+        let mut block = [0.0; 512];
+        for _ in 0..150 {
+            live.process(&mut block);
+        }
+        assert!(!silent(&block), "initial note was not held: {boundary}");
+        match boundary {
+            "stop" => input.transport(TransportCommand::Stop),
+            "seek" => input.transport(TransportCommand::Seek(Ticks::BAR)),
+            "disable" => {
+                edit(&mut doc, "automation enable", &["t1", "hold", "off"]);
+                input.update(doc.project());
+            }
+            "wrap" => {}
+            _ => unreachable!(),
+        }
+        for _ in 0..110 {
+            live.process(&mut block);
+        }
+        assert!(silent(&block), "held voice survived {boundary}");
+        if boundary == "wrap" {
+            assert!(input.status().position < 1.0);
+            for _ in 0..88 {
+                live.process(&mut block);
+            }
+            assert!(!silent(&block), "hold should work again on the next pass");
+        }
+    }
+}
+
+#[test]
 fn kit_key_off_leaves_other_sources_at_the_same_play_pitch() {
     let mut document = kit();
     edit(&mut document, "note add", &["t1", "40", "0", "8"]);

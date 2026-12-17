@@ -587,6 +587,7 @@ impl Render {
             start,
             self.mixer.frame_time(start, true),
             start >= self.limit,
+            self.mixer.offline_hold_due(start),
         )?;
         let pending = self.required_quiet != 0
             && self.mixer.frame > self.quiet_start
