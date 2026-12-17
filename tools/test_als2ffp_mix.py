@@ -4,8 +4,10 @@ import json
 import math
 import unittest
 import wave
+from xml.etree import ElementTree as ET
 
 import test_als2ffp as fixture
+from als2ffp_automation import Automation
 from test_als2ffp import FF, midi_clip, track
 from test_als2ffp_automation import control, devices, envelope, envelopes, event
 
@@ -132,6 +134,19 @@ class Mix(unittest.TestCase):
             cli = self.check_ff("automation", "list", "t1", "--at", "1")
             lane, = cli["tracks"][0]["lanes"]
             self.assertAlmostEqual(lane["value"], 20 * math.log10(0.75) - 5.8125 - 1.5, delta=0.05)
+
+    def test_shared_group_ancestry_stops_at_the_actual_audio_output(self):
+        def route(target):
+            return f'<AudioOutputRouting><Target Value="{target}"/></AudioOutputRouting>'
+
+        group = track("Group", 5, "")
+        inner = track("Group", 6, "", group="5", chain=route("AudioOut/Master"))
+        routed = track("Audio", 7, "", group="6", chain=route("AudioOut/GroupTrack"))
+        direct = track("Audio", 8, "", group="5", chain=route("AudioOut/Master"))
+        sources = ET.fromstring(f"<LiveSet><Tracks>{group}{inner}{routed}{direct}</Tracks></LiveSet>")
+        converter = Automation(sources, {"tracks": []}, {"tracks": [], "issues": []}, None, 960)
+        routes = {source.id: [strip.id for strip in converter.ancestry(source)] for source in converter.sources}
+        self.assertEqual(routes, {"5": ["5"], "6": ["6"], "7": ["7", "6"], "8": ["8"]})
 
     def test_device_bypass_uses_playback_state_for_bands_and_output_gain(self):
         def eq(device, target, on, gain):
