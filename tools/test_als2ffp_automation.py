@@ -169,6 +169,29 @@ class Automation(unittest.TestCase):
             rows = self.check_ff("automation", "list", "t1", "--at", str(tick / 960))["tracks"][0]["lanes"]
             self.assertAlmostEqual(rows[0]["value"], level, delta=0.001)
 
+    @unittest.skipUnless(FF, "FAST_FORWARD required to validate native targets")
+    def test_calibration_accepts_plateau_at_upper_anchor_but_not_outside(self):
+        plugin = f'<PluginDevice Id="5">{control("Sustain", 0, 41)}{control("Decay", 0, 42)}</PluginDevice>'
+        automation = envelopes(
+            envelope(41, event(0, 0.8), event(0.11, 0.8), event(1.11, 0.4)),
+            envelope(42, event(0, 0.8), event(1, 0.800001)),
+        )
+        source = track("Midi", 7, "", chain=devices(plugin), envelopes=automation)
+        mapping = self.root / "controls.json"
+        mapping.write_text(json.dumps([
+            {"source_track_id": "7", "source_device_id": "5", "source_parameter_name": name,
+             "target": target, "calibration": [[0, 0.01], [0.8, 0.8]]}
+            for name, target in [("Sustain", "env1.sustain"), ("Decay", "env1.decay")]
+        ]))
+        self.load(self.convert(source, "--automation-map", str(mapping), *self.patch_options()))
+        for beat, expected in [(0.05, 0.8), (0.61, 0.6025), (2, 0.405)]:
+            lanes = self.check_ff("automation", "list", "t1", "--at", str(beat))["tracks"][0]["lanes"]
+            self.assertEqual([lane["target"] for lane in lanes], ["env1.sustain"])
+            self.assertAlmostEqual(lanes[0]["value"], expected, delta=0.001)
+        unmapped, = [row for row in self.manifest()["envelopes"] if row["status"] == "unmapped"]
+        self.assertEqual(unmapped["parameter_name"], "Decay")
+        self.assertEqual(unmapped["reason"], "source value outside calibration anchors; no extrapolation")
+
     def patch_options(self):
         mapping = self.root / "patches.json"
         mapping.write_text(json.dumps({"7": "init"}))
