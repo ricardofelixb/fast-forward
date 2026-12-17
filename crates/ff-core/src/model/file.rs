@@ -161,8 +161,10 @@ impl Project {
             return Err(FileError::Data("next ID counters must be positive"));
         }
         self.validate_sounds()?;
+        for owner in self.control_owners() {
+            self.validate_automation(owner)?;
+        }
         for track in &self.tracks {
-            self.validate_automation(track)?;
             self.validate_inserts(track)?;
         }
         let (mut tracks, mut clips, mut notes) =

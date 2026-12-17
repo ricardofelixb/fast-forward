@@ -23,8 +23,8 @@ mod sounds;
 mod timing;
 mod walk;
 pub use automation::{
-    AutomationParam, AutomationScale, AutomationTarget, EqControl, Lane, Point, split_eq_target,
-    split_param_target,
+    AutomationParam, AutomationScale, AutomationTarget, ControlOwner, EqControl, Lane, Point,
+    block_automation_limit, split_eq_target, split_param_target,
 };
 pub(crate) use clip::valid_audio_path;
 pub use clip::{AudioClip, AudioSwing, Clip, FadeCurve, SwingGrid};
@@ -208,6 +208,7 @@ impl Project {
                 volume_db: 0.0,
                 limiter: true,
                 limiter_gain_db: 0.0,
+                automation: Vec::new(),
                 effects: returns::EffectChain::default(),
             },
             tracks: Vec::new(),
@@ -295,6 +296,7 @@ impl Project {
         mix.master.volume_db = 0.0;
         mix.master.limiter = false;
         mix.master.effects = returns::EffectChain::default();
+        mix.master.automation.clear();
         Ok(mix)
     }
 
@@ -316,9 +318,16 @@ pub struct Master {
     pub limiter_gain_db: f64,
     #[serde(default, skip_serializing_if = "returns::EffectChain::is_empty")]
     effects: returns::EffectChain,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    automation: Vec<Lane>,
 }
 
 impl Master {
+    /// Returns the master's automation lanes.
+    pub fn automation(&self) -> &[Lane] {
+        &self.automation
+    }
+
     /// Returns the effects in signal processing order, before the limiter.
     pub fn effects(&self) -> &[ReturnEffect] {
         self.effects.effects()

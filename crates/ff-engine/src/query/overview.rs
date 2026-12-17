@@ -3,7 +3,7 @@
 use std::{ops::Range, path::Path, sync::Arc};
 
 use anyhow::Result;
-use ff_core::{AutomationScale, Project, Ticks, Track};
+use ff_core::{AutomationScale, ControlOwner, Project, Ticks};
 use ff_dsp::{BarLevels, Render, SAMPLE_RATE};
 use serde::{Deserialize, Serialize};
 
@@ -41,7 +41,7 @@ pub struct Section {
     pub entering: Vec<String>,
     /// Tracks that were active in the previous section but not here.
     pub leaving: Vec<String>,
-    /// Automation on audible tracks in this section.
+    /// Automation on audible tracks, unmuted returns and the master in this section.
     pub automation: Vec<SectionLane>,
 }
 
@@ -72,7 +72,7 @@ pub struct SectionMix {
 /// A lane with a breakpoint or changing value in the section.
 #[derive(Debug, Deserialize, Serialize)]
 pub struct SectionLane {
-    /// Track ID.
+    /// Mixer strip ID: `tN`, `rN` or `master`.
     pub track: String,
     /// Automated control.
     pub target: String,
@@ -183,7 +183,7 @@ pub(super) fn read(
                 },
                 entering,
                 leaving,
-                automation: automation(project, &audible, start, end),
+                automation: automation(project, start, end),
             }
         })
         .collect();
@@ -250,13 +250,18 @@ fn boundaries(mix: &[BarLevels], tracks: &[Vec<BarLevels>]) -> Vec<(Range<usize>
     sections
 }
 
-fn automation(project: &Project, audible: &[&Track], start: f64, end: f64) -> Vec<SectionLane> {
-    audible
-        .iter()
-        .flat_map(|track| {
-            track.automation().iter().filter_map(move |lane| {
+fn automation(project: &Project, start: f64, end: f64) -> Vec<SectionLane> {
+    project
+        .control_owners()
+        .filter(|owner| match owner {
+            ControlOwner::Track(track) => project.audible(track),
+            ControlOwner::Return(ret) => !ret.muted(),
+            ControlOwner::Master(_) => true,
+        })
+        .flat_map(|owner| {
+            owner.lanes().iter().filter_map(move |lane| {
                 let scale = project
-                    .resolve_automation_target(track, lane.target())
+                    .resolve_control(owner, lane.target())
                     .map_or(AutomationScale::Linear, |control| control.scale);
                 let points = lane.points();
                 let first = points.partition_point(|point| point.beat().beats() < start);
@@ -267,7 +272,7 @@ fn automation(project: &Project, audible: &[&Track], start: f64, end: f64) -> Ve
                     || (from_value - to_value).abs()
                         > f64::EPSILON * from_value.abs().max(to_value.abs()))
                 .then(|| SectionLane {
-                    track: track.id().to_owned(),
+                    track: owner.id().to_owned(),
                     target: lane.target().to_owned(),
                     points: last - first,
                     from_value,

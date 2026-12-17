@@ -2,6 +2,8 @@
 
 use std::{path::Path, process::Command};
 
+use ff_core::BlockParamType::{Choice, Modulation, Sample};
+
 use insta_cmd::assert_cmd_snapshot;
 use serde_json::{Value, json};
 use tempfile::tempdir;
@@ -42,21 +44,25 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
     let dir = temp.path();
     setup(dir);
     assert_eq!(
-        query(dir, "automation targets t1"),
-        json!({
-            "track": "t1", "targets": [
-                {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
-                 "scale": "linear", "base": -6.0, "stepped": false, "automated": true},
-                {"target": "filter1.cutoff", "unit": "Hz", "min": 20.0, "max": 20000.0,
-                 "scale": "exponential", "base": 1100.0, "stepped": false, "automated": false}
-            ]
-        })
+        &query(dir, "automation targets t1")["targets"]
+            .as_array()
+            .unwrap()[..2],
+        json!([
+            {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
+             "scale": "linear", "base": -6.0, "stepped": false, "automated": true},
+            {"target": "filter1.cutoff", "unit": "Hz", "min": 20.0, "max": 20000.0,
+             "scale": "exponential", "base": 1100.0, "stepped": false, "automated": false}
+        ])
+        .as_array()
+        .unwrap()
     );
     assert_eq!(
         query(dir, "automation targets t2"),
         json!({
             "track": "t2", "targets": [
                 {"target": "volume", "unit": "dB", "min": -60.0, "max": 6.0,
+                 "scale": "linear", "base": 0.0, "stepped": false, "automated": false},
+                {"target": "pan", "unit": "", "min": -1.0, "max": 1.0,
                  "scale": "linear", "base": 0.0, "stepped": false, "automated": false}
             ]
         })
@@ -65,16 +71,161 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
     run(dir, "block add mypad filter --id earlier");
     run(dir, "track patch t1 mypad");
     let targets = query(dir, "automation targets t1");
-    let targets = targets["targets"].as_array().unwrap();
-    assert_eq!(targets.len(), 3);
-    assert_eq!(targets[1]["target"], "filter1.cutoff");
-    assert_eq!(targets[2]["target"], "earlier.cutoff");
-    assert_eq!(targets[2]["base"], 2000.0);
+    let cutoffs: Vec<_> = targets["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|target| target["target"].as_str().unwrap().ends_with(".cutoff"))
+        .collect();
+    assert_eq!(cutoffs.len(), 2);
+    assert_eq!(cutoffs[0]["target"], "filter1.cutoff");
+    assert_eq!(cutoffs[1]["target"], "earlier.cutoff");
+    assert_eq!(cutoffs[1]["base"], 2000.0);
     assert!(
         String::from_utf8(run(dir, "automation targets t1"))
             .unwrap()
             .contains("earlier.cutoff")
     );
+}
+
+#[test]
+fn native_effect_controls_are_reachable_on_each_bus() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    run(dir, "return add Echo");
+    for (owner, command) in [
+        ("r1", "return effect add r1"),
+        ("master", "master effect add"),
+    ] {
+        for spec in ff_core::block_catalog()
+            .iter()
+            .filter(|spec| spec.scope != "voice")
+        {
+            run(dir, &format!("{command} {} --id probe", spec.name));
+            let targets = query(dir, &format!("automation targets {owner}"));
+            for param in spec.params {
+                let target = format!("probe.{}", param.name);
+                let exposed = targets["targets"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|row| row["target"] == target);
+                if (spec.name, param.name) == ("reverb", "size") {
+                    assert!(!exposed, "room size allocates delay lines");
+                    continue;
+                }
+                assert!(exposed, "missing {owner} {target}");
+                let value = param.ty.default_value().unwrap();
+                run(dir, &format!("automation set {owner} {target} 0 {value}"));
+                run(dir, &format!("automation clear {owner} {target}"));
+            }
+            let remove = if owner == "master" {
+                "master effect remove"
+            } else {
+                "return effect remove r1"
+            };
+            run(dir, &format!("{remove} probe"));
+        }
+    }
+}
+
+#[test]
+fn editable_patch_controls_have_lanes_or_specific_reasons() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    run(dir, "patch new audit --from init");
+    run(dir, "track patch t1 audit");
+    for spec in ff_core::block_catalog()
+        .iter()
+        .filter(|spec| spec.scope == "voice")
+    {
+        run(dir, &format!("block add audit {} --id probe", spec.name));
+        let targets = query(dir, "automation targets t1 --all");
+        for param in spec.params {
+            let target = format!("probe.{}", param.name);
+            let row = targets["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["target"] == target)
+                .unwrap_or_else(|| panic!("missing {target}"));
+            let structural = matches!(
+                (spec.name, param.name, param.ty),
+                ("osc", "unison" | "spread", _)
+                    | (_, _, Choice { .. } | Sample { .. } | Modulation)
+            );
+            assert_eq!(row["reason"].is_string(), structural, "{row}");
+            if !structural {
+                let value = param.ty.default_value().unwrap();
+                run(dir, &format!("block set audit {target} {value}"));
+                run(dir, &format!("automation set t1 {target} 0 {value}"));
+                run(dir, &format!("automation clear t1 {target}"));
+            }
+        }
+        run(dir, "block remove audit probe");
+    }
+    run(dir, "track insert add t1 eq");
+    run(dir, "track insert add t1 compressor");
+    run(dir, "track insert eq t1 i1 2 --q 4");
+    run(dir, "track insert compressor t1 i2 --makeup-db 6");
+    let targets = query(dir, "automation targets t1");
+    for (target, base) in [
+        ("i1.band2.q", 4),
+        ("i2.makeup", 6),
+        ("i2.threshold", -18),
+        ("i2.attack", 10),
+        ("i2.release", 100),
+        ("i2.ratio", 4),
+    ] {
+        let row = targets["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["target"] == target)
+            .unwrap_or_else(|| panic!("missing {target}"));
+        assert_eq!(row["base"].as_f64(), Some(f64::from(base)));
+        run(dir, &format!("automation set t1 {target} 0 {base}"));
+    }
+    run(dir, "automation set t1 osc1.octave 0 0");
+    run(dir, "automation set t1 osc1.octave 8 1");
+    let lanes = query(dir, "automation list t1 --at 4 --target osc1.octave");
+    assert_eq!(lanes["tracks"][0]["lanes"][0]["value"], 1.0);
+}
+
+#[test]
+fn mixer_lanes_survive_disk_edits_and_read_back_at_a_beat() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    run(dir, "return add Echo");
+    for (owner, target, start, end) in [
+        ("t1", "pan", "-1", "1"),
+        ("r1", "volume", "-18", "-6"),
+        ("r1", "pan", "-1", "1"),
+        ("master", "volume", "-18", "-6"),
+        ("master", "limiter.gain", "0", "12"),
+    ] {
+        run(dir, &format!("automation set {owner} {target} 0 {start}"));
+        run(dir, &format!("automation set {owner} {target} 8 {end}"));
+        let lane = |beat| {
+            query(
+                dir,
+                &format!("automation list {owner} --target {target} --at {beat}"),
+            )["tracks"][0]["lanes"][0]
+                .clone()
+        };
+        let midpoint = f64::midpoint(start.parse().unwrap(), end.parse().unwrap());
+        assert_eq!(lane(4)["value"], midpoint);
+        run(dir, &format!("automation move {owner} {target} 8 --to 4"));
+        assert_eq!(lane(4)["value"], end.parse::<f64>().unwrap());
+        run(dir, &format!("automation enable {owner} {target} off"));
+        assert_eq!(lane(4)["status"], "off");
+        run(dir, &format!("automation remove {owner} {target} 0"));
+        run(dir, &format!("automation clear {owner} {target}"));
+        assert!(lane(4).is_null());
+    }
 }
 
 #[test]
@@ -195,5 +346,8 @@ fn discovery_is_registered_as_a_query() {
         .unwrap()
         .clone();
     assert_eq!(command["kind"], "query");
-    assert_eq!(command["example"], "fast-forward automation targets t1");
+    assert_eq!(
+        command["example"],
+        "fast-forward automation targets t1 --all"
+    );
 }

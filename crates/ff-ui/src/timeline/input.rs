@@ -283,17 +283,10 @@ impl Timeline {
                 Ok(None)
             }
             Shortcut::SearchAutomationParams if self.in_automation_mode() => Ok(Some(
-                selected
-                    .and_then(|id| project.track(id).ok())
-                    .filter(|track| crate::param_catalog::sources(track).next().is_some())
-                    .map_or_else(
-                        || {
-                            TimelineAction::Refused(
-                                "Select a track with a CLAP instrument or insert first.".into(),
-                            )
-                        },
-                        |track| TimelineAction::SearchParams(track.id().to_owned()),
-                    ),
+                selected.and_then(|id| project.track(id).ok()).map_or_else(
+                    || TimelineAction::Refused("Select a track first.".into()),
+                    |track| TimelineAction::SearchParams(track.id().to_owned()),
+                ),
             )),
             Shortcut::Automation(edit) => {
                 let Some(track) = selected.and_then(|id| project.track(id).ok()) else {

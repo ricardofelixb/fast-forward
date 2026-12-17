@@ -1,6 +1,11 @@
 use std::ops::RangeInclusive;
 
-use crate::{SAMPLE_RATE, effects::Stereo, master::volume_gain_f64};
+use crate::{
+    SAMPLE_RATE,
+    automation::{AutomationFrame, BlockLanes},
+    effects::Stereo,
+    master::volume_gain_f64,
+};
 
 /// Controls for the stereo track compressor.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -15,6 +20,21 @@ pub struct CompressorSettings {
     pub release_ms: f64,
     /// Gain added in dB after compression. It does not affect detection or metering.
     pub makeup_db: f64,
+}
+
+pub(crate) fn automated_settings(
+    base: CompressorSettings,
+    lanes: &BlockLanes,
+    time: AutomationFrame,
+) -> CompressorSettings {
+    let value = |name, base| lanes.value(name, time).unwrap_or(base);
+    CompressorSettings {
+        threshold_db: value("threshold", base.threshold_db),
+        ratio: value("ratio", base.ratio),
+        attack_ms: value("attack", base.attack_ms),
+        release_ms: value("release", base.release_ms),
+        makeup_db: value("makeup", base.makeup_db),
+    }
 }
 
 impl CompressorSettings {

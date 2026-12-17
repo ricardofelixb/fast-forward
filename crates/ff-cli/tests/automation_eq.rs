@@ -76,7 +76,10 @@ fn measure_hears_a_high_pass_sweep_on_an_audio_track() {
 
     let targets = query("automation targets t1");
     let targets = targets["targets"].as_array().unwrap();
-    assert_eq!(targets.len(), 16);
+    // Volume, band 1 frequency (no gain on a high pass), frequency and gain on
+    // bands 2-8, Q on the six peaking bands, then pan.
+    assert_eq!(targets.len(), 23);
+    assert_eq!(targets[22]["target"], "pan");
     assert_eq!(
         targets[1],
         json!({"target": "i1.band1.frequency", "unit": "Hz", "min": 20.0, "max": 20_000.0,
@@ -85,6 +88,7 @@ fn measure_hears_a_high_pass_sweep_on_an_audio_track() {
     assert_eq!(targets[2]["target"], "i1.band2.frequency");
     assert_eq!(targets[3]["target"], "i1.band2.gain");
     assert_eq!(targets[3]["unit"], "dB");
+    assert_eq!(targets[4]["target"], "i1.band2.q");
 
     let lane = || {
         query("automation list t1 --target i1.band1.frequency --at 16")["tracks"][0]["lanes"][0]

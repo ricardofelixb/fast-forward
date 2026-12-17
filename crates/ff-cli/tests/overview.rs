@@ -227,3 +227,51 @@ fn a_level_jump_splits_the_same_active_track_and_uses_the_shared_low_bands() {
     assert_eq!(section["end"], 15.0);
     assert_eq!(section["reasons"], json!(["start"]));
 }
+
+#[test]
+fn sections_list_lanes_on_audible_returns_and_the_master() {
+    let temp = live::dirs();
+    let root = temp.path();
+    live::project::save_empty(&root.join("server/song.ffp"));
+    for line in [
+        "track add Lead",
+        "note add t1 C4 0 8",
+        "track add Quiet",
+        "track mute t2 on",
+        "automation set t2 volume 0 -6",
+        "automation set t2 volume 4 0",
+        "return add Echo --effect delay",
+        "send set t1 r1 0",
+        "return add Off",
+        "return mute r2 on",
+        "automation set r1 volume 0 -12",
+        "automation set r1 volume 4 0",
+        "automation set r2 volume 0 -12",
+        "automation set r2 volume 4 0",
+        "automation set master volume 0 0",
+        "automation set master volume 4 -6",
+    ] {
+        edit(root, line);
+    }
+
+    let report = overview(root, &["--from", "0", "--to", "8"]);
+    let sections = report["sections"].as_array().unwrap();
+    assert_eq!(sections.len(), 1, "{report:#}");
+    assert_eq!(
+        sections[0]["automation"],
+        json!([
+            {"track": "r1", "target": "volume", "points": 2,
+             "from_value": -12.0, "to_value": 0.0, "enabled": true},
+            {"track": "master", "target": "volume", "points": 2,
+             "from_value": 0.0, "to_value": -6.0, "enabled": true},
+        ])
+    );
+    let text = String::from_utf8(saved(root, &["overview", "--from", "0", "--to", "8"])).unwrap();
+    assert!(text.contains("  automation r1 volume -12 → 0\n"), "{text}");
+    assert!(
+        text.contains("  automation master volume 0 → -6\n"),
+        "{text}"
+    );
+    assert!(!text.contains("automation t2"), "{text}");
+    assert!(!text.contains("automation r2"), "{text}");
+}

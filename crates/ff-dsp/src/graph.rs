@@ -4,8 +4,8 @@ use ff_core::{Block, BlockKind, Cable, Lane, NOTE_VELOCITY, Patch, Sounding, Tra
 
 use crate::{
     AudioPool, Pcm, SAMPLE_RATE,
-    automation::{AutomationFrame, Cutoff, cutoff_lane},
-    blocks::BlockDsp,
+    automation::{AutomationFrame, BlockLanes, Cutoff, cutoff_lane},
+    blocks::{BlockDsp, osc_pitch},
     effects::{Effect, Stereo},
     frames,
     ramp::Ramp,
@@ -18,6 +18,7 @@ pub(crate) const POLYPHONY: usize = 16;
 #[derive(Debug)]
 pub struct CompiledPatch {
     nodes: Vec<Node>,
+    rate: u32,
     samples: Vec<Arc<Pcm>>,
     output: Vec<Route>,
     effects: Vec<TrackNode>,
@@ -34,6 +35,9 @@ pub struct CompiledPatch {
 pub(crate) struct Node {
     index: usize,
     settings: Ramp<6>,
+    pitch: Ramp<3>,
+    lanes: BlockLanes,
+    restore: bool,
     cutoff: Cutoff,
     pub(crate) template: BlockDsp,
     pub(crate) inputs: [Vec<Route>; 3],
@@ -44,6 +48,7 @@ pub(crate) struct Node {
 struct TrackNode {
     index: usize,
     effect: Effect,
+    lanes: BlockLanes,
     inputs: Vec<Route>,
     audible: bool,
 }
@@ -75,10 +80,47 @@ pub(crate) fn build_track(
 ) -> CompiledPatch {
     let mut graph = build(Some(patch), rate, pool);
     for node in &mut graph.nodes {
-        node.cutoff.lane =
-            cutoff_lane(track, &patch.blocks()[node.index]).map(|lane| Arc::new(lane.clone()));
+        let block = &patch.blocks()[node.index];
+        node.cutoff.lane = cutoff_lane(track, block).cloned().map(Arc::new);
+        node.lanes = BlockLanes::new(ff_core::ControlOwner::Track(track), block);
+    }
+    for node in &mut graph.effects {
+        node.lanes = BlockLanes::new(
+            ff_core::ControlOwner::Track(track),
+            &patch.blocks()[node.index],
+        );
     }
     graph
+}
+
+impl Node {
+    fn new(index: usize, block: &Block, template: BlockDsp, incoming: Vec<(&str, Route)>) -> Self {
+        let mut inputs: [Vec<Route>; 3] = array::from_fn(|_| Vec::new());
+        for (port, route) in incoming {
+            let index = template
+                .input(port)
+                .expect("validated port is handled by its block");
+            inputs[index].push(route);
+        }
+        let mut defaults = [0.0; 3];
+        if block.kind() == BlockKind::Amp {
+            let cv = template.input("cv").expect("amp has a CV input");
+            if inputs[cv].is_empty() {
+                defaults[cv] = 1.0;
+            }
+        }
+        Self {
+            index,
+            settings: Ramp::new(template.settings()),
+            pitch: Ramp::new(osc_pitch(block)),
+            lanes: BlockLanes::default(),
+            restore: false,
+            cutoff: Cutoff::default(),
+            template,
+            inputs,
+            defaults,
+        }
+    }
 }
 
 pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> CompiledPatch {
@@ -101,29 +143,12 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> Compi
                     samples.push(Arc::clone(pcm));
                     (index, pcm.rate)
                 });
-            let template = BlockDsp::at_rate(block, rate, binding);
-            let mut inputs: [Vec<Route>; 3] = array::from_fn(|_| Vec::new());
-            for (port, route) in incoming {
-                let index = template
-                    .input(port)
-                    .expect("validated port is handled by its block");
-                inputs[index].push(route);
-            }
-            let mut defaults = [0.0; 3];
-            if block.kind() == BlockKind::Amp {
-                let cv = template.input("cv").expect("amp has a CV input");
-                if inputs[cv].is_empty() {
-                    defaults[cv] = 1.0;
-                }
-            }
-            nodes.push(Node {
+            nodes.push(Node::new(
                 index,
-                settings: Ramp::new(template.settings()),
-                cutoff: Cutoff::default(),
-                template,
-                inputs,
-                defaults,
-            });
+                block,
+                BlockDsp::at_rate(block, rate, binding),
+                incoming,
+            ));
         },
     );
     let voice_count = sources.len();
@@ -137,6 +162,7 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> Compi
             effects.push(TrackNode {
                 index,
                 effect: Effect::new(block, rate),
+                lanes: BlockLanes::default(),
                 inputs: incoming.into_iter().map(|(_, route)| route).collect(),
                 audible: false,
             });
@@ -167,6 +193,7 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> Compi
     let voices = array::from_fn(|_| Voice::new(&nodes));
     CompiledPatch {
         nodes,
+        rate,
         samples,
         output,
         voices,
@@ -287,12 +314,29 @@ impl CompiledPatch {
         }
     }
 
-    pub(crate) fn configure(&mut self, index: usize, settings: [f64; 6], frames: usize) {
+    pub(crate) fn configure(
+        &mut self,
+        index: usize,
+        settings: [f64; 6],
+        pitch: [f64; 3],
+        frames: usize,
+    ) {
         if let Some(node) = self.nodes.iter_mut().find(|node| node.index == index) {
             node.settings.set(settings, frames);
+            node.pitch.set(pitch, frames);
         } else if let Some(node) = self.effects.iter_mut().find(|node| node.index == index) {
             let [a, b, c, d, ..] = settings;
             node.effect.configure([a, b, c, d], frames);
+        }
+    }
+
+    pub(crate) fn change_block_lanes(&mut self, block: usize, lanes: &mut BlockLanes) {
+        if let Some(node) = self.effects.iter_mut().find(|node| node.index == block) {
+            std::mem::swap(&mut node.lanes, lanes);
+        } else if let Some(node) = self.nodes.iter_mut().find(|node| node.index == block) {
+            std::mem::swap(&mut node.lanes, lanes);
+            // Reapply the base after removing the final lane, even if no ramp is active.
+            node.restore = node.lanes.is_empty();
         }
     }
 
@@ -319,12 +363,25 @@ impl CompiledPatch {
         let mut envelope_changed = false;
         for (index, node) in self.nodes.iter_mut().enumerate() {
             let mut settings = node.settings.step();
+            node.pitch.step();
+            if let Some(time) = time.filter(|_| !node.lanes.is_empty()) {
+                node.template.automate(
+                    settings.get_or_insert(node.settings.value),
+                    node.pitch.value,
+                    self.rate,
+                    |name| node.lanes.value(name, time),
+                );
+            } else if std::mem::take(&mut node.restore) {
+                settings = Some(node.settings.value);
+            }
             if let Some(time) = time
                 && let Some(cutoff) = node.cutoff.step(time, node.settings.value[0])
             {
                 settings.get_or_insert(node.settings.value)[0] = cutoff;
             }
-            if let Some(settings) = settings {
+            if let Some(settings) = settings.filter(|settings| {
+                settings.map(f64::to_bits) != node.template.settings().map(f64::to_bits)
+            }) {
                 let before = node.template.release();
                 node.template.configure(settings);
                 envelope_changed |= node.template.release() != before;
@@ -365,10 +422,15 @@ impl CompiledPatch {
         for (i, node) in self.effects.iter_mut().enumerate() {
             if node.audible {
                 let input = stereo_sum(&node.inputs, &self.stereo, 0.0);
-                self.stereo[self.voice_sum.len() + i] = node.effect.process(input);
+                self.stereo[self.voice_sum.len() + i] =
+                    node.effect.process(input, &node.lanes, time);
             }
         }
         stereo_sum(&self.wet_output, &self.stereo, dry)
+    }
+
+    pub(crate) fn has_release_lane(&self) -> bool {
+        self.nodes.iter().any(|node| node.lanes.contains("release"))
     }
 
     pub(crate) fn voices_free(&self, frame: usize) -> bool {

@@ -1,17 +1,18 @@
-use std::mem;
+use std::{mem, sync::Arc};
 
 use ff_clap::BlockTime;
-use ff_core::{Block, BlockKind, CommandError, Return, ReturnEffect};
+use ff_core::{Block, BlockKind, CommandError, ControlOwner, Return, ReturnEffect};
 
 use crate::{
     Compressor, CompressorSettings,
+    automation::{AutomationFrame, BlockLanes, ParamLane, block_update_due, prepare_owner_params},
     clap_effect::{ClapSlot, PrepareEffect},
     effects::{Effect, Stereo},
     eq::{EqSettings, Equalizer, FLAT_BANDS, frequency_ceiling},
     master::volume_gain,
     meter::{Peak, StageId},
     ramp::Ramp,
-    strip::pan_gains,
+    strip::{MixerLanes, linear_value, mixer_lanes, pan_gains},
 };
 
 #[derive(Debug)]
@@ -20,15 +21,42 @@ pub(crate) struct ReturnMixer {
     pub(crate) chain_input: Peak,
     pub(crate) effects: EffectChain,
     gain: Ramp<2>,
+    pub(crate) fader: ReturnFader,
     pub(crate) peak: Peak,
 }
 
-pub(crate) fn return_gains(ret: &Return) -> Stereo {
-    if ret.muted() {
-        [0.0; 2]
-    } else {
-        let gain = volume_gain(ret.volume_db());
-        pan_gains(ret.pan()).map(|pan| pan * gain)
+#[derive(Debug, PartialEq)]
+pub(crate) struct ReturnFader {
+    volume: f64,
+    pan: f64,
+    mute: bool,
+    lanes: MixerLanes,
+}
+
+impl ReturnFader {
+    pub(crate) fn new(ret: &Return) -> Self {
+        Self {
+            volume: ret.volume_db(),
+            pan: ret.pan(),
+            mute: ret.muted(),
+            lanes: mixer_lanes(ControlOwner::Return(ret), "pan"),
+        }
+    }
+
+    fn gains(&self, time: Option<AutomationFrame>) -> Stereo {
+        if self.mute {
+            return [0.0; 2];
+        }
+        let [volume, pan] = [self.volume, self.pan];
+        let [volume, pan] = match time {
+            Some(time) => std::array::from_fn(|i| {
+                self.lanes[i]
+                    .as_deref()
+                    .map_or([volume, pan][i], |lane| linear_value(lane, time))
+            }),
+            None => [volume, pan],
+        };
+        pan_gains(pan).map(|pan| pan * volume_gain(volume))
     }
 }
 
@@ -38,11 +66,17 @@ impl ReturnMixer {
     }
 
     pub(crate) fn for_layout(ret: &Return, old: Option<&Return>, rate: u32) -> Self {
+        let fader = ReturnFader::new(ret);
         Self {
             input: [0.0; 2],
             chain_input: Peak::default(),
-            effects: EffectChain::compile(ret.id(), ret.effects(), old.map(Return::effects), rate),
-            gain: Ramp::new(return_gains(ret).map(f64::from)),
+            effects: EffectChain::compile(
+                ControlOwner::Return(ret),
+                old.map(Return::effects),
+                rate,
+            ),
+            gain: Ramp::new(fader.gains(None).map(f64::from)),
+            fader,
             peak: Peak::new(ret.id(), 'r'),
         }
     }
@@ -52,8 +86,9 @@ impl ReturnMixer {
         self.input[1] += right * gain;
     }
 
-    pub(crate) fn set_gain(&mut self, gain: Stereo, frames: usize) {
-        self.gain.set(gain.map(f64::from), frames);
+    pub(crate) fn swap_fader(&mut self, fader: &mut ReturnFader, frames: usize) {
+        self.gain.set(fader.gains(None).map(f64::from), frames);
+        mem::swap(&mut self.fader, fader);
     }
 
     #[expect(
@@ -63,15 +98,20 @@ impl ReturnMixer {
     pub(crate) fn process(
         &mut self,
         time: BlockTime,
+        automation: AutomationFrame,
         metered: bool,
     ) -> Result<Stereo, CommandError> {
         let input = mem::take(&mut self.input);
         if metered {
             self.chain_input.add(input);
         }
-        let frame = self.effects.process(input, time, metered)?;
+        let frame = self.effects.process(input, time, automation, metered)?;
         self.gain.step();
-        let [left, right] = self.gain.value.map(|gain| gain as f32);
+        let [left, right] = if self.fader.lanes.iter().any(Option::is_some) {
+            self.fader.gains(Some(automation))
+        } else {
+            self.gain.value.map(|gain| gain as f32)
+        };
         Ok([frame[0] * left, frame[1] * right])
     }
 
@@ -90,15 +130,26 @@ struct EffectStage {
     is_compressor: bool,
     previous: Option<usize>,
     kind: Stage,
+    lanes: BlockLanes,
 }
 
 #[derive(Debug)]
 enum Stage {
     Bypassed,
     Native(Effect),
-    Eq(Box<Equalizer>),
-    Compressor(Compressor),
-    Clap { slot: ClapSlot, bypassed: bool },
+    Eq {
+        dsp: Box<Equalizer>,
+        // Moving lanes update coefficients once per song block, like track EQs.
+        last_update: Option<AutomationFrame>,
+    },
+    Compressor {
+        dsp: Compressor,
+        base: CompressorSettings,
+    },
+    Clap {
+        slot: ClapSlot,
+        bypassed: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -147,20 +198,26 @@ fn eq_settings(gains: [f64; 3], rate: u32) -> EqSettings {
     .expect("bus EQ gains and frequencies are bounded")
 }
 
-pub(crate) fn active_blocks(effects: &[ReturnEffect]) -> impl Iterator<Item = &Block> {
-    effects
-        .iter()
-        .filter(|effect| !effect.bypassed())
-        .filter_map(ReturnEffect::block)
-}
-
 impl EffectChain {
+    /// Compiles the master chain only for a render that reaches the full mix.
+    pub(crate) fn master(project: &ff_core::Project, mix: bool, rate: u32) -> Self {
+        if mix {
+            Self::compile(ControlOwner::Master(project.master()), None, rate)
+        } else {
+            Self::default()
+        }
+    }
+
     pub(crate) fn compile(
-        owner: &str,
-        effects: &[ReturnEffect],
+        owner: ControlOwner<'_>,
         old: Option<&[ReturnEffect]>,
         rate: u32,
     ) -> Self {
+        let effects = match owner {
+            ControlOwner::Return(ret) => ret.effects(),
+            ControlOwner::Master(master) => master.effects(),
+            ControlOwner::Track(_) => unreachable!("tracks use InsertChain"),
+        };
         Self(
             effects
                 .iter()
@@ -185,12 +242,14 @@ impl EffectChain {
                                 Stage::Bypassed
                             } else {
                                 match BusSettings::new(block, rate) {
-                                    BusSettings::Eq(gains) => Stage::Eq(Box::new(Equalizer::new(
-                                        &eq_settings(gains, rate),
-                                    ))),
-                                    BusSettings::Compressor(settings) => {
-                                        Stage::Compressor(Compressor::new(settings, rate))
-                                    }
+                                    BusSettings::Eq(gains) => Stage::Eq {
+                                        dsp: Box::new(Equalizer::new(&eq_settings(gains, rate))),
+                                        last_update: None,
+                                    },
+                                    BusSettings::Compressor(settings) => Stage::Compressor {
+                                        dsp: Compressor::new(settings, rate),
+                                        base: settings,
+                                    },
                                     BusSettings::Native(_) => {
                                         Stage::Native(Effect::new(block, rate))
                                     }
@@ -205,7 +264,8 @@ impl EffectChain {
                         } => (
                             false,
                             Stage::Clap {
-                                slot: ClapSlot::new(format!("{owner} effect {id}"), sound),
+                                slot: ClapSlot::new(format!("{} effect {id}", owner.id()), sound)
+                                    .with_params(prepare_owner_params(owner, Some(id))),
                                 bypassed: *bypassed,
                             },
                         ),
@@ -216,6 +276,9 @@ impl EffectChain {
                         is_compressor,
                         previous,
                         kind,
+                        lanes: effect.block().map_or_else(BlockLanes::default, |block| {
+                            BlockLanes::new(owner, block)
+                        }),
                     }
                 })
                 .collect(),
@@ -229,20 +292,17 @@ impl EffectChain {
         rate: u32,
         frames: usize,
     ) {
-        let stage = self
-            .0
-            .iter_mut()
-            .filter(|stage| !matches!(stage.kind, Stage::Clap { .. } | Stage::Bypassed))
-            .nth(block);
+        let stage = self.0.get_mut(block);
         match (stage.map(|stage| &mut stage.kind), settings) {
             (Some(Stage::Native(effect)), BusSettings::Native(settings)) => {
                 effect.configure(settings, frames);
             }
-            (Some(Stage::Eq(eq)), BusSettings::Eq(gains)) => {
-                eq.set_settings(&eq_settings(gains, rate));
+            (Some(Stage::Eq { dsp, .. }), BusSettings::Eq(gains)) => {
+                dsp.set_settings(&eq_settings(gains, rate));
             }
-            (Some(Stage::Compressor(comp)), BusSettings::Compressor(settings)) => {
-                comp.set_settings(settings);
+            (Some(Stage::Compressor { dsp, base }), BusSettings::Compressor(settings)) => {
+                *base = settings;
+                dsp.set_settings(settings);
             }
             _ => {}
         }
@@ -271,10 +331,10 @@ impl EffectChain {
             mem::swap(&mut stage.peak, &mut previous.peak);
             match (&mut stage.kind, &mut previous.kind) {
                 (Stage::Clap { slot, .. }, Stage::Clap { slot: prev, .. }) => {
-                    slot.carry_state(prev);
+                    slot.carry_processor(prev);
                 }
-                (Stage::Compressor(comp), Stage::Compressor(prev)) => {
-                    comp.carry_reduction(prev);
+                (Stage::Compressor { dsp, .. }, Stage::Compressor { dsp: prev, .. }) => {
+                    dsp.carry_reduction(prev);
                 }
                 _ => {}
             }
@@ -290,22 +350,71 @@ impl EffectChain {
         Ok(())
     }
 
+    pub(crate) fn replace_params(&mut self, stage: usize, lanes: &mut Option<Arc<[ParamLane]>>) {
+        if let Some(EffectStage {
+            kind: Stage::Clap { slot, .. },
+            ..
+        }) = self.0.get_mut(stage)
+        {
+            slot.replace_params(lanes);
+        }
+    }
+
+    pub(crate) fn replace_native_lanes(&mut self, stage: usize, lanes: &mut BlockLanes) {
+        if let Some(stage) = self.0.get_mut(stage) {
+            mem::swap(&mut stage.lanes, lanes);
+            if let Stage::Eq { last_update, .. } = &mut stage.kind {
+                *last_update = None;
+            }
+        }
+    }
+
+    pub(crate) fn reset_automation(&mut self) {
+        for stage in &mut self.0 {
+            match &mut stage.kind {
+                Stage::Clap { slot, .. } => slot.reset_params(),
+                Stage::Eq { last_update, .. } => *last_update = None,
+                _ => {}
+            }
+        }
+    }
+
     pub(crate) fn process(
         &mut self,
         mut frame: Stereo,
         time: BlockTime,
+        automation: AutomationFrame,
         metered: bool,
     ) -> Result<Stereo, CommandError> {
         for stage in &mut self.0 {
             frame = match &mut stage.kind {
                 Stage::Bypassed => frame,
-                Stage::Native(effect) => effect.process(frame),
-                Stage::Eq(eq) => eq.process(frame),
-                Stage::Compressor(comp) => comp.process(frame, None),
+                Stage::Native(effect) => effect.process(frame, &stage.lanes, Some(automation)),
+                Stage::Eq { dsp, last_update } => {
+                    if last_update.is_none()
+                        || (!stage.lanes.is_empty() && block_update_due(*last_update, automation))
+                    {
+                        let mut values = crate::eq::EqValues::default();
+                        for (band, name) in [(0, "low_gain"), (3, "mid_gain"), (7, "high_gain")] {
+                            values[band].gain_db = stage.lanes.value(name, automation);
+                        }
+                        dsp.automate(&values);
+                        *last_update = Some(automation);
+                    }
+                    dsp.process(frame)
+                }
+                Stage::Compressor { dsp, base } => {
+                    let settings =
+                        crate::compressor::automated_settings(*base, &stage.lanes, automation);
+                    if settings != dsp.settings() {
+                        dsp.set_settings(settings);
+                    }
+                    dsp.process(frame, None)
+                }
                 Stage::Clap {
                     slot,
                     bypassed: false,
-                } => slot.process(frame, time, None)?,
+                } => slot.process(frame, time, Some(automation))?,
                 Stage::Clap { slot, .. } => {
                     slot.advance_bypassed(time);
                     frame
@@ -327,7 +436,7 @@ impl EffectChain {
                 reason = "compressor meter reduction uses f32"
             )]
             let reduction = match &stage.kind {
-                Stage::Compressor(comp) => Some(comp.reduction_db() as f32),
+                Stage::Compressor { dsp, .. } => Some(dsp.reduction_db() as f32),
                 Stage::Bypassed if stage.is_compressor => Some(0.0),
                 _ => None,
             };
@@ -339,7 +448,7 @@ impl EffectChain {
         self.0.iter().any(|stage| match &stage.kind {
             Stage::Native(effect) => effect.pending(),
             Stage::Clap { slot, bypassed } => !bypassed && slot.pending(),
-            Stage::Bypassed | Stage::Eq(_) | Stage::Compressor(_) => false,
+            Stage::Bypassed | Stage::Eq { .. } | Stage::Compressor { .. } => false,
         })
     }
 }

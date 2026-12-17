@@ -608,7 +608,7 @@ const AUTOMATION_MODE_KEYS: &[TimelineBinding] = &[
     TimelineBinding(
         Modifiers::SHIFT,
         &[(Key::V, TimelineShortcut::SearchAutomationParams)],
-        ("Shift+V", "Search plugin parameters"),
+        ("Shift+V", "Search automation controls"),
         &["plugin param list"],
     ),
 ];

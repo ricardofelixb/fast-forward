@@ -1,15 +1,19 @@
 use std::{mem, sync::Arc};
 
 use ff_clap::BlockTime;
-use ff_core::{CommandError, DetectorSource, Insert, InsertEffect, Project, Track};
+use ff_core::{
+    BlockKind, CommandError, ControlOwner, DetectorSource, Insert, InsertEffect, Lane, Project,
+    Track,
+};
 
 use crate::{
     Compressor, CompressorSettings,
     automation::{
-        AutomationFrame, EqLane, ParamLane, eq_values, prepare_eq_lanes, prepare_params,
-        song_block_end,
+        AutomationFrame, BlockLanes, EqLane, ParamLane, block_update_due, eq_values, native_lanes,
+        prepare_eq_lanes, prepare_params,
     },
     clap_effect::{ClapSlot, PrepareEffect},
+    compressor::automated_settings,
     effects::Stereo,
     eq::{EqBand, EqError, EqSettings, Equalizer, frequency_ceiling},
     eq_tap::EqTapRecorder,
@@ -30,7 +34,12 @@ struct Slot {
 
 #[derive(Debug)]
 enum Processor {
-    Compressor { dsp: Compressor, detector: Detector },
+    Compressor {
+        dsp: Compressor,
+        base: CompressorSettings,
+        lanes: BlockLanes,
+        detector: Detector,
+    },
     Eq(Box<EqProcessor>),
     Clap(Box<ClapSlot>),
     Unavailable,
@@ -84,6 +93,13 @@ pub(crate) fn same_clap_assignment(a: &Insert, b: &Insert) -> bool {
         (InsertEffect::Clap(a), InsertEffect::Clap(b)) => a.same_assignment(b),
         _ => false,
     }
+}
+
+pub(crate) fn compressor_lanes<'a>(
+    track: &'a Track,
+    id: &str,
+) -> impl Iterator<Item = (&'static str, &'a Lane)> {
+    native_lanes(ControlOwner::Track(track), id, BlockKind::Compressor)
 }
 
 impl InsertChain {
@@ -163,6 +179,14 @@ impl InsertChain {
         {
             mem::swap(&mut eq.lanes, lanes);
             eq.last_update = None;
+        }
+    }
+
+    pub(crate) fn replace_compressor_lanes(&mut self, id: u64, lanes: &mut BlockLanes) {
+        if let Some(slot) = self.0.iter_mut().find(|slot| slot.id == id)
+            && let Processor::Compressor { lanes: current, .. } = &mut slot.processor
+        {
+            mem::swap(current, lanes);
         }
     }
 
@@ -302,28 +326,30 @@ impl Processor {
         reuse_eq: bool,
     ) -> Self {
         match insert.effect() {
-            InsertEffect::Compressor { settings, detector } => Self::Compressor {
-                dsp: Compressor::new(
-                    CompressorSettings {
-                        threshold_db: settings.threshold_db,
-                        ratio: settings.ratio,
-                        attack_ms: settings.attack_ms,
-                        release_ms: settings.release_ms,
-                        makeup_db: settings.makeup_db,
+            InsertEffect::Compressor { settings, detector } => {
+                let base = CompressorSettings {
+                    threshold_db: settings.threshold_db,
+                    ratio: settings.ratio,
+                    attack_ms: settings.attack_ms,
+                    release_ms: settings.release_ms,
+                    makeup_db: settings.makeup_db,
+                };
+                Self::Compressor {
+                    dsp: Compressor::new(base, rate),
+                    base,
+                    lanes: BlockLanes::prepare(compressor_lanes(track, insert.id())),
+                    detector: match detector {
+                        DetectorSource::Internal => Detector::Internal,
+                        DetectorSource::Track(id) => Detector::External(
+                            project
+                                .tracks()
+                                .iter()
+                                .position(|track| track.id() == id)
+                                .expect("validated detector refers to an existing track"),
+                        ),
                     },
-                    rate,
-                ),
-                detector: match detector {
-                    DetectorSource::Internal => Detector::Internal,
-                    DetectorSource::Track(id) => Detector::External(
-                        project
-                            .tracks()
-                            .iter()
-                            .position(|track| track.id() == id)
-                            .expect("validated detector refers to an existing track"),
-                    ),
-                },
-            },
+                }
+            }
             InsertEffect::Eq { bands } => {
                 let bands = bands.map(|band| {
                     let mut band = EqBand::from(band);
@@ -376,7 +402,16 @@ impl Processor {
         automation: AutomationFrame,
     ) -> Result<Stereo, CommandError> {
         Ok(match self {
-            Self::Compressor { dsp, detector } => {
+            Self::Compressor {
+                dsp,
+                base,
+                lanes,
+                detector,
+            } => {
+                let settings = automated_settings(*base, lanes, automation);
+                if settings != dsp.settings() {
+                    dsp.set_settings(settings);
+                }
                 let key = match *detector {
                     Detector::Internal => None,
                     Detector::External(index) => Some(sources[index]),
@@ -393,13 +428,10 @@ impl Processor {
 impl EqProcessor {
     fn process(&mut self, frame: Stereo, time: AutomationFrame) -> Stereo {
         let dsp = self.dsp.as_mut().expect("installed EQ owns its processor");
-        if self.last_update.is_none_or(|last| {
-            !self.lanes.is_empty()
-                && (time.project_frame < last.project_frame
-                    || time.project_frame >= song_block_end(last.project_frame)
-                    || time.frames_per_beat.to_bits() != last.frames_per_beat.to_bits())
-        }) {
-            dsp.automate(eq_values(&self.lanes, time));
+        if self.last_update.is_none()
+            || (!self.lanes.is_empty() && block_update_due(self.last_update, time))
+        {
+            dsp.automate(&eq_values(&self.lanes, time));
             self.last_update = Some(time);
         }
         dsp.process(frame)

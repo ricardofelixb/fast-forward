@@ -2,8 +2,8 @@ use std::{mem, ops::Range, sync::Arc};
 
 use ff_clap::{AUTOMATION_EVENTS, BLOCK_FRAMES, ParamEdge};
 use ff_core::{
-    AutomationScale, Block, BlockKind, EqControl, Insert, InsertEffect, Lane, Track,
-    split_eq_target, split_param_target,
+    AutomationScale, Block, BlockKind, ControlOwner, EqControl, Insert, InsertEffect, Lane, Track,
+    block_automation_limit, split_eq_target, split_param_target,
 };
 
 use crate::eq::EqValues;
@@ -19,8 +19,72 @@ pub(crate) fn value_at_frame(lane: &Lane, time: AutomationFrame, scale: Automati
     lane.value_at(time.project_frame as f64 / time.frames_per_beat, scale)
 }
 
+pub(crate) fn block_lanes<'a>(
+    owner: ControlOwner<'a>,
+    block: &Block,
+) -> impl Iterator<Item = (&'static str, &'a Lane)> {
+    native_lanes(owner, block.id(), block.kind())
+}
+
+pub(crate) fn native_lanes<'a>(
+    owner: ControlOwner<'a>,
+    id: &str,
+    kind: BlockKind,
+) -> impl Iterator<Item = (&'static str, &'a Lane)> {
+    kind.spec().params.iter().filter_map(move |param| {
+        if param.name == "cutoff" || block_automation_limit(kind, param.name).is_some() {
+            return None;
+        }
+        let id = format!("{id}.{}", param.name);
+        Some((
+            param.name,
+            owner
+                .lanes()
+                .iter()
+                .find(|lane| lane.enabled() && lane.target() == id)?,
+        ))
+    })
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct BlockLanes(Box<[(&'static str, Lane)]>);
+
+impl BlockLanes {
+    pub(crate) fn new(owner: ControlOwner<'_>, block: &Block) -> Self {
+        Self::prepare(block_lanes(owner, block))
+    }
+
+    pub(crate) fn prepare<'a>(lanes: impl Iterator<Item = (&'static str, &'a Lane)>) -> Self {
+        Self(lanes.map(|(name, lane)| (name, lane.clone())).collect())
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.iter().any(|(param, _)| *param == name)
+    }
+
+    pub(crate) fn value(&self, name: &str, time: AutomationFrame) -> Option<f64> {
+        let (_, lane) = self.0.iter().find(|(param, _)| *param == name)?;
+        Some(value_at_frame(lane, time, AutomationScale::Linear))
+    }
+}
+
 pub(crate) fn song_block_end(frame: usize) -> usize {
     frame.saturating_add(BLOCK_FRAMES - frame % BLOCK_FRAMES)
+}
+
+/// Whether lanes that update filter coefficients once per song block need a
+/// new value at `time`: on the first frame, after a seek or tempo change, or
+/// in a new block.
+pub(crate) fn block_update_due(last: Option<AutomationFrame>, time: AutomationFrame) -> bool {
+    last.is_none_or(|last| {
+        time.project_frame < last.project_frame
+            || time.project_frame >= song_block_end(last.project_frame)
+            || time.frames_per_beat.to_bits() != last.frames_per_beat.to_bits()
+    })
 }
 
 // Return the next changed edge. The caller advances the span and supplies the
@@ -107,11 +171,15 @@ pub(crate) fn resolved_params<'a>(
     track: &'a Track,
     insert: Option<&'a str>,
 ) -> impl Iterator<Item = (u32, &'a Lane)> {
-    let plugin = match insert {
-        Some(id) => track.clap_insert(id).map(ff_core::ClapSound::clap_id),
-        None => track.clap_id(),
-    };
-    track.automation().iter().filter_map(move |lane| {
+    owner_params(ControlOwner::Track(track), insert)
+}
+
+pub(crate) fn owner_params<'a>(
+    owner: ControlOwner<'a>,
+    insert: Option<&'a str>,
+) -> impl Iterator<Item = (u32, &'a Lane)> + use<'a> {
+    let plugin = owner.clap(insert).map(ff_core::ClapSound::clap_id);
+    owner.lanes().iter().filter_map(move |lane| {
         let param = lane.param()?;
         let (owner, id) = split_param_target(lane.target())?;
         if !lane.enabled() || owner != insert || plugin != Some(param.plugin.as_str()) {
@@ -123,7 +191,14 @@ pub(crate) fn resolved_params<'a>(
 }
 
 pub(crate) fn prepare_params(track: &Track, insert: Option<&str>) -> Option<Arc<[ParamLane]>> {
-    let lanes: Arc<[_]> = resolved_params(track, insert)
+    prepare_owner_params(ControlOwner::Track(track), insert)
+}
+
+pub(crate) fn prepare_owner_params(
+    owner: ControlOwner<'_>,
+    insert: Option<&str>,
+) -> Option<Arc<[ParamLane]>> {
+    let lanes: Arc<[_]> = owner_params(owner, insert)
         .map(|(id, lane)| ParamLane {
             lane: lane.clone(),
             id,
@@ -186,6 +261,7 @@ pub(crate) fn eq_values(lanes: &[EqLane], time: AutomationFrame) -> EqValues {
                 AutomationScale::Exponential,
             ),
             EqControl::Gain => (&mut values[*band].gain_db, AutomationScale::Linear),
+            EqControl::Q => (&mut values[*band].q, AutomationScale::Linear),
         };
         *value = Some(value_at_frame(lane, time, scale));
     }

@@ -166,3 +166,85 @@ pub(crate) fn step_pan(pan: f64, delta: f64) -> f64 {
     // Step in tenths so starting on a tenth reaches the end stops exactly.
     clamp_pan((pan * 10.0 + delta) / 10.0)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ff_core::Document;
+
+    #[test]
+    fn every_mixer_row_has_a_cli_edit_and_discoverable_automation() {
+        let mut doc = Document::new(Project::new("Mixer audit"));
+        doc.execute(Command::parse_text("track add", &["Lead"]).unwrap())
+            .unwrap();
+        doc.execute(Command::parse_text("return add", &["Echo"]).unwrap())
+            .unwrap();
+        let project = doc.project().clone();
+        for strip in strips(&project) {
+            let owner = strip.id();
+            for row in 0..=strip.last_row(&project) {
+                let mixer = Mixer {
+                    row,
+                    ..Mixer::default()
+                };
+                let control = mixer.control(&project, strip).unwrap();
+                let value = if matches!(control, Control::Drive) {
+                    1.0
+                } else {
+                    -0.5
+                };
+                let ui_edit = control.command(strip, Some(value)).unwrap();
+                let text = value.to_string();
+                let value = text.as_str();
+                let (target, cli, args) = match (control, strip) {
+                    (Control::Volume, Strip::Track(_)) => {
+                        ("volume".into(), "track volume", vec![owner, value])
+                    }
+                    (Control::Volume, Strip::Return(_)) => {
+                        ("volume".into(), "return volume", vec![owner, value])
+                    }
+                    (Control::Volume, Strip::Master(_)) => {
+                        ("volume".into(), "master volume", vec![value])
+                    }
+                    (Control::Pan, Strip::Track(_)) => {
+                        ("pan".into(), "track pan", vec![owner, value])
+                    }
+                    (Control::Pan, Strip::Return(_)) => {
+                        ("pan".into(), "return pan", vec![owner, value])
+                    }
+                    (Control::Drive, Strip::Master(_)) => (
+                        "limiter.gain".into(),
+                        "master limiter",
+                        vec!["--gain-db", "1"],
+                    ),
+                    (Control::Send(ret), Strip::Track(_)) => (
+                        format!("send.{}", ret.id()),
+                        "send set",
+                        vec![owner, ret.id(), value],
+                    ),
+                    _ => panic!("unexpected control on {owner}"),
+                };
+                let cli_edit = Command::parse_text(cli, &args).unwrap();
+                assert_eq!(
+                    serde_json::to_value(&cli_edit).unwrap(),
+                    serde_json::to_value(&ui_edit).unwrap()
+                );
+                let mut doc = Document::new(project.clone());
+                doc.execute(cli_edit).unwrap();
+                let project = doc.project();
+                let strip = strips(project).find(|strip| strip.id() == owner).unwrap();
+                let edited = control.value(strip).unwrap();
+                let owner = project.control_owner(owner).unwrap();
+                let discovered = match owner {
+                    ff_core::ControlOwner::Track(track) => project
+                        .automation_targets(track)
+                        .find(|(name, _)| name == &target),
+                    _ => owner.bus_targets().find(|(name, _)| name == &target),
+                }
+                .unwrap()
+                .1;
+                assert!((discovered.base - edited).abs() < f64::EPSILON);
+            }
+        }
+    }
+}

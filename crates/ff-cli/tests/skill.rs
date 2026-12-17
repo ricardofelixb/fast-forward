@@ -853,6 +853,30 @@ fn skill_mix_automation_throws_the_delay_before_the_change() {
         rms("fast-forward -p song.ffp measure --return r1 --from 15 --to 16 --tail 0 --json");
     assert!(throw - beat >= 20.0, "return RMS: {beat} -> {throw} dBFS");
     assert!(throw > bar, "return RMS: {bar} -> {throw} dBFS");
+    let feedback: Value = serde_json::from_str(
+        &replies["fast-forward -p song.ffp automation list r1 --target delay1.feedback --at 15.5 --json"],
+    ).unwrap();
+    let lane = &feedback["tracks"][0]["lanes"][0];
+    assert_eq!(lane["value"], 0.55);
+    assert_eq!(lane["points"][0]["value"], 0.35);
+    assert_eq!(lane["points"][2]["value"], 0.35);
+}
+
+#[test]
+fn skill_mix_automation_reads_and_disables_a_master_ride() {
+    let replies = run_mix_automation_example("master-ride").unwrap();
+    let report = |suffix: &str| {
+        serde_json::from_str::<Value>(&replies[&format!("fast-forward -p song.ffp {suffix}")])
+            .unwrap()
+    };
+    let list = report("automation list master --target volume --at 6 --json");
+    assert_eq!(list["tracks"][0]["id"], "master");
+    assert_eq!(list["tracks"][0]["lanes"][0]["value"], -3.0);
+    let disabled = report("automation list master --target volume --at 12 --json");
+    let lane = &disabled["tracks"][0]["lanes"][0];
+    assert_eq!(lane["status"], "off");
+    assert_eq!(lane["value"], 0.0);
+    assert_eq!(lane["points"][1]["beat"], 12.0);
 }
 
 #[test]

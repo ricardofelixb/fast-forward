@@ -4,13 +4,64 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::value::RawValue;
 
 use super::{
-    EQ_BAND_COUNT, EqBand, FileError, InsertEffect, Project, Track, TrackKind,
-    inserts::{EQ_FREQUENCY_HZ, EQ_GAIN_DB},
+    CompressorSettings, EQ_BAND_COUNT, EqBand, EqBandKind, FileError, InsertEffect, Master,
+    Project, Return, Track, TrackKind,
+    inserts::{EQ_FREQUENCY_HZ, EQ_GAIN_DB, EQ_Q},
 };
 use crate::{
-    Block, BlockKind, BlockParamType, CatalogPayload, CommandError, Patch, Ticks,
-    registry::{VOLUME, id_number},
+    Block, BlockKind, BlockParamType, CatalogPayload, ClapSound, CommandError, Patch, Ticks,
+    registry::{LIMITER_GAIN, PAN, VOLUME, id_number},
 };
+
+/// Reason a block parameter cannot be written to a timeline lane.
+/// `None` means the parameter can be automated.
+pub fn block_automation_limit(kind: BlockKind, name: &str) -> Option<&'static str> {
+    let Some(param) = kind.spec().params.iter().find(|param| param.name == name) else {
+        return Some("Not a block parameter");
+    };
+    match (kind, name, param.ty) {
+        (_, _, BlockParamType::Modulation) => Some("Modulation input; connect a cable instead"),
+        (_, _, BlockParamType::Sample { .. }) => Some("Loads a sample asset"),
+        (_, _, BlockParamType::Choice { .. }) => Some("Selects a discrete voice algorithm or mode"),
+        (BlockKind::Osc, "unison" | "spread", _) => {
+            Some("Rebuilds the oscillator's unison phase bank")
+        }
+        (BlockKind::Reverb, "size", _) => Some("Changes the lengths of the room delay lines"),
+        (_, _, BlockParamType::Float { .. } | BlockParamType::Integer { .. }) => None,
+    }
+}
+
+fn block_target(block: &Block, name: &str) -> Option<AutomationTarget> {
+    if block.kind() == BlockKind::Filter && name == "cutoff" {
+        return filter_cutoff_target(Some(block.value(name)?.as_f64()?));
+    }
+    block_automation_limit(block.kind(), name)
+        .is_none()
+        .then_some(())?;
+    numeric_target(block.kind(), name, block.value(name)?.as_f64()?)
+}
+
+fn numeric_target(kind: BlockKind, name: &str, base: f64) -> Option<AutomationTarget> {
+    let param = kind.spec().params.iter().find(|param| param.name == name)?;
+    let (min, max, stepped) = match param.ty {
+        BlockParamType::Float { min, max, .. } => (min, max, false),
+        BlockParamType::Integer { min, max, .. } => (f64::from(min), f64::from(max), true),
+        _ => return None,
+    };
+    Some(AutomationTarget {
+        stepped,
+        ..linear_target(base, &(min..=max), param.unit)
+    })
+}
+
+fn block_targets(block: &Block) -> impl Iterator<Item = (String, AutomationTarget)> + '_ {
+    block.kind().spec().params.iter().filter_map(move |param| {
+        Some((
+            format!("{}.{}", block.id(), param.name),
+            block_target(block, param.name)?,
+        ))
+    })
+}
 
 /// Interpolation between automation breakpoints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -64,10 +115,18 @@ impl AutomationTarget {
 }
 
 fn level_target(base: f64) -> AutomationTarget {
+    linear_target(base, &VOLUME, "dB")
+}
+
+fn linear_target(
+    base: f64,
+    range: &std::ops::RangeInclusive<f64>,
+    unit: &'static str,
+) -> AutomationTarget {
     AutomationTarget {
-        unit: "dB",
-        min: *VOLUME.start(),
-        max: *VOLUME.end(),
+        unit,
+        min: *range.start(),
+        max: *range.end(),
         scale: AutomationScale::Linear,
         base,
         stepped: false,
@@ -100,6 +159,8 @@ pub enum EqControl {
     Frequency,
     /// Boost or cut in dB, unavailable on pass filters.
     Gain,
+    /// Quality factor, available only on peak filters.
+    Q,
 }
 
 impl EqControl {
@@ -107,6 +168,7 @@ impl EqControl {
         match self {
             Self::Frequency => "frequency",
             Self::Gain => "gain",
+            Self::Q => "q",
         }
     }
 
@@ -115,6 +177,10 @@ impl EqControl {
             Self::Frequency => band.frequency_hz,
             Self::Gain if !band.kind.shape().is_pass() => band.gain_db,
             Self::Gain => return None,
+            Self::Q => match band.kind {
+                EqBandKind::Peak { q } => q,
+                _ => return None,
+            },
         };
         Some(self.target(Some(base)))
     }
@@ -123,6 +189,7 @@ impl EqControl {
         let (unit, range, scale, default) = match self {
             Self::Frequency => ("Hz", EQ_FREQUENCY_HZ, AutomationScale::Exponential, 20.0),
             Self::Gain => ("dB", EQ_GAIN_DB, AutomationScale::Linear, 0.0),
+            Self::Q => ("", EQ_Q, AutomationScale::Linear, 1.0),
         };
         AutomationTarget {
             unit,
@@ -133,6 +200,18 @@ impl EqControl {
             stepped: false,
         }
     }
+}
+
+fn compressor_target(settings: CompressorSettings, name: &str) -> Option<AutomationTarget> {
+    let base = match name {
+        "threshold" => settings.threshold_db,
+        "ratio" => settings.ratio,
+        "attack" => settings.attack_ms,
+        "release" => settings.release_ms,
+        "makeup" => settings.makeup_db,
+        _ => return None,
+    };
+    numeric_target(BlockKind::Compressor, name, base)
 }
 
 /// Splits an EQ automation target into its insert ID, zero-based band and control.
@@ -150,20 +229,191 @@ pub fn split_eq_target(target: &str) -> Option<(&str, usize, EqControl)> {
     let control = match control {
         "frequency" => EqControl::Frequency,
         "gain" => EqControl::Gain,
+        "q" => EqControl::Q,
         _ => return None,
     };
     Some((insert, usize::from(band - 1), control))
 }
 
+/// A mixer strip that owns its controls and automation lanes.
+#[derive(Clone, Copy, Debug)]
+pub enum ControlOwner<'a> {
+    /// An instrument or audio track.
+    Track(&'a Track),
+    /// A shared effect return.
+    Return(&'a Return),
+    /// The master strip.
+    Master(&'a Master),
+}
+
+impl<'a> ControlOwner<'a> {
+    /// Stable command-facing ID.
+    pub fn id(self) -> &'a str {
+        match self {
+            Self::Track(track) => track.id(),
+            Self::Return(ret) => ret.id(),
+            Self::Master(_) => "master",
+        }
+    }
+
+    /// Mixer strip kind.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Track(_) => "track",
+            Self::Return(_) => "return",
+            Self::Master(_) => "master",
+        }
+    }
+
+    /// Display name.
+    pub fn name(self) -> &'a str {
+        match self {
+            Self::Track(track) => track.name(),
+            Self::Return(ret) => ret.name(),
+            Self::Master(_) => "Master",
+        }
+    }
+
+    /// All stored lanes, including disabled and unresolved lanes.
+    pub fn lanes(self) -> &'a [Lane] {
+        match self {
+            Self::Track(track) => track.automation(),
+            Self::Return(ret) => ret.automation(),
+            Self::Master(master) => master.automation(),
+        }
+    }
+
+    /// Resolves an automatable mixer strip control.
+    pub fn mixer_target(self, target: &str) -> Option<AutomationTarget> {
+        match (self, target) {
+            (Self::Track(track), "volume") => Some(level_target(track.volume_db())),
+            (Self::Return(ret), "volume") => Some(level_target(ret.volume_db())),
+            (Self::Master(master), "volume") => Some(level_target(master.volume_db)),
+            (Self::Track(track), "pan") => Some(linear_target(track.pan(), &PAN, "")),
+            (Self::Return(ret), "pan") => Some(linear_target(ret.pan(), &PAN, "")),
+            (Self::Master(master), "limiter.gain") => {
+                Some(linear_target(master.limiter_gain_db, &LIMITER_GAIN, "dB"))
+            }
+            _ => None,
+        }
+    }
+
+    /// Lists the automatable controls on a return or master mixer strip.
+    pub fn mixer_targets(self) -> impl Iterator<Item = (String, AutomationTarget)> + 'a {
+        ["volume", "pan", "limiter.gain"]
+            .into_iter()
+            .filter_map(move |id| Some((id.to_owned(), self.mixer_target(id)?)))
+    }
+
+    fn bus_blocks(self) -> impl Iterator<Item = &'a Block> {
+        match self {
+            Self::Track(_) => &[],
+            Self::Return(ret) => ret.effects(),
+            Self::Master(master) => master.effects(),
+        }
+        .iter()
+        .filter_map(super::ReturnEffect::block)
+    }
+
+    /// Lists automatable mixer and native effect controls for a bus.
+    pub fn bus_targets(self) -> impl Iterator<Item = (String, AutomationTarget)> + 'a {
+        self.mixer_targets()
+            .chain(self.bus_blocks().flat_map(block_targets))
+    }
+
+    /// A CLAP assignment on this owner. No effect ID means the track instrument.
+    pub fn clap(self, effect: Option<&str>) -> Option<&'a ClapSound> {
+        match self {
+            Self::Track(track) => match effect {
+                Some(id) => track.clap_insert(id),
+                None => track.clap_sound(),
+            },
+            Self::Return(ret) => ret.effects.clap_target(effect?),
+            Self::Master(master) => master.effects.clap_target(effect?),
+        }
+    }
+}
+
 impl Project {
+    /// Finds a track, return or master by its command-facing ID.
+    ///
+    /// # Errors
+    /// Returns an error for an unknown strip.
+    pub fn control_owner(&self, id: &str) -> Result<ControlOwner<'_>, CommandError> {
+        match id.as_bytes().first() {
+            _ if id == "master" => Ok(ControlOwner::Master(&self.master)),
+            Some(b'r') => self.return_bus(id).map(|ret| ControlOwner::Return(ret)),
+            _ => self.track(id).map(ControlOwner::Track),
+        }
+    }
+
+    /// Lists control owners in mixer order.
+    pub fn control_owners(&self) -> impl Iterator<Item = ControlOwner<'_>> {
+        self.tracks()
+            .iter()
+            .map(|track| ControlOwner::Track(track))
+            .chain(self.returns().iter().map(|ret| ControlOwner::Return(ret)))
+            .chain([ControlOwner::Master(&self.master)])
+    }
+
+    pub(super) fn lanes_mut<'a>(&mut self, id: &'a str) -> Result<LanesMut<'_, 'a>, CommandError> {
+        let automation = match id.as_bytes().first() {
+            _ if id == "master" => &mut self.master.automation,
+            Some(b'r') => &mut self.return_mut(id)?.automation,
+            _ => &mut self.track_mut(id)?.automation,
+        };
+        Ok(LanesMut { id, automation })
+    }
+
+    /// The assigned patch or effect-chain blocks for a mixer strip.
+    pub fn control_blocks<'a>(
+        &'a self,
+        owner: ControlOwner<'a>,
+    ) -> impl Iterator<Item = &'a Block> {
+        let patch = match owner {
+            ControlOwner::Track(track) => self.automation_patch(track),
+            _ => None,
+        };
+        patch
+            .into_iter()
+            .flat_map(Patch::blocks)
+            .chain(owner.bus_blocks())
+    }
+
+    /// Resolves a target on any mixer strip.
+    pub fn resolve_control(
+        &self,
+        owner: ControlOwner<'_>,
+        target: &str,
+    ) -> Option<AutomationTarget> {
+        if split_param_target(target).is_some() {
+            let param = owner
+                .lanes()
+                .iter()
+                .find(|lane| lane.target() == target)?
+                .param()?;
+            return param.resolve(owner, target);
+        }
+        match owner {
+            ControlOwner::Track(track) => self.resolve_automation_target(track, target),
+            ControlOwner::Return(_) | ControlOwner::Master(_) => {
+                owner.mixer_target(target).or_else(|| {
+                    let (id, name) = target.split_once('.')?;
+                    let block = owner.bus_blocks().find(|block| block.id() == id)?;
+                    block_target(block, name)
+                })
+            }
+        }
+    }
+
     /// Resolves a target against a track's current patch or mixer settings.
     pub fn resolve_automation_target(
         &self,
         track: &Track,
         target: &str,
     ) -> Option<AutomationTarget> {
-        if target == "volume" {
-            return Some(level_target(track.volume_db()));
+        if let Some(target) = ControlOwner::Track(track).mixer_target(target) {
+            return Some(target);
         }
         if let Some(id) = target.strip_prefix("send.")
             && self.return_bus(id).is_ok()
@@ -181,7 +431,7 @@ impl Project {
                 .iter()
                 .find(|lane| lane.target() == target)?
                 .param()?;
-            return param.resolve(track, target);
+            return param.resolve(ControlOwner::Track(track), target);
         }
         if let Some((id, band, control)) = split_eq_target(target) {
             let insert = track.inserts().iter().find(|insert| insert.id() == id)?;
@@ -190,13 +440,18 @@ impl Project {
             };
             return control.resolve(bands[band]);
         }
-        let id = target.strip_suffix(".cutoff")?;
+        let (id, name) = target.split_once('.')?;
+        if let Some(insert) = track.inserts().iter().find(|insert| insert.id() == id)
+            && let InsertEffect::Compressor { settings, .. } = insert.effect()
+        {
+            return compressor_target(*settings, name);
+        }
         let block = self
             .automation_patch(track)?
             .blocks()
             .iter()
-            .find(|block| block.id() == id && block.kind() == BlockKind::Filter)?;
-        filter_cutoff_target(Some(block.value("cutoff")?.as_f64()?))
+            .find(|block| block.id() == id)?;
+        block_target(block, name)
     }
 
     /// Lists volume, patch controls, sends, EQ controls in insert and band order, and resolved parameter lanes.
@@ -204,12 +459,26 @@ impl Project {
         &'a self,
         track: &'a Track,
     ) -> impl Iterator<Item = (String, AutomationTarget)> + 'a {
-        let cutoffs = self.automation_patch(track).into_iter().flat_map(|patch| {
-            patch
-                .blocks()
+        let blocks = || {
+            self.automation_patch(track)
+                .into_iter()
+                .flat_map(|patch| patch.blocks().iter().flat_map(block_targets))
+        };
+        let cutoff = |(id, _): &(String, AutomationTarget)| id.ends_with(".cutoff");
+        let compressors = track.inserts().iter().flat_map(|insert| {
+            BlockKind::Compressor
+                .spec()
+                .params
                 .iter()
-                .filter(|block| block.kind() == BlockKind::Filter)
-                .map(|block| format!("{}.cutoff", block.id()))
+                .filter_map(move |param| {
+                    let InsertEffect::Compressor { settings, .. } = insert.effect() else {
+                        return None;
+                    };
+                    Some((
+                        format!("{}.{}", insert.id(), param.name),
+                        compressor_target(*settings, param.name)?,
+                    ))
+                })
         });
         let eq_bands = track.inserts().iter().flat_map(|insert| {
             let bands = match insert.effect() {
@@ -217,7 +486,7 @@ impl Project {
                 _ => &[],
             };
             bands.iter().enumerate().flat_map(move |(index, &band)| {
-                [EqControl::Frequency, EqControl::Gain]
+                [EqControl::Frequency, EqControl::Gain, EqControl::Q]
                     .into_iter()
                     .filter_map(move |control| {
                         let target = control.resolve(band)?;
@@ -226,22 +495,26 @@ impl Project {
                     })
             })
         });
-        std::iter::once(String::from("volume"))
-            .chain(cutoffs)
-            .chain(
-                self.returns()
-                    .iter()
-                    .map(|ret| format!("send.{}", ret.id())),
-            )
-            .filter_map(|target| {
-                self.resolve_automation_target(track, &target)
-                    .map(|control| (target, control))
-            })
+        std::iter::once((String::from("volume"), level_target(track.volume_db())))
+            .chain(blocks().filter(cutoff))
+            .chain(self.returns().iter().filter_map(|ret| {
+                let id = format!("send.{}", ret.id());
+                let control = self.resolve_automation_target(track, &id)?;
+                Some((id, control))
+            }))
             .chain(eq_bands)
+            .chain(compressors)
+            .chain(blocks().filter(move |row| !cutoff(row)))
+            .chain(
+                ControlOwner::Track(track)
+                    .mixer_targets()
+                    .filter(|(id, _)| id != "volume"),
+            )
             .chain(track.automation().iter().filter_map(|lane| {
                 Some((
                     lane.target.clone(),
-                    lane.param()?.resolve(track, lane.target())?,
+                    lane.param()?
+                        .resolve(ControlOwner::Track(track), lane.target())?,
                 ))
             }))
     }
@@ -262,11 +535,11 @@ impl Project {
         target: &str,
         new_param: Option<&AutomationParam>,
     ) -> Result<AutomationTarget, CommandError> {
-        let owner = self.track(track)?;
-        if let Some(resolved) = self.resolve_automation_target(owner, target) {
+        let owner = self.control_owner(track)?;
+        if let Some(resolved) = self.resolve_control(owner, target) {
             return Ok(resolved);
         }
-        if canonical_param(target) && owner.find_lane(target).is_some() {
+        if canonical_param(target) && owner.lanes().iter().any(|lane| lane.target() == target) {
             return Err(CommandError::new(
                 "stale_param_lane",
                 format!("The automation lane {target} on {track} belongs to a different plugin."),
@@ -332,12 +605,9 @@ impl AutomationParam {
             && self.control().contains(self.default)
     }
 
-    fn resolve(&self, track: &Track, target: &str) -> Option<AutomationTarget> {
+    fn resolve(&self, owner: ControlOwner<'_>, target: &str) -> Option<AutomationTarget> {
         let (insert, _) = split_param_target(target)?;
-        let sound = match insert {
-            Some(id) => track.clap_insert(id),
-            None => track.clap_sound(),
-        }?;
+        let sound = owner.clap(insert)?;
         (sound.clap_id() == self.plugin).then(|| self.control())
     }
 
@@ -454,7 +724,12 @@ impl Point {
     }
 }
 
-impl Track {
+pub(super) struct LanesMut<'a, 'id> {
+    id: &'id str,
+    automation: &'a mut Vec<Lane>,
+}
+
+impl LanesMut<'_, '_> {
     pub(super) fn set_point(
         &mut self,
         target: String,
@@ -491,7 +766,7 @@ impl Track {
         let points = &mut self.automation[index].points;
         let point = points
             .binary_search_by_key(&beat, Point::beat)
-            .map_err(|_insertion_index| no_point_at(&self.id, target, beat))?;
+            .map_err(|_insertion_index| no_point_at(self.id, target, beat))?;
         points.remove(point);
         Ok(self.remaining_lane(index))
     }
@@ -531,12 +806,12 @@ impl Track {
             .transpose()?;
         let index = self
             .find_lane(target)
-            .ok_or_else(|| no_point_at(&self.id, target, beat))?;
+            .ok_or_else(|| no_point_at(self.id, target, beat))?;
         let lane = &mut self.automation[index];
         let points = &mut lane.points;
         let source = points
             .binary_search_by_key(&beat, Point::beat)
-            .map_err(|_insertion_index| no_point_at(&self.id, target, beat))?;
+            .map_err(|_insertion_index| no_point_at(self.id, target, beat))?;
         let value = if let Some(value) = value {
             value
         } else {
@@ -601,13 +876,13 @@ impl Track {
 }
 
 impl Project {
-    pub(super) fn validate_automation(&self, track: &Track) -> Result<(), FileError> {
+    pub(super) fn validate_automation(&self, owner: ControlOwner<'_>) -> Result<(), FileError> {
         let mut targets = BTreeSet::new();
-        for lane in track.automation() {
+        for lane in owner.lanes() {
             let invalid = |reason: &str| {
                 FileError::Automation(format!(
                     "{} {} automation {reason}",
-                    track.id(),
+                    owner.id(),
                     lane.target
                 ))
             };
@@ -626,7 +901,7 @@ impl Project {
                 if lane.param().is_some() {
                     return Err(invalid("has an unexpected parameter descriptor"));
                 }
-                self.resolve_automation_target(track, lane.target())
+                self.resolve_control(owner, lane.target())
                     .or_else(|| {
                         split_eq_target(lane.target()).map(|(_, _, control)| control.target(None))
                     })

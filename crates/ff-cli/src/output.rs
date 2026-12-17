@@ -674,6 +674,10 @@ fn automation_targets(data: &Value) -> Result<()> {
         let target = row["target"]
             .as_str()
             .context("missing automation target")?;
+        if let Some(reason) = row["reason"].as_str() {
+            writeln!(out, "{track}  {target}  {reason}")?;
+            continue;
+        }
         let min = row["min"].as_f64().context("missing target minimum")?;
         let max = row["max"].as_f64().context("missing target maximum")?;
         let automated = if row["automated"] == true {
@@ -815,6 +819,8 @@ fn edited(outcome: &Value) -> Result<()> {
         } else {
             writeln!(out, "Added return {ret}.")?;
         }
+    } else if let Some(effect) = outcome["effect"].as_str() {
+        writeln!(out, "Added effect {effect} to master.")?;
     } else if let Some(note) = outcome["note"].as_str() {
         writeln!(out, "Added note {note}.")?;
     } else if let Some(notes) = outcome["notes"].as_array() {

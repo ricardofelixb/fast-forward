@@ -2562,7 +2562,11 @@ impl App {
                 self.timeline.params.sync(&project, generation);
                 if let Ok(track) = project.track(&track) {
                     let effects = self.plugins.effects(&self.handle);
-                    match self.timeline.params.open(&self.handle, track, effects) {
+                    match self
+                        .timeline
+                        .params
+                        .open(&self.handle, &project, track, effects)
+                    {
                         Ok(search) => self.param_search = Some(search),
                         Err(error) => self.fail(error.to_string()),
                     }

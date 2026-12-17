@@ -69,7 +69,9 @@ use returns::{EffectChain, ReturnMixer};
 pub use shift::{MAX_SHIFT_CENTS, shift_pitch};
 pub use spectrum::{BandLevel, SpectrumReading};
 use std::sync::Arc;
-use strip::{Sends, apply_volume, automated_gain, volume_lane};
+use strip::{
+    Sends, apply_volume, automated_gain, linear_value, mixer_lane, pan_gains, volume_lane,
+};
 pub use tempo::{TempoEstimate, estimate_tempo};
 use voice::NoteOn;
 
@@ -148,10 +150,10 @@ impl Mixer {
         live: bool,
     ) -> Self {
         // Only the full mix reaches the master chain.
-        let (returns, pad, master_effects) = match scope {
-            Scope::Mix => (project.returns(), None, project.master().effects()),
-            Scope::Track(_, pad) => (&[][..], pad, &[][..]),
-            Scope::Return(ret) => (std::slice::from_ref(ret), None, &[][..]),
+        let (returns, pad) = match scope {
+            Scope::Mix => (project.returns(), None),
+            Scope::Track(_, pad) => (&[][..], pad),
+            Scope::Return(ret) => (std::slice::from_ref(ret), None),
         };
         let schedule = if live {
             Schedule::Live
@@ -176,7 +178,7 @@ impl Mixer {
                 let gain = if live || !routed {
                     [0.0; 2]
                 } else if lane.is_some() {
-                    strip::pan_gains(track.pan())
+                    pan_gains(track.pan())
                 } else {
                     strip::strip_gains(track)
                 };
@@ -184,7 +186,7 @@ impl Mixer {
                     TrackMixer::compile(project, track, rate, end, gain, pool, schedule);
                 mixer.routed = routed;
                 if routed {
-                    mixer.inserts = InsertChain::compile(project, track, rate);
+                    mixer.route_strip(project, track, rate);
                 }
                 mixer.volume_lane = lane.cloned();
                 mixer.sends = sends;
@@ -237,7 +239,7 @@ impl Mixer {
                 .collect(),
             audition: AuditionSlot::default(),
             master: matches!(scope, Scope::Mix).then(|| Master::new(project.master(), rate)),
-            master_effects: EffectChain::compile("master", master_effects, None, rate),
+            master_effects: EffectChain::master(project, matches!(scope, Scope::Mix), rate),
             telemetry: None,
             rate,
             tempo: project.tempo(),
@@ -337,7 +339,7 @@ impl Mixer {
         }
         let mut frame = if self.return_only { [0.0; 2] } else { dry };
         for ret in self.returns.iter_mut().flatten() {
-            let out = ret.process(transport, metered)?;
+            let out = ret.process(transport, time, metered)?;
             if metered {
                 ret.peak.add(out);
             }
@@ -349,9 +351,11 @@ impl Mixer {
         if let Some(telemetry) = &mut self.telemetry {
             telemetry.master_chain_input.add(frame);
         }
-        let frame = self.master_effects.process(frame, transport, metered)?;
+        let frame = self
+            .master_effects
+            .process(frame, transport, time, metered)?;
         let out = self.master.as_mut().map_or(frame, |master| {
-            master.process(if flush_master { [0.0; 2] } else { frame })
+            master.process_at(if flush_master { [0.0; 2] } else { frame }, Some(time))
         });
         if let Some(telemetry) = &mut self.telemetry {
             telemetry.master_peak.add(out);
@@ -414,6 +418,8 @@ struct TrackMixer {
     // An active offline lane supplies the volume term, leaving just pan here.
     gain: Stereo,
     volume_lane: Option<Lane>,
+    pan_lane: Option<Arc<Lane>>,
+    base_gain: f32,
     sends: Sends,
     peak: Peak,
     chain_input: Peak,
@@ -433,6 +439,15 @@ struct Event {
 }
 
 impl TrackMixer {
+    /// Prepares the inserts, pan lane and base gain of a track that reaches the mix.
+    fn route_strip(&mut self, project: &Project, track: &Track, rate: u32) {
+        self.inserts = InsertChain::compile(project, track, rate);
+        self.pan_lane = mixer_lane(ff_core::ControlOwner::Track(track), "pan")
+            .cloned()
+            .map(Arc::new);
+        self.base_gain = strip::base_gain(track);
+    }
+
     fn compile(
         project: &Project,
         track: &Track,
@@ -534,6 +549,8 @@ impl TrackMixer {
             live: None,
             gain,
             volume_lane: None,
+            pan_lane: None,
+            base_gain: 0.0,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
             chain_input: Peak::default(),
@@ -566,6 +583,8 @@ impl TrackMixer {
             hosted: None,
             gain,
             volume_lane: None,
+            pan_lane: None,
+            base_gain: 0.0,
             sends: Sends::default(),
             peak: Peak::new(track.id(), 't'),
             chain_input: Peak::default(),
@@ -602,8 +621,18 @@ impl TrackMixer {
     }
 
     fn apply_strip(&mut self, out: Stereo, frame: usize, time: AutomationFrame) -> Stereo {
+        let pan = self
+            .pan_lane
+            .as_deref()
+            .map(|lane| pan_gains(linear_value(lane, time)));
         if let Some(live) = &mut self.live {
-            live.apply_strip(out, frame, time)
+            live.apply_strip(out, frame, time, pan)
+        } else if let Some(pan) = pan {
+            let volume = self.volume_lane.as_ref().map_or_else(
+                || f64::from(self.base_gain),
+                |lane| automated_gain(lane, time.project_frame, time.frames_per_beat),
+            );
+            apply_volume(out, pan, volume)
         } else if let Some(lane) = &self.volume_lane {
             apply_volume(
                 out,
@@ -615,10 +644,11 @@ impl TrackMixer {
         }
     }
 
-    fn pending(&self) -> bool {
+    fn pending(&self, frame: usize) -> bool {
         // The pan gains of an audible automated strip are never both zero.
         self.gain.iter().any(|&gain| gain != 0.0)
-            && (self.instrument.pending()
+            && (!self.instrument.voices_free(frame)
+                || self.instrument.pending()
                 || self.hosted.as_deref().is_some_and(Hosted::pending)
                 || self.inserts.pending())
     }

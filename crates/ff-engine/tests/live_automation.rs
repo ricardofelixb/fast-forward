@@ -432,3 +432,99 @@ fn mute_and_solo_gate_an_automated_track() {
         }
     }
 }
+
+#[test]
+fn a_pan_lane_keeps_the_volume_fades_of_fader_and_lane_edits() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "8"]);
+    edit(&mut doc, "track volume", &["t1", "-6"]);
+    let mut control = Document::new(doc.project().clone());
+    // A centred pan lane has the same gains as the static centre pan.
+    edit(&mut doc, "automation set", &["t1", "pan", "0", "0"]);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    let (mut reference, mut reference_input) = engine::new(control.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    reference_input.transport(TransportCommand::Play);
+    for engine in [&mut engine, &mut reference] {
+        drop(run(engine, 12_000));
+    }
+    for (command, args) in [
+        ("track volume", &["t1", "-20"][..]),
+        ("automation set", &["t1", "volume", "0", "-3"][..]),
+        ("automation enable", &["t1", "volume", "off"][..]),
+        ("automation clear", &["t1", "volume"][..]),
+    ] {
+        edit(&mut doc, command, args);
+        input.update(doc.project());
+        edit(&mut control, command, args);
+        reference_input.update(control.project());
+        let actual = run(&mut engine, 2_400);
+        let expected = run(&mut reference, 2_400);
+        assert!(peak(&expected) > 0.01);
+        let error = actual
+            .iter()
+            .zip(&expected)
+            .map(|(actual, expected)| (actual - expected).abs())
+            .fold(0.0, f32::max);
+        assert!(error < 1e-6, "{command} {args:?} differs by {error}");
+    }
+}
+
+#[test]
+fn moving_return_and_master_eq_lanes_match_the_offline_render() {
+    let mut doc = song();
+    edit(&mut doc, "note add", &["t1", "C4", "0", "2"]);
+    edit(&mut doc, "note add", &["t1", "E4", "4.5", "3"]);
+    edit(&mut doc, "return add", &["bus"]);
+    edit(&mut doc, "return effect add", &["r1", "eq"]);
+    edit(&mut doc, "send set", &["t1", "r1", "0"]);
+    edit(&mut doc, "master effect add", &["eq"]);
+    for (owner, target, from, to) in [
+        ("r1", "eq1.mid_gain", "-12", "12"),
+        ("master", "eq1.low_gain", "6", "-12"),
+    ] {
+        edit(&mut doc, "automation set", &[owner, target, "0", from]);
+        edit(&mut doc, "automation set", &[owner, target, "6", to]);
+    }
+    let mut flat = Document::new(doc.project().clone());
+    edit(&mut flat, "automation clear", &["r1", "eq1.mid_gain"]);
+    edit(&mut flat, "automation clear", &["master", "eq1.low_gain"]);
+    let frames = 8 * FRAMES_PER_BEAT;
+    let read = |project: &Project| {
+        let mut render = Render::range(
+            project,
+            Ticks::ZERO,
+            Some(beat(8.0)),
+            Some(0.0),
+            SAMPLE_RATE,
+        );
+        let mut audio = vec![0.0; frames * 2];
+        assert_eq!(render.read(&mut audio), frames);
+        audio
+    };
+    let expected = read(doc.project());
+    assert_ne!(expected, read(flat.project()));
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Play);
+    let live = run(&mut engine, frames + LOOKAHEAD);
+    assert_eq!(live[LOOKAHEAD * 2..], expected);
+
+    // A seek to an unaligned beat restarts the lanes from that song frame.
+    // Live playback does not chase notes, so the next one starts after it.
+    let start = beat(4.25);
+    let mut render = Render::range(
+        doc.project(),
+        start,
+        Some(beat(6.0)),
+        Some(0.0),
+        SAMPLE_RATE,
+    );
+    let frames = 7 * FRAMES_PER_BEAT / 4;
+    let mut expected = vec![0.0; frames * 2];
+    assert_eq!(render.read(&mut expected), frames);
+    let (mut engine, mut input) = engine::new(doc.project(), SAMPLE_RATE);
+    input.transport(TransportCommand::Seek(start));
+    input.transport(TransportCommand::Play);
+    let live = run(&mut engine, frames + LOOKAHEAD);
+    assert_eq!(live[LOOKAHEAD * 2..], expected);
+}

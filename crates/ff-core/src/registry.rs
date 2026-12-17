@@ -135,6 +135,8 @@ pub enum ParamType {
     PluginTarget,
     /// A track or clip identifier, such as t1 or c1.
     TrackOrClip,
+    /// A track ID, return ID or the literal master.
+    ControlOwner,
     /// A compressor's internal signal or the ID of an external detector track.
     TrackOrInternal {
         /// Accepted alternative to a track ID.
@@ -319,7 +321,7 @@ const PLUGIN_TARGET: ParamSpec = param(
     true,
     None,
     Positional,
-    "Track ID for an instrument, or effect ID for a track insert or return effect",
+    "Track ID for an instrument, or effect ID for a track, return or master effect",
 );
 const EQ_BAND: ParamSpec = param(
     "band",
@@ -404,6 +406,14 @@ const NO_MIDI: ParamSpec = param(
     Some("off"),
     Argument::Switch,
     "Disable MIDI input",
+);
+const AUTOMATION_OWNER: ParamSpec = param(
+    "track",
+    ParamType::ControlOwner,
+    true,
+    None,
+    Positional,
+    "Mixer strip ID: tN, rN or master",
 );
 const AUTOMATION_TARGET: ParamSpec = text(
     "target",
@@ -1168,43 +1178,44 @@ commands! {
     } => "listen", Session, "Render and measure a passage to hear", "fast-forward listen --from 0 --to 4";
 
     AutomationSet {
-        track: String => TRACK,
+        track: String => AUTOMATION_OWNER,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
         value: f64 => param("value", ParamType::AutomationValue, true, None, Positional, "Value in the target's unit");
         param: AutomationParam
     } => "automation set", Edit, "Set a breakpoint at a song beat", "fast-forward automation set t1 volume 32 -60";
     AutomationRemove {
-        track: String => TRACK,
+        track: String => AUTOMATION_OWNER,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
     } => "automation remove", Edit, "Remove a breakpoint", "fast-forward automation remove t1 volume 32";
     AutomationClear {
-        track: String => TRACK,
+        track: String => AUTOMATION_OWNER,
         target: String => AUTOMATION_TARGET,
         from: Option<Ticks> => param("from", ParamType::SongBeat, false, None, Flag("B"), "Include points at this beat or later"),
         to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "Exclude points at this beat or later"),
     } => "automation clear", Edit, "Clear a lane or a range of breakpoints", "fast-forward automation clear t1 volume --from 8 --to 24";
     AutomationMove {
-        track: String => TRACK,
+        track: String => AUTOMATION_OWNER,
         target: String => AUTOMATION_TARGET,
         beat: Ticks => AUTOMATION_BEAT,
         to: Option<Ticks> => param("to", ParamType::SongBeat, false, None, Flag("B"), "New song beat"),
         value: Option<f64> => param("value", ParamType::AutomationValue, false, None, Flag("V"), "New value in the target's unit"),
     } => "automation move", Edit, "Change a breakpoint's beat, value or both", "fast-forward automation move t1 volume 32 --to 24 --value -48";
     AutomationEnable {
-        track: String => TRACK,
+        track: String => AUTOMATION_OWNER,
         target: String => AUTOMATION_TARGET,
         on: Option<bool> => param("on", OnOff, false, None, Positional, "On or off; omit to toggle"),
     } => "automation enable", Edit, "Set or toggle a lane without losing its breakpoints", "fast-forward automation enable t1 volume off";
     AutomationList {
-        track: Option<String> => param("track", TrackId, false, None, Positional, "List lanes on this track only"),
-        target: Option<String> => param("target", Text, false, None, Flag("CONTROL"), "List only this control's lane (requires track)"),
+        track: Option<String> => param("track", ParamType::ControlOwner, false, None, Positional, "List lanes on this mixer strip only"),
+        target: Option<String> => param("target", Text, false, None, Flag("CONTROL"), "List only this control's lane (requires a mixer strip ID)"),
         at: Option<Ticks> => param("at", ParamType::SongBeat, false, None, Flag("B"), "Show each lane's value at this song beat"),
-    } => "automation list", Query, "List track automation lanes", "fast-forward automation list t1 --at 16";
+    } => "automation list", Query, "List automation lanes", "fast-forward automation list t1 --at 16";
     AutomationTargets {
-        track: String => TRACK,
-    } => "automation targets", Query, "List the controls a track can automate", "fast-forward automation targets t1";
+        track: String => AUTOMATION_OWNER,
+        all: bool => param("all", OnOff, false, Some("off"), Argument::Switch, "Include non-automatable block and CLAP controls with reasons"),
+    } => "automation targets", Query, "Discover controls on a mixer strip", "fast-forward automation targets t1 --all";
 }
 
 /// Lists all commands and their documentation.
@@ -1992,6 +2003,15 @@ impl ParamSpec {
             .map_err(|error| self.invalid(error.message()))
     }
 
+    fn control_owner(&self, text: &str) -> Result<(), CommandError> {
+        let strip = ['t', 'r']
+            .into_iter()
+            .any(|prefix| id_number(text, prefix).is_some());
+        (text == "master" || strip)
+            .then_some(())
+            .ok_or_else(|| self.invalid("expected tN, rN or master"))
+    }
+
     fn scalar(&self, input: Value) -> Result<Value, CommandError> {
         let text = match &input {
             Value::String(text) => text.as_str(),
@@ -2024,6 +2044,7 @@ impl ParamSpec {
         };
         match self.ty {
             TrackId => self.id(input, 't'),
+            ParamType::ControlOwner => self.control_owner(text).map(|()| input),
             ParamType::InsertId => self.id(input, 'i'),
             ParamType::PluginTarget => self.plugin_target(text).map(|()| input),
             ParamType::TrackOrClip => self.track_or_clip(input),

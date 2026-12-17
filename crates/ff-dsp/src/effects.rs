@@ -2,7 +2,11 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 
 use ff_core::{Block, BlockKind};
 
-use crate::{frames, ramp::Ramp};
+use crate::{
+    automation::{AutomationFrame, BlockLanes},
+    frames,
+    ramp::Ramp,
+};
 
 pub(crate) const QUIET: f32 = 0.000_031_622_777; // -90 dBFS
 const CEILING: f32 = 1.0 - f32::EPSILON;
@@ -10,6 +14,8 @@ pub(crate) type Stereo = [f32; 2];
 
 #[derive(Debug)]
 pub(crate) struct Effect {
+    kind: BlockKind,
+    rate: u32,
     mix: f32,
     processor: Processor,
     settings: Ramp<4>,
@@ -43,6 +49,8 @@ impl Effect {
             _ => unreachable!("only track blocks construct effects"),
         };
         Self {
+            kind: block.kind(),
+            rate,
             mix: mix as f32,
             processor,
             settings: Ramp::new([mix, a, b, spread]),
@@ -105,10 +113,34 @@ impl Effect {
         }
     }
 
-    pub(crate) fn process(&mut self, dry: Stereo) -> Stereo {
-        if let Some(settings) = self.settings.step() {
-            self.apply(settings);
+    pub(crate) fn process(
+        &mut self,
+        dry: Stereo,
+        lanes: &BlockLanes,
+        time: Option<AutomationFrame>,
+    ) -> Stereo {
+        self.settings.step();
+        let mut settings = self.settings.value;
+        if let Some(time) = time.filter(|_| !lanes.is_empty()) {
+            let controls = match self.kind {
+                BlockKind::Drive => ["mix", "amount", "", ""],
+                BlockKind::Delay => ["mix", "time", "feedback", "spread"],
+                BlockKind::Reverb => ["mix", "", "damp", ""],
+                BlockKind::Chorus => ["mix", "rate", "depth", ""],
+                _ => unreachable!("only track blocks construct effects"),
+            };
+            for (setting, name) in settings.iter_mut().zip(controls) {
+                if let Some(value) = lanes.value(name, time) {
+                    *setting = match name {
+                        "time" => (value * f64::from(self.rate)).max(1.0),
+                        "rate" => TAU * value / f64::from(self.rate),
+                        "depth" => value * f64::from(self.rate) / 1_000.0,
+                        _ => value,
+                    };
+                }
+            }
         }
+        self.apply(settings);
         if self.mix == 0.0 {
             if let Processor::Reverb(reverb) = &mut self.processor {
                 reverb.step_resize();

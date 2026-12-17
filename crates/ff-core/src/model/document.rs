@@ -822,18 +822,18 @@ impl Project {
                 let value = self
                     .require_automation_target(&track, &target, param.as_ref())?
                     .point_value(&target, value)?;
-                let lane = self
-                    .track_mut(&track)?
-                    .set_point(target, beat, value, param);
-                automation_outcome(track, Some(lane))
+                let mut lanes = self.lanes_mut(&track)?;
+                let lane = lanes.set_point(target, beat, value, param);
+                automation_outcome(track.clone(), Some(lane))
             }
             Command::AutomationRemove {
                 track,
                 target,
                 beat,
             } => {
-                let lane = self.track_mut(&track)?.remove_point(&target, beat)?;
-                automation_outcome(track, lane)
+                let mut lanes = self.lanes_mut(&track)?;
+                let lane = lanes.remove_point(&target, beat)?;
+                automation_outcome(track.clone(), lane)
             }
             Command::AutomationClear {
                 track,
@@ -841,8 +841,9 @@ impl Project {
                 from,
                 to,
             } => {
-                let lane = self.track_mut(&track)?.clear_points(&target, from, to)?;
-                automation_outcome(track, lane)
+                let mut lanes = self.lanes_mut(&track)?;
+                let lane = lanes.clear_points(&target, from, to)?;
+                automation_outcome(track.clone(), lane)
             }
             Command::AutomationMove {
                 track,
@@ -852,14 +853,14 @@ impl Project {
                 value,
             } => {
                 let resolved = self.require_automation_target(&track, &target, None)?;
-                let lane = self
-                    .track_mut(&track)?
-                    .move_point(&target, beat, to, value, resolved)?;
-                automation_outcome(track, Some(lane))
+                let mut lanes = self.lanes_mut(&track)?;
+                let lane = lanes.move_point(&target, beat, to, value, resolved)?;
+                automation_outcome(track.clone(), Some(lane))
             }
             Command::AutomationEnable { track, target, on } => {
-                let lane = self.track_mut(&track)?.enable_lane(&target, on)?;
-                automation_outcome(track, Some(lane))
+                let mut lanes = self.lanes_mut(&track)?;
+                let lane = lanes.enable_lane(&target, on)?;
+                automation_outcome(track.clone(), Some(lane))
             }
             Command::ClipAdd {
                 track,
