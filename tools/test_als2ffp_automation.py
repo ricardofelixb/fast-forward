@@ -86,6 +86,70 @@ class Automation(unittest.TestCase):
         self.assertEqual(report["counts"]["mapped_envelopes"], 4)
         self.assertTrue(any("not silence" in note for note in report["lanes"][0]["approximations"]))
 
+    @unittest.skipUnless(FF, "FAST_FORWARD required to validate native targets")
+    def test_configured_curved_cutoff_decay_and_sustain_read_back_in_native_units(self):
+        def parameter(name, target):
+            return f'''<PluginFloatParameter Id="{target}"><ParameterName Value="{name}"/>
+              <ParameterId Value="{target + 100}"/>{control("ParameterValue", 0, target)}
+              </PluginFloatParameter>'''
+
+        plugin = '<AuPluginDevice Id="5"><PluginDesc><AuPluginInfo><Name Value="Example Synth"/>' \
+                 '</AuPluginInfo></PluginDesc><ParameterList>' + ''.join(
+                     parameter(name, target) for name, target in
+                     [("Tone", 41), ("Decay", 42), ("Sustain", 43), (" Hold ", 44), ("Other", 45)]
+                 ) + '</ParameterList><ModulationTarget Id="44"/></AuPluginDevice>'
+        tone = event(0, 0, CurveControl1X=1/3, CurveControl1Y=0,
+                     CurveControl2X=2/3, CurveControl2Y=1)
+        automation = envelopes(
+            envelope(41, tone, event(4, 1)), envelope(42, event(0, 0), event(4, 1)),
+            envelope(43, event(0, 1), event(4, 0)),
+            envelope(44, event(-63072000, 0, "Enum"), event(2, 1, "Enum")),
+            envelope(99, event(0, "false", "Bool")),
+        )
+        source = track("Midi", 7, "", chain=devices(plugin), envelopes=automation)
+        mapping = self.root / "controls.json"
+        rules = [{"source_track_id": "7", "source_device_id": "5", "source_parameter_name": name,
+                  "target": target, "calibration": anchors, "interpolation": interpolation}
+                 for name, target, anchors, interpolation in [
+                     ("Tone", "filter1.cutoff", [[0, 100], [1, 6400]], "exponential"),
+                     ("Decay", "env1.decay", [[0, 0.01], [0.25, 0.1], [1, 1]], "linear"),
+                     ("Sustain", "env1.sustain", [[0, 0.2], [1, 0.8]], "linear")]]
+        mapping.write_text(json.dumps(rules))
+        options = ["--automation-map", str(mapping)] + self.patch_options()
+        self.load(self.convert(source, *options))
+        for beat, cutoff, decay, sustain in [(1, 100 * 64 ** 0.15625, 0.1, 0.65),
+                                            (3, 100 * 64 ** 0.84375, 0.7, 0.35),
+                                            (4, 6400, 1, 0.2)]:
+            rows = self.check_ff("automation", "list", "t1", "--at", str(beat))["tracks"][0]["lanes"]
+            values = {row["target"]: row["value"] for row in rows if row["status"] == "active"}
+            self.assertAlmostEqual(values["filter1.cutoff"], cutoff, delta=cutoff * 0.006)
+            self.assertAlmostEqual(values["env1.decay"], decay, delta=0.001)
+            self.assertAlmostEqual(values["env1.sustain"], sustain, delta=0.001)
+        report = self.manifest()
+        self.assertEqual(report["counts"]["mapped_envelopes"], 3)
+        hold, unknown = [row for row in report["envelopes"] if row["status"] == "unmapped"]
+        self.assertEqual((hold["source_track_id"], hold["device"], hold["parameter_name"], hold["parameter_id"]),
+                         ("7", {"type": "AuPluginDevice", "id": "5", "name": "Example Synth"}, " Hold ", "144"))
+        self.assertEqual(hold["events"][0], {"type": "EnumEvent", "Time": "-63072000", "Value": "0"})
+        self.assertEqual(unknown["reason"], "unknown target ID")
+
+    @unittest.skipUnless(FF, "FAST_FORWARD required to validate native targets")
+    def test_explicit_mapping_rejects_unknown_native_patch_control(self):
+        plugin = f'<PluginDevice Id="5">{control("Tone", 0, 41)}</PluginDevice>'
+        source = track("Midi", 7, "", chain=devices(plugin), envelopes=envelopes(envelope(41, event(0, 0))))
+        mapping = self.root / "controls.json"
+        mapping.write_text(json.dumps([{"source_track_id": "7", "source_device_id": "5",
+                                        "source_parameter_name": "Tone", "target": "filter99.cutoff",
+                                        "calibration": [[0, 100], [1, 6400]]}]))
+        result = self.convert(source, "--automation-map", str(mapping), *self.patch_options())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("filter99.cutoff is not an automatable native patch target", result.stderr)
+        self.assertFalse(self.project.exists())
+        self.assertEqual(self.manifest()["counts"]["unmapped_envelopes"], 1)
+
+    def patch_options(self):
+        return []
+
     def manifest(self):
         return json.loads((self.output / "example.manifest.json").read_text())["automation"]
 
