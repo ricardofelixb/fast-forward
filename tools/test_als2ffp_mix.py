@@ -92,6 +92,31 @@ class Mix(unittest.TestCase):
             measured = self.check_ff("measure", "--return", "r2", "--to", "3")
             self.assertIsNotNone(measured["peak_dbfs"])
 
+    def test_return_speaker_uses_playback_state_and_fader_for_later_switches(self):
+        note = ('<Notes><KeyTracks><KeyTrack><MidiKey Value="60"/><Notes>'
+                '<MidiNoteEvent Time="0" Duration="3" Velocity="100"/>'
+                '</Notes></KeyTrack></KeyTracks></Notes>')
+        source = track("Midi", 8, midi_clip(0, 3, note), mixer(send(0, 0.25, 40), send(1, 0.25, 41)))
+        constant = track("Return", 9, "", control("Speaker", "false", 42),
+                         envelopes=envelopes(envelope(42, event(0, "true", "Bool"))))
+        switching = track("Return", 10, "", control("Speaker", "false", 43), envelopes=envelopes(
+            envelope(43, event(0, "true", "Bool"), event(2, "false", "Bool"))))
+        first, second = self.load(self.convert(source + constant + switching))["returns"]
+        if FF:
+            self.check_ff("track", "patch", "t1", "init")
+            for bus in ("r1", "r2"):
+                measured = self.check_ff("measure", "--return", bus, "--to", "1", "--tail", "0")
+                self.assertIsNotNone(measured["peak_dbfs"], f"Speaker automation silenced {bus} at beat zero")
+        self.assertFalse(first["muted"])
+        self.assertFalse(second["muted"])
+        lane, = second["automation"]
+        self.assertEqual(lane["target"], "volume")
+        self.assertEqual(lane["points"][0], {"beat": 0, "value": 0})
+        self.assertEqual(lane["points"][-1], {"beat": 2, "value": -60})
+        rows = {row["automation_target_id"]: row["destinations"] for row in self.report()["automation"]["envelopes"]}
+        self.assertEqual(rows["42"], [{"owner": "r1", "target": "muted"}])
+        self.assertEqual(rows["43"], [{"owner": "r2", "target": "volume"}])
+
     def test_track_eq_and_nested_group_filter_keep_order_and_motion(self):
         def eq_band(index, mode, frequency, q, target, on="true"):
             return (f'<Bands.{index}><ParameterA><IsOn Value="{on}"/><Mode Value="{mode}"/>'
