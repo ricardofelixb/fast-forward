@@ -2,15 +2,18 @@
 """Convert a local Ableton Live 11 arrangement into a Fast Forward project."""
 
 import argparse
+from bisect import bisect_right
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 import gzip
 import json
+import math
 from pathlib import Path
 import sys
 import xml.etree.ElementTree as ET
 
 
 PPQ = 960
+SILENT = "unassigned-live-instrument"
 
 
 def val(node, path, default=None):
@@ -31,6 +34,23 @@ def num(node, path, default="0"):
 
 def tick(beat):
     return int((beat * PPQ).to_integral_value(rounding=ROUND_HALF_UP))
+
+
+def db(linear):
+    return 20 * math.log10(max(float(linear), 1e-6))
+
+
+def clamp(value, low, high):
+    return max(low, min(high, value))
+
+
+def curve_at(points, beat):
+    i = bisect_right(points, (beat, math.inf))
+    if i == 0 or i == len(points):
+        return points[max(0, i - 1)][1]
+    a, left = points[i - 1]
+    b, right = points[i]
+    return left + (right - left) * (beat - a) / (b - a)
 
 
 def write_json(path, data):
@@ -97,6 +117,49 @@ class Arrangement:
         self.next_id[kind] += 1
         return f"{kind[0]}{value}"
 
+    def mixer(self, track):
+        """Read only mixer controls this layer can translate."""
+        track_id = track.get("Id", "master")
+        mixer = track.find("DeviceChain/Mixer")
+        base = db(num(mixer, "Volume/Manual", "1"))
+        pan = float(num(mixer, "Pan/Manual"))
+        muted = val(mixer, "Speaker/Manual", "true") == "false"
+        target = mixer.find("Volume/AutomationTarget") if mixer is not None else None
+        events, other, approximated = [], 0, False
+        for env in track.findall("AutomationEnvelopes/Envelopes/AutomationEnvelope"):
+            lane = env.findall("Automation/Events/*")
+            if target is not None and val(env, "EnvelopeTarget/PointeeId") == target.get("Id"):
+                events.extend((dec(e.attrib["Time"]), db(dec(e.attrib["Value"])))
+                              for e in lane if e.tag == "FloatEvent")
+                approximated |= any(e.tag != "FloatEvent" or "CurveControl1X" in e.attrib for e in lane)
+            else:
+                other += bool(lane)
+        points = {max(0, tick(time)): value for time, value in sorted(events, key=lambda e: e[0])}
+        if approximated:
+            self.issue("unsupported", track_id, "nonlinear or non-float volume automation reduced to breakpoints")
+        if len(points) < len(events):
+            self.issue("dropped", track_id, "volume events sharing a tick; kept the last event")
+        if other:
+            self.issue("unsupported", track_id, f"{other} non-volume automation envelopes")
+        devices = track.findall("DeviceChain/DeviceChain/Devices/*")
+        if devices:
+            self.issue("unsupported", track_id, f"Live devices not translated: {', '.join(sorted({d.tag for d in devices}))}")
+        if mixer is not None and any(num(s, "Send/Manual") != 0 for s in mixer.findall("Sends/TrackSendHolder")):
+            self.issue("unsupported", track_id, "nonzero sends")
+        if track.tag == "GroupTrack" and (pan or val(mixer, "SoloSink") == "true"):
+            self.issue("unsupported", track_id, "group pan or solo")
+        return base, pan, muted, sorted(points.items())
+
+    def mix(self, track_id, levels):
+        base = sum(m[0] for m in levels)
+        points = sorted({b for m in levels for b, _ in m[3]})
+        values = [sum(curve_at(m[3], b) if m[3] else m[0] for m in levels) for b in points]
+        if any(v != clamp(v, -60, 6) for v in [base, *values]):
+            self.issue("unsupported", track_id, "volume limited to the Fast Forward range")
+        lane = [{"target": "volume", "enabled": True, "points": [
+            {"beat": b / PPQ, "value": clamp(v, -60, 6)} for b, v in zip(points, values)]}] if points else []
+        return clamp(base, -60, 6), clamp(levels[0][1], -1, 1), any(m[2] for m in levels), lane
+
     def notes(self, clip):
         for key_track in clip.findall("Notes/KeyTracks/KeyTrack"):
             key = int(val(key_track, "MidiKey", "-1"))
@@ -149,30 +212,51 @@ class Arrangement:
                        "notes": list(self.note_pass(notes, left, right, position))}
 
     def project(self, live):
-        mixer = live.find("MasterTrack/DeviceChain/Mixer")
-        tempo = num(mixer, "Tempo/Manual", "120")
+        master = live.find("MasterTrack")
+        tempo = num(master, "DeviceChain/Mixer/Tempo/Manual", "120")
         if not 20 <= tempo <= 400:
             raise ValueError("tempo must be from 20 to 400 BPM")
         transport = live.find("Transport")
         loop_start = num(transport, "LoopStart")
         loop_end = loop_start + num(transport, "LoopLength", "16")
-        tracks = []
-        for track in live.findall("Tracks/*"):
+        if tick(loop_start) < 0 or tick(loop_end) <= tick(loop_start):
+            raise ValueError("invalid arrangement loop bounds")
+        tracks, patches = [], []
+        source = live.findall("Tracks/*")
+        groups = {t.get("Id"): t for t in source if t.tag == "GroupTrack"}
+        group_mix = {key: self.mixer(group) for key, group in groups.items()}
+        for track in source:
+            source_id = track.get("Id")
             if track.tag not in ("MidiTrack", "AudioTrack"):
-                self.issue("unsupported", track.get("Id"), track.tag)
+                if track.tag != "GroupTrack":
+                    self.issue("unsupported", source_id, track.tag)
                 continue
             audio = track.tag == "AudioTrack"
             track_id = self.new_id("track")
-            self.report["tracks"].append({"source_track_id": track.get("Id"), "track_id": track_id})
+            self.report["tracks"].append({"source_track_id": source_id, "track_id": track_id})
+            levels, seen, parent = [self.mixer(track)], set(), track
+            while (group_id := val(parent, "TrackGroupId", "-1")) != "-1":
+                if group_id not in groups or group_id in seen:
+                    self.issue("unsupported", source_id, "missing or cyclic parent group")
+                    break
+                seen.add(group_id)
+                levels.append(group_mix[group_id])
+                parent = groups[group_id]
+            volume, pan, muted, automation = self.mix(source_id, levels)
+            if not audio:
+                patches = [{"name": SILENT, "blocks": [], "cables": []}]
+                self.issue("unsupported", source_id, "unassigned instrument; notes use a silent patch")
             tracks.append({"id": track_id, "name": val(track, "Name/EffectiveName", track_id),
-                           "kind": "audio" if audio else "notes", "volume_db": 0, "pan": 0,
-                           "muted": not audio, "soloed": False, "sends": [], "automation": [],
-                           "patch": "init", "clips": list(self.clips(track, audio))})
+                           "kind": "audio" if audio else "notes", "volume_db": volume, "pan": pan,
+                           "muted": muted, "soloed": val(track, "DeviceChain/Mixer/SoloSink") == "true",
+                           "sends": [], "automation": automation,
+                           "patch": "init" if audio else SILENT, "clips": list(self.clips(track, audio))})
+        volume, _, _, automation = self.mix("master", [self.mixer(master)])
         return {"format": "fast-forward", "format_version": 2, "name": self.args.name,
                 "tempo": float(tempo), "loop": {"on": val(transport, "LoopOn") == "true",
                                                 "start": tick(loop_start) / PPQ, "end": tick(loop_end) / PPQ},
-                "master": {"volume_db": 0, "limiter": True, "limiter_gain_db": 0},
-                "tracks": tracks, "returns": [], "patches": [], "next_id": self.next_id}
+                "master": {"volume_db": volume, "automation": automation, "limiter": True, "limiter_gain_db": 0},
+                "tracks": tracks, "returns": [], "patches": patches, "next_id": self.next_id}
 
 
 def main():
