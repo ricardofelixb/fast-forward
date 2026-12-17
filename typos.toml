@@ -6,9 +6,13 @@ extend-exclude = ["Cargo.lock", "mise.lock", "*.snap"]
 extend-ignore-re = ['\.als\b', '\bfast-forward-ba0bd1\b', '\bMaschine\b']
 
 [default.extend-identifiers]
-# The standalone Live set converter, test module, and test override.
+# The standalone Live set converter, sibling modules, tests, and test override.
 als2ffp = "als2ffp"
+als2ffp_automation = "als2ffp_automation"
+als2ffp_calibration = "als2ffp_calibration"
+als2ffp_envelope = "als2ffp_envelope"
 test_als2ffp = "test_als2ffp"
+test_als2ffp_automation = "test_als2ffp_automation"
 ALS2FFP = "ALS2FFP"
 
 [default.extend-words]
