@@ -188,31 +188,35 @@ class Media:
         expected = frames / rate if frames > 0 and rate > 0 else None
         size = num(ref, "OriginalFileSize")
         safe_relative = bool(rel.name) and not rel.is_absolute() and ".." not in rel.parts
-        direct = [self.roots[0] / rel] if safe_relative else []
+        direct = [root / rel for root in self.roots] if safe_relative else []
+        tolerance = Decimal("0.05")
         if stored.is_absolute():
             direct.append(stored)
 
         def match(paths, substitute=False, exact=False):
-            found = set()
+            found = {}
             for item in paths:
                 path = self.allowed(item)
-                if path is not None and (duration := self.duration(path)) is not None:
-                    if expected is None or abs(duration - expected) <= Decimal("0.05"):
-                        found.add(path)
-                    elif (exact and path.suffix.lower() in {".mp3", ".m4a", ".mp4", ".ogg", ".opus"}
-                          and path.stat().st_size == size and abs(duration - expected) <= Decimal("0.25")):
-                        issue("adjusted", f"{path.name}: exact path and byte size match; "
-                              f"decoder reports {duration:.3f} s instead of {expected:.3f} s")
-                        found.add(path)
+                if path is None or (duration := self.duration(path)) is None:
+                    continue
+                difference = abs(duration - expected) if expected is not None else 0
+                if difference <= tolerance or (exact and difference <= Decimal("0.25")
+                        and path.suffix.lower() in {".mp3", ".m4a", ".mp4", ".ogg", ".opus"}
+                        and path.stat().st_size == size):
+                    found[path] = duration
             if len(found) > 1:
                 issue("ambiguous", f"{base.name}: {', '.join(map(str, sorted(found)))}")
-            elif found and substitute:
-                issue("substituted", f"{base.name} -> {next(iter(found))} (matched recorded duration)")
+            elif found:
+                path, duration = next(iter(found.items()))
+                if substitute:
+                    issue("substituted", f"{base.name} -> {path} (matched recorded duration)")
+                elif expected is not None and abs(duration - expected) > tolerance:
+                    issue("adjusted", f"{path.name}: exact path and byte size match; "
+                          f"decoder reports {duration:.3f} s instead of {expected:.3f} s")
             return found
 
-        for path in direct:
-            if found := match([path], exact=True):
-                return next(iter(found)) if len(found) == 1 else None
+        if found := match(direct, exact=True):
+            return next(iter(found)) if len(found) == 1 else None
         candidates = self.candidates(base) if base.name else []
         same = [p for p in candidates if name_key(p.name) == name_key(base.name)]
         if found := match(same):
