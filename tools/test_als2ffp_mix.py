@@ -58,7 +58,8 @@ class Mix(unittest.TestCase):
                       if row["automation_target_id"] == "40")
         self.assertEqual(mapped["destinations"], [{"owner": "t1", "target": "send.r2"}])
         if FF:
-            # A disk edit loads and rewrites the imported project through the native model.
+            # Disk edits round-trip the project and give the otherwise unassigned note track a sound.
+            self.check_ff("track", "patch", "t1", "init")
             self.check_ff("track", "mute", "t1", "off")
             self.check_ff("state")
             lane = next(row for row in self.check_ff("automation", "list", "t1", "--at", "1")
