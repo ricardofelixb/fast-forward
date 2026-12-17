@@ -464,6 +464,8 @@ class Arrangement:
 
     def project(self, live):
         master = live.find("MasterTrack")
+        if master is None:
+            raise ValueError("Live set is missing MasterTrack")
         tempo = num(master, "DeviceChain/Mixer/Tempo/Manual", "120")
         if not 20 <= tempo <= 400:
             raise ValueError("tempo must be from 20 to 400 BPM")
