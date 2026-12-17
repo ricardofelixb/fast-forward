@@ -51,13 +51,14 @@ def clamp(value, low, high):
     return max(low, min(high, value))
 
 
-def curve_at(points, beat):
-    i = bisect_right(points, (beat, math.inf))
-    if i == 0 or i == len(points):
+def curve_at(points, time, extrapolate=False):
+    i = bisect_right(points, (time, math.inf))
+    if not extrapolate and (i == 0 or i == len(points)):
         return points[max(0, i - 1)][1]
+    i = clamp(i, 1, len(points) - 1)
     a, left = points[i - 1]
     b, right = points[i]
-    return left + (right - left) * (beat - a) / (b - a)
+    return left + (right - left) * (time - a) / (b - a)
 
 
 def write_json(path, data):
@@ -213,20 +214,54 @@ class Media:
                          + (f" ({float(expected):g} s expected)" if expected is not None else ""))
         return None
 
-    def prepare(self, source):
-        if source not in self.prepared:
+    def prepare(self, source, warp, spb, baked_pitch):
+        warped = bool(warp)
+        zero = curve_at(warp, 0, extrapolate=True) if warped else 0
+        # Measure every marker against the 1:1 mapping, not just the first and last.
+        stretch = any(abs((beat - zero) * spb - sec) > Decimal("0.00001") for sec, beat in warp)
+        key = source, warp if stretch else (), spb, baked_pitch
+        if key not in self.prepared:
             file = self.stage / f"media-{len(self.prepared) + 1:04}.wav"
+            audio = self.stage / "decoded.wav" if stretch or baked_pitch else file
+            rate = 48000
             run("ffmpeg", "-nostdin", "-v", "error", "-y", *media_input(source), "-i", source,
-                "-map", "0:a:0", "-map_metadata", "-1", "-c:a", "pcm_f32le", "-rf64", "auto", file)
+                "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "pcm_f32le",
+                *(["-ar", str(rate)] if audio != file else []), audio)
+            if audio != file:
+                self.durations.pop(audio, None)
+                duration = self.duration(audio)
+                if duration is None:
+                    raise ValueError("could not read the decoded WAV duration")
+                command = ["rubberband", "-2" if stretch else "-3", "-q"]
+                if stretch:
+                    target = (curve_at(warp, duration, extrapolate=True) - zero) * spb
+                    if not duration / 32 <= target <= duration * 32:
+                        raise ValueError("warp exceeds the supported stretch ratio")
+                    timemap = self.stage / "warp.map"
+                    last = (0, 0)
+                    with timemap.open("w", encoding="ascii") as handle:
+                        for sec, beat in warp:
+                            x, y = round(sec * rate), round((beat - zero) * spb * rate)
+                            if last[0] < x < round(duration * rate) and last[1] < y < round(target * rate):
+                                handle.write(f"{x} {y}\n")
+                                last = x, y
+                    command += ["-D", str(float(target))]
+                    if last != (0, 0):
+                        command += ["-M", timemap]
+                if baked_pitch:
+                    command += ["-p", str(baked_pitch / 100)]
+                run(*command, audio, file)
+            self.durations.pop(file, None)
             duration = self.duration(file)
             if duration is None:
                 raise ValueError("could not read the prepared WAV duration")
-            self.prepared[source] = (f"audio/{self.bundle}/{file.name}", duration)
-        return self.prepared[source]
+            self.prepared[key] = (f"audio/{self.bundle}/{file.name}", duration)
+        return *self.prepared[key], zero
 
-    def publish(self, project):
+    def publish(self, project, data):
         target = project.parent / "audio" / self.bundle
-        files = sorted(self.stage.glob("media-*.wav"))
+        files = sorted({self.stage / Path(clip["audio"]["file"]).name for track in data["tracks"]
+                        for clip in track["clips"] if clip["audio"] is not None})
         if files:
             if target.parent.is_symlink():
                 raise ValueError("output audio directory must not be a symlink")
@@ -328,8 +363,22 @@ class Arrangement:
         if gain != clamp(gain, -60, 12):
             issue("unsupported", "clip gain limited to the Fast Forward range")
         try:
-            file, duration = self.media.prepare(source)
-            for left, right, offset in segments(clip, start, end, self.spb):
+            warped = val(clip, "IsWarped") == "true"
+            warp = tuple(sorted((dec(w.attrib["SecTime"]), dec(w.attrib["BeatTime"]))
+                                for w in clip.findall("WarpMarkers/WarpMarker"))) if warped else ()
+            if warped and (len(warp) < 2 or any(x >= a or y >= b for (x, y), (a, b) in zip(warp, warp[1:]))):
+                raise ValueError("warp needs at least two increasing time/beat markers")
+            pitch = round(100 * num(clip, "PitchCoarse") + num(clip, "PitchFine"))
+            if abs(pitch) > 4900:
+                raise ValueError("clip pitch exceeds the Live range")
+            baked = pitch if abs(pitch) > 1200 else 0
+            file, duration, zero = self.media.prepare(source, warp, self.spb, baked)
+            if baked:
+                issue("substituted", f"baked {pitch} cents of clip pitch into the WAV")
+            if warped:
+                issue("unsupported", "Live warp algorithm not reproduced; preserved marker timing")
+            for left, right, position in segments(clip, start, end, 1 if warped else self.spb):
+                offset = (position - zero) * self.spb if warped else position
                 if offset < 0:
                     issue("dropped", "leading silence before the source file")
                     left -= offset / self.spb
@@ -338,7 +387,8 @@ class Arrangement:
                     issue("dropped", "clip pass falls outside the source file")
                     continue
                 yield left, right, {"file": file, "seconds": float(duration), "offset": float(offset),
-                                    "gain_db": clamp(gain, -60, 12)}
+                                    "gain_db": clamp(gain, -60, 12), "pitch_cents": pitch - baked,
+                                    "source_tempo": float(60 / self.spb) if warped else None}
         except (ValueError, subprocess.TimeoutExpired) as error:
             issue("dropped", f"could not prepare audio: {error}")
 
@@ -450,8 +500,9 @@ def main():
             stage = Path(directory).resolve()
             arrangement = Arrangement(args, stage)
             try:
-                write_json(stage / project.name, arrangement.project(load_set(args.set)))
-                arrangement.media.publish(project)
+                data = arrangement.project(load_set(args.set))
+                write_json(stage / project.name, data)
+                arrangement.media.publish(project, data)
                 arrangement.report["status"] = "converted"
             except errors as error:
                 arrangement.issue("error", None, str(error))
