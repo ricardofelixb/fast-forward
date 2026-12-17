@@ -32,11 +32,14 @@ class Mix(unittest.TestCase):
 
     def test_postfader_group_send_roundtrips_with_native_returns(self):
         ride = envelope(40, event(-63072000, 0), event(0, 0.125), event(2, 1))
-        group = track("Group", 7, "", mixer(send(1, 0.125, 40)), envelopes=envelopes(ride))
+        group = track("Group", 7, "", mixer(send(0, 0.25, 46), send(1, 0.125, 40))
+                      + '<Pan><Manual Value="0.1"/></Pan><SoloSink Value="true"/>', envelopes=envelopes(ride))
         note = ('<Notes><KeyTracks><KeyTrack><MidiKey Value="60"/><Notes>'
                 '<MidiNoteEvent Time="0" Duration="2" Velocity="100"/>'
                 '</Notes></KeyTrack></KeyTracks></Notes>')
-        member = track("Midi", 8, midi_clip(0, 3, note), mixer(send(1, 0.125, 41)), group="7")
+        member = track("Midi", 8, midi_clip(0, 3, note), mixer(send(0, 0.0003162277571, 47), send(1, 0.125, 41)),
+                       group="7", chain=devices('<Eq8 Id="3"><Bands.0><ParameterA><IsOn Value="true"/>'
+                                                '<Mode Value="3"/></ParameterA></Bands.0></Eq8>'))
         reverb = track("Return", 9, "", chain=devices(
             f'<Reverb Id="1">{control("MixDirect", 1, 42)}{control("DecayTime", 1000, 43)}</Reverb>'))
         delay = track("Return", 10, "", chain=devices(
@@ -45,7 +48,8 @@ class Mix(unittest.TestCase):
             '<DelayLine_SyncR><Manual Value="true"/></DelayLine_SyncR>'
             '<DelayLine_SyncedSixteenthL><Manual Value="2"/></DelayLine_SyncedSixteenthL>'
             '<DelayLine_SyncedSixteenthR><Manual Value="2"/></DelayLine_SyncedSixteenthR></Delay>'))
-        data = self.load(self.convert(group + member + reverb + delay))
+        pre = '<SendsPre><SendPreBool Id="0" Value="true"/></SendsPre>'
+        data = self.load(self.convert(group + member + reverb + delay, live_settings=pre))
         self.assertEqual([r["id"] for r in data["returns"]], ["r1", "r2"])
         self.assertEqual(data["next_id"]["return"], 3)
         self.assertEqual(data["returns"][0]["effects"][0]["kind"], "reverb")
@@ -56,9 +60,23 @@ class Mix(unittest.TestCase):
         self.assertEqual(strip["sends"], [{"return": "r2", "level_db": 20 * math.log10(0.25)}])
         lane = next(lane for lane in strip["automation"] if lane["target"] == "send.r2")
         self.assertAlmostEqual(lane["points"][-1]["value"], 20 * math.log10(1.125))
-        mapped = next(row for row in self.report()["automation"]["envelopes"]
-                      if row["automation_target_id"] == "40")
+        report = self.report()
+        mapped = next(row for row in report["automation"]["envelopes"] if row["automation_target_id"] == "40")
         self.assertEqual(mapped["destinations"], [{"owner": "t1", "target": "send.r2"}])
+        issues = report["issues"]
+        self.assertFalse([row for row in issues if row["source_track_id"] in ("9", "10")], issues)
+        self.assertFalse([row for row in issues if row["detail"] == "nonzero sends"
+                          or row["detail"].startswith("Live device processing not reproduced")], issues)
+        self.assertTrue(any("unassigned instrument" in row["detail"] for row in issues))
+        diagnostics = report["mix_effects"]["diagnostics"]
+        unmapped_sends = [row for row in diagnostics if row["category"] == "unmapped_send"]
+        dropped, = unmapped_sends
+        self.assertEqual(dropped["source_track_id"], "7")
+        self.assertIn("pre-fader send", dropped["detail"])
+        for control_name in ("group pan", "group solo"):
+            self.assertTrue(any(control_name in row["detail"] for row in issues + diagnostics))
+        self.assertTrue(any(row["category"] == "approximation" and row.get("target") == "send.r2"
+                            for row in diagnostics))
         if FF:
             # Disk edits round-trip the project and give the otherwise unassigned note track a sound.
             self.check_ff("track", "patch", "t1", "init")
