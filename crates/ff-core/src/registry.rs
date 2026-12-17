@@ -1137,9 +1137,13 @@ commands! {
         set: String => param("set", ParamType::FilePath, true, None, Positional, "Ableton Live 11 .als file"),
         out: String => param("out", ParamType::FilePath, true, None, Flag("DIR"), "Directory for the new project and conversion manifest"),
         name: Option<String> => param("name", Text, false, None, Flag("NAME"), "Output basename; defaults to the set's filename stem"),
+        #[serde(rename = "project-dir")]
         project_dir: Option<String> => param("project-dir", ParamType::FilePath, false, None, Flag("DIR"), "Live project root; defaults to the set's parent directory"),
+        #[serde(rename = "search-dir")]
         search_dirs: Option<Vec<String>> => param("search-dir", ParamType::FilePath, false, None, Argument::RepeatFlag("DIR"), "Additional media search root; repeat to add more"),
+        #[serde(rename = "patch-map")]
         patch_map: Option<String> => param("patch-map", ParamType::FilePath, false, None, Flag("FILE"), "JSON mapping Live MIDI track IDs to local patch references"),
+        #[serde(rename = "automation-map")]
         automation_map: Option<String> => param("automation-map", ParamType::FilePath, false, None, Flag("FILE"), "JSON calibration rules for native patch automation"),
     } => "import ableton", Session, "Convert a Live 11 arrangement to a new project without a session", "fast-forward import ableton set.als --out converted";
     LauncherInstall => "launcher install", Session, "Add Fast Forward to the app launcher", "fast-forward launcher install";
