@@ -147,9 +147,9 @@ pub(crate) fn slot(orders: impl Iterator<Item = Option<usize>> + Clone) -> usize
         })
 }
 
-pub(crate) fn end_beat(sounding: Sounding<'_>) -> f64 {
-    if sounding.start == sounding.note.start() && sounding.end == sounding.note.end() {
-        // Preserve sample rounding for notes whose release didn't move.
+pub(crate) fn end_beat(sounding: Sounding<'_>, has_hold: bool) -> f64 {
+    if !has_hold && sounding.start == sounding.note.start() && sounding.end == sounding.note.end() {
+        // Preserve legacy rounding without hold. Pedal edges use the end tick.
         sounding.note.start().beats() + sounding.note.length().beats()
     } else {
         sounding.end.beats()
@@ -238,6 +238,7 @@ impl Voice {
         track: &Track,
         frame: usize,
         release: usize,
+        has_hold: bool,
         frame_at: impl Fn(f64) -> usize,
     ) {
         let Some(active) = &mut self.active else {
@@ -254,7 +255,7 @@ impl Voice {
             && note.note.pitch().midi() == active.note.midi
             && frame_at(note.start.beats()) <= frame
         {
-            active.note.end_beat = Some(end_beat(note));
+            active.note.end_beat = Some(end_beat(note, has_hold));
             self.retime(frame, release, frame_at);
         } else {
             self.release(frame, release);
@@ -265,6 +266,7 @@ impl Voice {
         &mut self,
         frame: usize,
         release: usize,
+        has_hold: bool,
         sounding: impl FnOnce(u64) -> Option<Sounding<'a>>,
         frame_at: impl FnOnce(f64) -> usize,
     ) {
@@ -279,7 +281,7 @@ impl Voice {
                 id: note_id(note.note),
                 pass: note.pass,
             };
-            active.note.end_beat = Some(end_beat(note));
+            active.note.end_beat = Some(end_beat(note, has_hold));
             self.retime(frame, release, frame_at);
         }
     }

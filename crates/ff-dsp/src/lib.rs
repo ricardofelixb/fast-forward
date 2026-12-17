@@ -518,6 +518,7 @@ impl TrackMixer {
         let mut slots = vec![[(0, 0); POLYPHONY]; instrument.graph_count()];
         let mut last_end: Option<f64> = None;
         let cutoff_frame = cutoff.map(|seconds| frames(seconds, rate));
+        let has_hold = instrument.has_hold();
         let mut cursor = Cursor::default();
         let events = std::iter::from_fn(|| {
             let note = track.sounding(cursor)?;
@@ -531,7 +532,7 @@ impl TrackMixer {
             let beat = if hosted.is_some() {
                 note.end.beats()
             } else {
-                voice::end_beat(note)
+                voice::end_beat(note, has_hold)
             };
             let end = beat * seconds_per_beat;
             let end = cutoff.map_or(end, |cutoff| end.min(cutoff));

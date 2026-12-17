@@ -159,6 +159,10 @@ impl Instrument {
         }
     }
 
+    pub(crate) fn has_hold(&self) -> bool {
+        matches!(self, Self::Plain(patch) if patch.hold.is_some())
+    }
+
     /// Extends a natural render past its final note-off if the pedal is down
     /// there and the lane has a later pedal-up. A terminal hold has no such edge.
     pub(crate) fn hold_end(&self, end: f64, seconds_per_beat: f64, rate: u32) -> Option<f64> {

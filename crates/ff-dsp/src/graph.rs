@@ -311,13 +311,19 @@ impl CompiledPatch {
         frame_at: impl Fn(f64) -> usize,
     ) {
         for voice in &mut self.voices {
-            voice.adopt(frame, self.release, &sounding, &frame_at);
+            voice.adopt(
+                frame,
+                self.release,
+                self.hold.is_some(),
+                &sounding,
+                &frame_at,
+            );
         }
     }
 
     pub(crate) fn notes(&mut self, track: &Track, frame: usize, end: impl Fn(f64) -> usize) {
         for voice in &mut self.voices {
-            voice.update_note(track, frame, self.release, &end);
+            voice.update_note(track, frame, self.release, self.hold.is_some(), &end);
         }
     }
 

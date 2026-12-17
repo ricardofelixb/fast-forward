@@ -1026,7 +1026,15 @@ impl Mixer {
                     project_frame,
                     frames_per_beat: self.frames_per_beat,
                 };
-                return change_graph(&mut track.instrument, change, time, self.fade_frames);
+                let had_hold = track.instrument.has_hold();
+                let retired = change_graph(&mut track.instrument, change, time, self.fade_frames);
+                if track.instrument.has_hold() != had_hold {
+                    // A running note may have been scheduled with the other rounding policy.
+                    track.instrument.each_graph(|graph| {
+                        graph.notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
+                    });
+                }
+                return retired;
             }
             Change::Notes(_, notes) => {
                 let old = mem::replace(&mut live.track, notes);
@@ -1261,6 +1269,7 @@ impl TrackMixer {
         if matches!(self.instrument, Instrument::Hosted(_)) {
             return;
         }
+        let has_hold = self.instrument.has_hold();
         while let Some(note) = live.track.sounding(live.next) {
             if frame_at(note.start.beats()) > frame as f64 {
                 break;
@@ -1268,7 +1277,7 @@ impl TrackMixer {
             live.next = live.track.after(live.next);
             // A tempo edit can round a previously due onset to an earlier frame.
             self.instrument
-                .trigger(note_on(note, frame, &frame_at), frame);
+                .trigger(note_on(note, frame, has_hold, &frame_at), frame);
         }
     }
 }
@@ -1921,8 +1930,13 @@ fn strips_changed(before: &Project, after: &Project, previous: &[Option<usize>])
         })
 }
 
-fn note_on(note: Sounding<'_>, frame: usize, frame_at: impl Fn(f64) -> f64) -> NoteOn {
-    let end_beat = end_beat(note);
+fn note_on(
+    note: Sounding<'_>,
+    frame: usize,
+    has_hold: bool,
+    frame_at: impl Fn(f64) -> f64,
+) -> NoteOn {
+    let end_beat = end_beat(note, has_hold);
     let mut event = NoteOn::new(note, frame, frame_index(frame_at(end_beat)).max(frame));
     event.end_beat = Some(end_beat);
     event
