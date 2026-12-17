@@ -8,7 +8,7 @@ from math import ceil, floor, isfinite, log
 
 INITIAL_TIME = Decimal(-63072000)
 CURVE_KEYS = tuple(f"CurveControl{i}{axis}" for i in (1, 2) for axis in "XY")
-MAX_FIT_DEPTH = 13  # At most 8191 additional points per interval between anchors.
+MAX_FIT_POINTS = 8192  # Adaptive samples per interval between anchors.
 
 
 def numeric(value):
@@ -154,8 +154,8 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, kn
     metric = log if exponential else float
     points = sorted(anchors.items())
 
-    def fit(a, left, b, right, remaining):
-        nonlocal limited
+    def fit(a, left, b, right):
+        nonlocal remaining, limited
         span = b - a
         if span <= 1:
             return
@@ -167,17 +167,18 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, kn
             if not remaining:
                 limited = True
                 return
-            facts["sampled_points"] += 1
+            remaining -= 1
             tick = a + span // 2
             y = values[tick]
-            yield from fit(a, left, tick, y, remaining - 1)
+            yield from fit(a, left, tick, y)
             yield tick, y
-            yield from fit(tick, y, b, right, remaining - 1)
+            yield from fit(tick, y, b, right)
 
     lane = [points[0]]
     for (a, left), (b, right) in zip(points, points[1:]):
-        limited = False
-        lane.extend(fit(a, left, b, right, MAX_FIT_DEPTH))
+        remaining, limited = MAX_FIT_POINTS, False
+        lane.extend(fit(a, left, b, right))
+        facts["sampled_points"] += MAX_FIT_POINTS - remaining
         facts["sampling_limited_segments"] += limited
         lane.append((b, right))
     return [{"beat": tick / ppq, "value": y} for tick, y in lane], facts
