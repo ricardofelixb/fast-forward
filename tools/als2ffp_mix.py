@@ -1,6 +1,6 @@
 """Translate the Live mixer features that have editable native destinations."""
 
-from als2ffp_automation import VOLUME, decibels, value
+from als2ffp_automation import FADER_GATE_NOTE, VOLUME, decibels, value
 from als2ffp_envelope import numeric
 
 
@@ -224,13 +224,19 @@ class MixEffects:
             ret = f"r{index}"
             volume = source.control(source.mixer, "Volume", "1")
             bus = {"id": ret, "name": value(source.track, "Name/EffectiveName", ret), "pan": 0,
-                   "muted": read(source.mixer, "Speaker", "true") == "false", "effects": []}
+                   "muted": False, "effects": []}
             eq_gains, notes = self.eq_gains(bus, source)
+            switches = self.automation.speaker_switches(bus, [source])
+            first_switch = 1 + len(eq_gains)
+            if switches:
+                notes += (FADER_GATE_NOTE,)
 
             def gain_db(values):
-                return decibels(values[0]) + sum(values[1:])
+                if not all(values[first_switch:]):
+                    return decibels(0)
+                return decibels(values[0]) + sum(values[1:first_switch])
 
-            signals = [volume, *eq_gains]
+            signals = [volume, *eq_gains, *switches]
             bus["volume_db"] = bounded(gain_db([signal.base for signal in signals]), VOLUME)
             self.project["returns"].append(bus)
             destinations[str(slot)] = ret

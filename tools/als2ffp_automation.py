@@ -8,6 +8,7 @@ from als2ffp_envelope import Envelope, numeric, sample
 
 
 VOLUME = (-60, 6)
+FADER_GATE_NOTE = "off or zero gain is limited to -60 dB, not silence, when represented by the fader"
 
 
 def value(node, path, default=None):
@@ -192,13 +193,12 @@ class Automation:
         self.group_routes[source] = tuple(levels)
         return self.group_routes[source]
 
-    def mix(self, track, source):
-        levels = self.ancestry(source)
-        master = source.track.tag == "MasterTrack"
-        faders = [s.control(s.mixer, "Volume", "1") for s in levels]
-        speakers = [s.control(s.mixer, "Speaker", "true", step=True) for s in levels]
+    @staticmethod
+    def speaker_switches(track, levels, master=False):
+        """Set constant mute states and return the switches that need a fader."""
         switches = []
-        for speaker in speakers:
+        for level in levels:
+            speaker = level.control(level.mixer, "Speaker", "true", step=True)
             states = {speaker.at(t) for t in (Decimal(0), *(t for t in speaker.times if t > 0))}
             if len(states) > 1 or master:
                 switches.append(speaker)
@@ -206,6 +206,13 @@ class Automation:
                 track["muted"] |= not next(iter(states))
                 if speaker.row is not None:
                     speaker.row["destinations"].append({"owner": track["id"], "target": "muted"})
+        return switches
+
+    def mix(self, track, source):
+        levels = self.ancestry(source)
+        master = source.track.tag == "MasterTrack"
+        faders = [s.control(s.mixer, "Volume", "1") for s in levels]
+        switches = self.speaker_switches(track, levels, master)
 
         utilities = []
         for level in levels:
@@ -241,7 +248,7 @@ class Automation:
         if utilities:
             notes.append("Utility gain folded into the fader; its original gain staging through effects and sends is not preserved")
         if switches or utilities:
-            notes.append("off or zero gain is limited to -60 dB, not silence, when represented by the fader")
+            notes.append(FADER_GATE_NOTE)
         notes.extend(eq_notes)
         signals = faders + switches + utilities + eq_gains
         base = volume([s.base for s in signals])
