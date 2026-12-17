@@ -38,12 +38,12 @@ def tone(path, seconds, hz=220, onset=0):
                                  for i in range(int(seconds * 8000))))
 
 
-def track(kind, track_id, clips, mixer="", chain="", group="-1", envelopes=""):
+def track(kind, track_id, clips, mixer="", chain="", group="-1", envelopes="", output=""):
     lane = "ClipTimeable" if kind == "Midi" else "Sample"
     return f'''<{kind}Track Id="{track_id}"><Name><EffectiveName Value="Example"/></Name>
       <TrackGroupId Value="{group}"/>{envelopes}<DeviceChain><Mixer>
       {mixer or '<Volume><Manual Value="1"/><AutomationTarget Id="20"/></Volume>'}
-      <Speaker><Manual Value="true"/></Speaker></Mixer>{chain}
+      <Speaker><Manual Value="true"/></Speaker></Mixer>{chain}{output}
       <MainSequencer><{lane}><ArrangerAutomation><Events>{clips}</Events>
       </ArrangerAutomation></{lane}></MainSequencer></DeviceChain></{kind}Track>'''
 
@@ -126,6 +126,30 @@ class Conversion(unittest.TestCase):
                             for i in self.manifest()["issues"]))
         if FF:
             self.check_ff("state")
+
+    @unittest.skipUnless(FF and shutil.which("ffmpeg") and shutil.which("ffprobe"), "CLI and FFmpeg required")
+    def test_group_mixer_follows_audio_output_not_folder_membership(self):
+        master = '<AudioOutputRouting><Target Value="AudioOut/Master"/></AudioOutputRouting>'
+        group = '<AudioOutputRouting><Target Value="AudioOut/GroupTrack"/></AudioOutputRouting>'
+        outer = f'''<GroupTrack Id="2"><DeviceChain>{master}<Mixer>
+          <Volume><Manual Value="0.25"/></Volume><Speaker><Manual Value="false"/></Speaker>
+          </Mixer></DeviceChain></GroupTrack>'''
+        inner = f'''<GroupTrack Id="3"><TrackGroupId Value="2"/><DeviceChain>{master}<Mixer>
+          <Volume><Manual Value="0.5"/></Volume></Mixer></DeviceChain></GroupTrack>'''
+        tone(self.source_project / "tone.wav", 1)
+
+        def leaf(i, parent, output):
+            clip = audio_clip(i, i, i + 1, "/old/tone.wav", 1)
+            return track("Audio", 10 + i, clip, group=parent, output=output)
+
+        tracks = outer + inner + leaf(0, "2", master) + leaf(1, "3", group) + leaf(2, "2", group)
+        bypass, through_inner, through_outer = self.load(self.convert(tracks))["tracks"]
+        self.assertFalse(self.check_ff("measure", "--to", "1", "--tail", "0")["silent"])
+        self.assertFalse(self.check_ff("measure", "--from", "1", "--to", "2", "--tail", "0")["silent"])
+        self.assertTrue(self.check_ff("measure", "--from", "2", "--to", "3", "--tail", "0")["silent"])
+        self.assertEqual(bypass["volume_db"], 0)
+        self.assertAlmostEqual(through_inner["volume_db"], -6.0206, places=4)
+        self.assertAlmostEqual(through_outer["volume_db"], -12.0412, places=4)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_media_resolution_refuses_short_and_ambiguous_candidates(self):
