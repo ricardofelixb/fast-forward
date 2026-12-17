@@ -71,6 +71,48 @@ class Mix(unittest.TestCase):
             measured = self.check_ff("measure", "--return", "r2", "--to", "3")
             self.assertIsNotNone(measured["peak_dbfs"])
 
+    def test_track_eq_and_nested_group_filter_keep_order_and_motion(self):
+        def eq_band(index, mode, frequency, q, target, on="true"):
+            return (f'<Bands.{index}><ParameterA><IsOn Value="{on}"/><Mode Value="{mode}"/>'
+                    f'{control("Freq", frequency, target)}{control("Q", q, target + 1)}'
+                    f'{control("Gain", -3, target + 2)}</ParameterA></Bands.{index}>')
+
+        eq = ('<Eq8 Id="2">' + eq_band(0, 3, 200, 1, 50) + eq_band(1, 0, 30, 0.7, 60)
+              + eq_band(7, 5, 6000, 1, 70, on="false") + '</Eq8>')
+        bypass = '<Eq8 Id="3"><On><Manual Value="false"/></On>' + eq_band(0, 7, 400, 1, 90) + '</Eq8>'
+        filter_ = ('<AutoFilter Id="4"><FilterType Value="0"/><Slope Value="true"/>'
+                   + control("Cutoff", 69, 80) + '</AutoFilter>')
+        outer = track("Group", 5, "", chain=devices(filter_), envelopes=envelopes(
+            envelope(80, event(0, 69), event(2, 81))))
+        inner = track("Group", 6, "", chain=devices('<Eq8 Id="5">' + eq_band(0, 7, 1800, 1, 100) + '</Eq8>'),
+                      group="5")
+        child = track("Midi", 7, "", chain=devices(bypass, eq), group="6", envelopes=envelopes(
+            envelope(50, event(0, 200), event(2, 800)), envelope(51, event(0, 1), event(2, 2)),
+            envelope(70, event(0, 1000), event(2, 4000)), envelope(90, event(0, 400), event(2, 10))))
+        data = self.load(self.convert(outer + inner + child))
+        strip, = data["tracks"]
+        self.assertEqual([e["id"] for e in strip["inserts"]], ["i1", "i2", "i3"])
+        self.assertEqual(data["next_id"]["insert"], 4)
+        local, inner_eq, group_filter = [e["bands"] for e in strip["inserts"]]
+        self.assertEqual([b["shape"] for b in local[:2]], ["peak", "high_pass"])
+        self.assertEqual(local[1]["slope_db"], 48)
+        self.assertEqual(local[7]["gain_db"], 0)
+        self.assertEqual(inner_eq[0]["shape"], "low_pass")
+        self.assertEqual(group_filter[0]["slope_db"], 24)
+        self.assertEqual(group_filter[0]["frequency_hz"], 440)
+        lanes = {lane["target"]: lane for lane in strip["automation"]}
+        self.assertEqual(set(lanes), {"i1.band1.frequency", "i1.band1.q", "i3.band1.frequency"})
+        self.assertEqual(lanes["i3.band1.frequency"]["points"][-1]["value"], 880)
+        rows = {row["automation_target_id"]: row for row in self.report()["automation"]["envelopes"]}
+        self.assertIn("band is disabled", rows["70"]["reason"])
+        self.assertIn("device is bypassed", rows["90"]["reason"])
+        if FF:
+            cli = self.check_ff("automation", "list", "t1", "--at", "1")
+            values = {lane["target"]: lane["value"] for lane in cli["tracks"][0]["lanes"]}
+            self.assertAlmostEqual(values["i1.band1.frequency"], 500, delta=1)
+            self.assertAlmostEqual(values["i1.band1.q"], 1.5)
+            self.assertAlmostEqual(values["i3.band1.frequency"], 440 * math.sqrt(2), delta=1)
+
 
 if __name__ == "__main__":
     unittest.main()
