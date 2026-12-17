@@ -4,7 +4,8 @@ import json
 import math
 import unittest
 
-from test_als2ffp import Conversion, FF, track
+import test_als2ffp as fixture
+from test_als2ffp import FF, track
 
 
 def envelope(target, *events):
@@ -31,10 +32,10 @@ def devices(*items):
 
 
 class Automation(unittest.TestCase):
-    setUp = Conversion.setUp
-    convert = Conversion.convert
-    load = Conversion.load
-    check_ff = Conversion.check_ff
+    setUp = fixture.Conversion.setUp
+    convert = fixture.Conversion.convert
+    load = fixture.Conversion.load
+    check_ff = fixture.Conversion.check_ff
 
     def test_preroll_ramp_and_same_beat_jump_keep_both_sides(self):
         volume = envelope(20, event(-63072000, 0.25), event(-2, 0.25),
@@ -50,7 +51,7 @@ class Automation(unittest.TestCase):
         if FF:
             for beat, amplitude in [(0, 0.5), (1, 0.625), (1919 / 960, 0.75 - 0.125 / 960),
                                     (2, 0.125), (3, 0.3125), (8, 0.5)]:
-                row, = self.check_ff("automation", "list", "t1", "--at", str(beat))["lanes"]
+                row, = self.check_ff("automation", "list", "t1", "--at", str(beat))["tracks"][0]["lanes"]
                 self.assertAlmostEqual(row["value"], 20 * math.log10(amplitude), delta=0.05)
 
     def manifest(self):
