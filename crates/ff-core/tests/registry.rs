@@ -23,6 +23,37 @@ fn examples_parse_and_map_to_unique_specs() {
 }
 
 #[test]
+fn import_ableton_round_trips_named_paths_and_repeated_search_roots() {
+    let cmd = Command::parse_text(
+        "import ableton",
+        &[
+            "Demo Set.als",
+            "--out",
+            "converted",
+            "--project-dir",
+            "Live Project",
+            "--search-dir",
+            "media one",
+            "--search-dir=media two",
+            "--patch-map",
+            "patches.json",
+            "--automation-map",
+            "automation.json",
+        ],
+    )
+    .unwrap();
+    let wire = serde_json::to_value(&cmd).unwrap();
+    assert_eq!(Command::parse_wire(wire.clone()).unwrap(), cmd);
+    assert_eq!(wire["args"]["project-dir"], "Live Project");
+    assert_eq!(
+        wire["args"]["search-dir"],
+        json!(["media one", "media two"])
+    );
+    assert_eq!(wire["args"]["patch-map"], "patches.json");
+    assert_eq!(wire["args"]["automation-map"], "automation.json");
+}
+
+#[test]
 fn scale_detect_accepts_only_track_and_clip_ids_in_both_parsers() {
     for (target, valid) in [
         ("t1", true),
