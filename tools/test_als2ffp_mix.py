@@ -132,6 +132,31 @@ class Mix(unittest.TestCase):
             lane, = cli["tracks"][0]["lanes"]
             self.assertAlmostEqual(lane["value"], 20 * math.log10(0.75) - 5.8125 - 1.5, delta=0.05)
 
+    def test_sidecar_distinguishes_rack_macros_plugins_and_unmapped_routing(self):
+        plugin = ('<PluginDevice Id="6"><PluginDesc><Vst3PluginInfo><Name Value="Fixture FX"/>'
+                  '</Vst3PluginInfo></PluginDesc><ParameterList><PluginFloatParameter>'
+                  '<ParameterName Value="Drive"/><ParameterId Value="17"/>'
+                  f'{control("ParameterValue", 0.25, 91)}</PluginFloatParameter></ParameterList></PluginDevice>')
+        rack = ('<AudioEffectGroupDevice Id="5">' + control("MacroControls.0", 20, 90)
+                + '<Branches><AudioEffectBranch><DeviceChain><AudioToAudioDeviceChain><Devices>'
+                + plugin + '</Devices></AudioToAudioDeviceChain></DeviceChain></AudioEffectBranch></Branches>'
+                '</AudioEffectGroupDevice>')
+        route = '<AudioOutputRouting><Target Value="AudioOut/Track.7"/></AudioOutputRouting>'
+        source = track("Midi", 8, "", chain=route + devices(rack), envelopes=envelopes(
+            envelope(90, event(0, 20), event(2, 50)), envelope(91, event(0, 0.25), event(2, 0.5))))
+        strip, = self.load(self.convert(source))["tracks"]
+        self.assertFalse(strip.get("inserts"))
+        self.assertFalse(strip["automation"])
+        report = self.report()
+        macro, param = report["automation"]["envelopes"]
+        self.assertIn("rack macro", macro["reason"])
+        self.assertIn("plugin parameter", param["reason"])
+        self.assertEqual(param["device"], {"type": "PluginDevice", "id": "6", "name": "Fixture FX"})
+        self.assertEqual(param["parameter_name"], "Drive")
+        self.assertEqual(param["parameter_id"], "17")
+        self.assertTrue(any(row["category"] == "unsupported_routing" and row["target"] == "AudioOut/Track.7"
+                            for row in report["mix_effects"]["diagnostics"]))
+
 
 if __name__ == "__main__":
     unittest.main()
