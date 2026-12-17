@@ -577,6 +577,10 @@ fn each_registry_example_runs_against_a_fixture() {
         seed_inserts_for_example(dir, spec.name);
         seed_pitch_for_example(dir, spec.name);
         match spec.name {
+            "import ableton" => fs::write(
+                dir.join("set.als"),
+                r#"<Ableton MinorVersion="11.0"><LiveSet><Tracks/><MasterTrack Id="0"/></LiveSet></Ableton>"#,
+            ).unwrap(),
             "track move" => drop(edit(dir, &["track", "add", "second"])),
             "track plugin" | "plugin param list" | "plugin param get" | "plugin param set" => {
                 fs::create_dir(dir.join("system")).unwrap();
@@ -646,7 +650,10 @@ fn each_registry_example_runs_against_a_fixture() {
             );
             let reply: Value = serde_json::from_slice(&output).unwrap();
             assert_eq!(reply["applied"], 1);
-        } else if matches!(spec.name, "blocks" | "commands" | "project new") {
+        } else if matches!(
+            spec.name,
+            "blocks" | "commands" | "project new" | "import ableton"
+        ) {
             run(dir, &args);
         } else {
             edit(dir, &args);

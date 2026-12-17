@@ -17,6 +17,10 @@ const COMMANDS_OUTLINE: &str = include_str!("../skill/references/commands.md");
 const OUTLINE_PROSE_LIMIT: usize = 120;
 // Keep names sorted; these are also the names in the JSON manifest and error hint.
 const REFERENCES: &[(&str, &str)] = &[
+    (
+        "ableton-import",
+        include_str!("../skill/references/ableton-import.md"),
+    ),
     ("commands", COMMANDS_OUTLINE),
     (
         "controllers",

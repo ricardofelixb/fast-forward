@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use crate::{
     cli,
+    route::ableton::Loss,
     skill::{self, install::ClaudeLink},
 };
 
@@ -1143,6 +1144,46 @@ fn state(project: &Project, revision: u64, json: bool) -> Result<()> {
     )
 }
 
+pub(crate) fn ableton_imported(
+    project: &Path,
+    manifest: &Path,
+    loss: &Loss,
+    json: bool,
+) -> Result<()> {
+    let mut out = io::stdout().lock();
+    if json {
+        return write_json(
+            out,
+            &json!({"project": project, "manifest": manifest, "loss": loss}),
+        );
+    }
+    writeln!(out, "Converted arrangement: {}", project.display())?;
+    writeln!(out, "Manifest: {}", manifest.display())?;
+    writeln!(
+        out,
+        "Media: {} missing, {} ambiguous. Instruments: {} silent.",
+        loss.missing_media, loss.ambiguous_media, loss.silent_instruments
+    )?;
+    writeln!(
+        out,
+        "Automation: {} unmapped envelopes, {} approximate lanes.",
+        loss.unmapped_envelopes, loss.approximate_automation_lanes
+    )?;
+    writeln!(
+        out,
+        "Mix/effects: {} unsupported, {} approximate. Other items: {} dropped, {} unsupported.",
+        loss.unsupported_mix_effects,
+        loss.approximate_mix_effects,
+        loss.dropped_items,
+        loss.unsupported_items
+    )?;
+    writeln!(
+        out,
+        "This is a conversion, not a sound match. Check the manifest by track and run fast-forward skill --reference ableton-import for repair steps."
+    )?;
+    Ok(())
+}
+
 pub(crate) fn commands(json: bool) -> Result<()> {
     let mut out = io::stdout().lock();
     if json {
@@ -1236,6 +1277,7 @@ fn parameter_usage(param: &ParamSpec) -> String {
     let label = cli::value_label(param);
     let text = match param.argument {
         Argument::Flag(value) => format!("--{} {value}", param.name),
+        Argument::RepeatFlag(value) => return format!(" [--{} {value}]...", param.name),
         Argument::Switch => format!("--{}", param.name),
         Argument::Rest => format!("<{label}>..."),
         Argument::Positional if param.required => format!("<{label}>"),

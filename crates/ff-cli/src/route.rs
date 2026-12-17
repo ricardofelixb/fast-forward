@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::output;
 
+pub(crate) mod ableton;
 mod generate;
 pub(crate) mod listen;
 mod serve;
@@ -61,6 +62,9 @@ pub(crate) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
         Command::Generate { .. } | Command::GenerateModels | Command::GenerateModelsDir { .. }
     ) {
         return generate::route(command, project, json);
+    }
+    if matches!(command, Command::ImportAbleton { .. }) {
+        return ableton::run(command, project, json);
     }
     if command == Command::Blocks {
         return output::patches::blocks(json);

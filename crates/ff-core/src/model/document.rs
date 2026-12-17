@@ -1519,6 +1519,7 @@ impl Project {
             | Command::Generate { .. }
             | Command::GenerateModels
             | Command::GenerateModelsDir { .. }
+            | Command::ImportAbleton { .. }
             | Command::LauncherInstall
             | Command::LauncherRemove
             | Command::ControllerSetup { .. }

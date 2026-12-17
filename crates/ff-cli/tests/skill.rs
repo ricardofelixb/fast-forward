@@ -1104,6 +1104,7 @@ fn skill_install_writes_the_bundled_skill_and_references_once() {
     assert!(!root.join("home/.pi").exists());
 
     let names: Vec<String> = serde_json::from_value(manifest(root)["references"].clone()).unwrap();
+    assert!(names.iter().any(|name| name == "ableton-import"));
     assert!(names.iter().any(|name| name == "commands"));
     assert!(names.iter().any(|name| name == "controllers"));
     let mut files = vec!["SKILL.md".to_owned()];
@@ -1130,6 +1131,38 @@ fn skill_install_writes_the_bundled_skill_and_references_once() {
         run(root, &["skill", "install"]),
         format!("Already up to date: {}\n", dir.display())
     );
+}
+
+#[test]
+fn skill_ableton_import_repairs_a_silent_track_using_the_installed_guide() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(
+        root.join("Demo Set.als"),
+        r#"
+<Ableton MinorVersion="11.0"><LiveSet><Tracks><MidiTrack Id="42">
+<DeviceChain><MainSequencer><ClipTimeable><ArrangerAutomation><Events><MidiClip Id="1">
+<CurrentStart Value="0"/><CurrentEnd Value="4"/>
+<Loop><LoopStart Value="0"/><LoopEnd Value="4"/></Loop>
+<Notes><KeyTracks><KeyTrack><MidiKey Value="60"/><Notes>
+<MidiNoteEvent Time="0" Duration="1" Velocity="100" IsEnabled="true"/>
+</Notes></KeyTrack></KeyTracks></Notes>
+</MidiClip></Events></ArrangerAutomation></ClipTimeable></MainSequencer></DeviceChain>
+</MidiTrack></Tracks><MasterTrack Id="0"/></LiveSet></Ableton>"#,
+    )
+    .unwrap();
+    install(root);
+    let text = fs::read_to_string(root.join(SHARED).join("references/ableton-import.md")).unwrap();
+    run_example_checked(root, &text, "convert-and-repair", |replies| {
+        let reply = |line: &str| -> Value { serde_json::from_str(&replies[line]).unwrap() };
+        let result = reply("fast-forward import ableton 'Demo Set.als' --out converted --json");
+        assert_eq!(result["loss"]["silent_instruments"], 1);
+        let state = reply("fast-forward -p 'converted/Demo Set.ffp' state --json");
+        assert_eq!(state["tracks"][0]["patch"], "factory:sub-bass");
+        assert_eq!(state["tracks"][0]["clips"][0]["notes"][0]["pitch"], 60);
+        assert!(root.join("repaired-t1.wav").is_file());
+    })
+    .unwrap();
 }
 
 #[test]
