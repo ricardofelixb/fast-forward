@@ -143,6 +143,24 @@ class Conversion(unittest.TestCase):
             self.check_ff("state")
             self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
 
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_exact_lossy_path_and_size_tolerate_decoder_duration_difference(self):
+        tone(self.root / "tone.wav", 2)
+        mp3 = self.source_project / "source.mp3"
+        subprocess.run(["ffmpeg", "-v", "error", "-i", self.root / "tone.wav", mp3], check=True)
+        probe = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=duration",
+                                         "-of", "csv=p=0", mp3], text=True)
+        size = mp3.stat().st_size
+        clip = audio_clip(1, 0, 1, "/old/source.mp3", float(probe.strip()) + 0.102, relative="source.mp3")
+        clip = clip.replace("</FileRef>", f'<OriginalFileSize Value="{size}"/></FileRef>')
+        different_size = clip.replace(f'Value="{size}"', f'Value="{size + 1}"').replace('Id="1"', 'Id="2"')
+        data = self.load(self.convert(track("Audio", 20, clip) + track("Audio", 55, different_size)))
+        self.assertEqual([len(t["clips"]) for t in data["tracks"]], [1, 0])
+        events = {(i["category"], i["source_track_id"]) for i in self.manifest()["issues"]}
+        self.assertTrue({("adjusted", "20"), ("missing", "55")} <= events)
+        if FF:
+            self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
+
     @unittest.skipUnless(all(map(shutil.which, ("ffmpeg", "ffprobe", "rubberband"))), "audio tools required")
     def test_nonlinear_warp_places_loop_offsets_on_the_stretched_file(self):
         tone(self.source_project / "source.wav", 2)
