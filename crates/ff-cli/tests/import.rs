@@ -5,6 +5,9 @@ use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
     path::Path,
+    process::Stdio,
+    thread,
+    time::{Duration, Instant},
 };
 
 use serde_json::Value;
@@ -212,6 +215,82 @@ fn import_reports_partial_fidelity_in_text_and_json() {
                 && row["source_clip_id"] == "34"
                 && row["category"] == "ambiguous")
     );
+}
+
+#[test]
+fn overlapping_import_cannot_claim_either_output() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    for dir in ["original", "other", "fixture tools"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    let tracks = r#"
+<AudioTrack Id="42"><DeviceChain><MainSequencer><Sample><ArrangerAutomation><Events>
+  <AudioClip Id="1"><CurrentStart Value="0"/><CurrentEnd Value="2"/>
+    <SampleRef><FileRef><RelativePath Value="source.wav"/></FileRef></SampleRef>
+  </AudioClip>
+</Events></ArrangerAutomation></Sample></MainSequencer></DeviceChain></AudioTrack>"#;
+    fs::write(root.join("original/demo.als"), live_set(tracks)).unwrap();
+    fs::write(root.join("original/source.wav"), "mock audio").unwrap();
+    fs::write(
+        root.join("other/demo.als"),
+        live_set("").replace("11.0", "12.0"),
+    )
+    .unwrap();
+
+    let probe = root.join("fixture tools/ffprobe");
+    // Pause after the importer checked the outputs. A failed probe simulates unusable media.
+    fs::write(&probe, "#!/bin/sh\n: > probe-started\nwhile [ -e probe-started ] && [ ! -e probe-release ]; do sleep 0.01; done\nexit 1\n").unwrap();
+    fs::set_permissions(&probe, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = std::env::join_paths(
+        std::iter::once(root.join("fixture tools"))
+            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let import = |set: &str, out: &str| {
+        let mut command = home::command_in_home(BIN, root);
+        command
+            .env("PATH", &path)
+            .args(["import", "ableton", set, "--out", out, "--json"]);
+        command
+    };
+    let first = import("original/demo.als", "converted")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !root.join("probe-started").exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+    }
+    let reached_probe = root.join("probe-started").exists();
+    let second = reached_probe.then(|| import("other/demo.als", "./converted").output());
+    let project = root.join("converted/demo.ffp");
+    let manifest = root.join("converted/demo.manifest.json");
+    let claimed = (project.exists(), manifest.exists());
+    fs::write(root.join("probe-release"), "").unwrap();
+    let first = first.wait_with_output().unwrap();
+    assert!(
+        reached_probe,
+        "first conversion never reached the probe: {first:?}"
+    );
+    let second = second.unwrap().unwrap();
+    assert_eq!(
+        claimed,
+        (false, false),
+        "overlapping conversion claimed an output: {second:?}"
+    );
+    assert!(!second.status.success(), "{second:?}");
+    assert!(
+        String::from_utf8(second.stderr)
+            .unwrap()
+            .contains("another import")
+    );
+    assert!(first.status.success(), "{first:?}");
+    assert!(project.is_file());
+    let report = json_file(&manifest);
+    assert_eq!(report["status"], "converted");
+    assert_eq!(report["tracks"][0]["source_track_id"], "42");
 }
 
 #[test]
