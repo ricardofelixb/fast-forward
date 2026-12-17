@@ -48,6 +48,15 @@ def track(kind, track_id, clips, mixer="", chain="", group="-1", envelopes=""):
       </ArrangerAutomation></{lane}></MainSequencer></DeviceChain></{kind}Track>'''
 
 
+def make_mp3(wav, mp3):
+    tone(wav, 2)
+    mp3.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", wav, mp3], check=True)
+    duration = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=duration",
+                                        "-of", "csv=p=0", mp3], text=True)
+    return float(duration.strip()), mp3.stat().st_size
+
+
 class Conversion(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -148,13 +157,7 @@ class Conversion(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
     def test_exact_lossy_path_and_size_tolerate_decoder_duration_difference(self):
-        tone(self.root / "tone.wav", 2)
-        mp3 = self.source_project / "source.mp3"
-        subprocess.run(["ffmpeg", "-v", "error", "-i", self.root / "tone.wav", mp3], check=True)
-        probe = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=duration",
-                                         "-of", "csv=p=0", mp3], text=True)
-        duration = float(probe.strip())
-        size = mp3.stat().st_size
+        duration, size = make_mp3(self.root / "tone.wav", self.source_project / "source.mp3")
 
         def reference(relative, byte_size, difference):
             clip = audio_clip(1, 0, 1, "/old/source.mp3", duration + difference, relative=relative)
@@ -170,6 +173,29 @@ class Conversion(unittest.TestCase):
         self.assertTrue({("adjusted", "20"), ("missing", "55"), ("missing", "56"), ("missing", "57")} <= events)
         if FF:
             self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
+    def test_exact_relative_media_under_search_roots_must_be_unique(self):
+        roots = self.root / "first", self.root / "second"
+        source = roots[0] / "unique/source.mp3"
+        duration, size = make_mp3(self.root / "tone.wav", source)
+        for root in roots:
+            path = root / "duplicate/source.mp3"
+            path.parent.mkdir(parents=True)
+            shutil.copyfile(source, path)
+
+        def reference(directory, clip_id, start):
+            clip = audio_clip(clip_id, start, start + 1, "/old/source.mp3", duration + 0.102,
+                              relative=f"{directory}/source.mp3")
+            return clip.replace("</FileRef>", f'<OriginalFileSize Value="{size}"/></FileRef>')
+
+        clips = reference("unique", 1, 0) + reference("duplicate", 2, 1)
+        imported = self.load(self.convert(track("Audio", 9, clips), *roots))["tracks"][0]["clips"]
+        self.assertEqual([c["start"] for c in imported], [0])
+        issues = [(i.get("source_clip_id"), i["category"]) for i in self.manifest()["issues"]]
+        self.assertIn(("1", "adjusted"), issues)
+        self.assertIn(("2", "ambiguous"), issues)
+        self.assertNotIn(("2", "adjusted"), issues)
 
     @unittest.skipUnless(FF and shutil.which("ffmpeg") and shutil.which("ffprobe"), "CLI and FFmpeg required")
     def test_unwarped_transpose_changes_speed_and_source_coordinates(self):
