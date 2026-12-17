@@ -183,17 +183,23 @@ class Media:
         frames = num(clip, "SampleRef/DefaultDuration")
         rate = num(clip, "SampleRef/DefaultSampleRate")
         expected = frames / rate if frames > 0 and rate > 0 else None
+        size = num(ref, "OriginalFileSize")
         safe_relative = bool(rel.name) and not rel.is_absolute() and ".." not in rel.parts
-        direct = [([self.roots[0] / rel], False)] if safe_relative else []
+        direct = [self.roots[0] / rel] if safe_relative else []
         if stored.is_absolute():
-            direct.append(([stored], False))
+            direct.append(stored)
 
-        def match(paths, substitute):
+        def match(paths, substitute=False, exact=False):
             found = set()
             for item in paths:
                 path = self.allowed(item)
                 if path is not None and (duration := self.duration(path)) is not None:
                     if expected is None or abs(duration - expected) <= Decimal("0.05"):
+                        found.add(path)
+                    elif (exact and path.suffix.lower() in {".mp3", ".m4a", ".mp4", ".ogg", ".opus"}
+                          and path.stat().st_size == size and abs(duration - expected) <= Decimal("0.25")):
+                        issue("adjusted", f"{path.name}: exact path and byte size match; "
+                              f"decoder reports {duration:.3f} s instead of {expected:.3f} s")
                         found.add(path)
             if len(found) > 1:
                 issue("ambiguous", f"{base.name}: {', '.join(map(str, sorted(found)))}")
@@ -201,14 +207,14 @@ class Media:
                 issue("substituted", f"{base.name} -> {next(iter(found))} (matched recorded duration)")
             return found
 
-        for paths, substitute in direct:
-            if found := match(paths, substitute):
+        for path in direct:
+            if found := match([path], exact=True):
                 return next(iter(found)) if len(found) == 1 else None
         candidates = self.candidates(base) if base.name else []
         same = [p for p in candidates if name_key(p.name) == name_key(base.name)]
-        if found := match(same, False):
+        if found := match(same):
             return next(iter(found)) if len(found) == 1 else None
-        if expected is not None and (found := match([p for p in candidates if p not in same], True)):
+        if expected is not None and (found := match([p for p in candidates if p not in same], substitute=True)):
             return next(iter(found)) if len(found) == 1 else None
         issue("missing", f"{base.name or '(no filename)'}: no matching audio in the search roots"
                          + (f" ({float(expected):g} s expected)" if expected is not None else ""))
