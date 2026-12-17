@@ -133,6 +133,28 @@ class Mix(unittest.TestCase):
             lane, = cli["tracks"][0]["lanes"]
             self.assertAlmostEqual(lane["value"], 20 * math.log10(0.75) - 5.8125 - 1.5, delta=0.05)
 
+    def test_device_bypass_uses_playback_state_for_bands_and_output_gain(self):
+        def eq(device, target, on, gain):
+            return (f'<Eq8 Id="{device}">{control("On", on, target)}{control("GlobalGain", gain, target + 1)}'
+                    '<Bands.0><ParameterA><IsOn Value="true"/><Mode Value="3"/>'
+                    '<Freq Value="250"/></ParameterA></Bands.0></Eq8>')
+
+        strip = track("Midi", 7, "", chain=devices(eq(1, 60, "true", -12), eq(2, 70, "false", -3),
+                                                   eq(3, 80, "false", -2)), envelopes=envelopes(
+            envelope(60, event(-63072000, "false", "Bool"), event(4, "false", "Bool")),
+            envelope(70, event(-1, "true", "Bool")),
+            envelope(80, event(0, "true", "Bool"), event(2, "false", "Bool"))))
+        imported, = self.load(self.convert(strip))["tracks"]
+        self.assertAlmostEqual(imported["volume_db"], -5)
+        self.assertEqual(len(imported["inserts"]), 2)
+        report = self.report()
+        decisions = {row["automation_target_id"]: row["reason"] for row in report["automation"]["envelopes"]}
+        self.assertIn("off throughout playback", decisions["60"])
+        self.assertIn("on throughout playback", decisions["70"])
+        self.assertIn("beat 0", decisions["80"])
+        self.assertTrue(any(row["category"] == "approximation" and "beat 0" in row["detail"]
+                            for row in report["mix_effects"]["diagnostics"]))
+
     def test_sidecar_distinguishes_rack_macros_plugins_and_unmapped_routing(self):
         plugin = ('<PluginDevice Id="6"><PluginDesc><Vst3PluginInfo><Name Value="Fixture FX"/>'
                   '</Vst3PluginInfo></PluginDesc><ParameterList><PluginFloatParameter>'
