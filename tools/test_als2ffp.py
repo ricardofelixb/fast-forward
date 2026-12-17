@@ -197,6 +197,25 @@ class Conversion(unittest.TestCase):
         self.assertTrue(any(i["source_track_id"] == "7" and i["category"] == "substituted"
                             for i in self.manifest()["issues"]))
 
+    def test_unrepresentable_note_and_deferred_clip_edits_are_reported(self):
+        clips = midi_clip(0, 2, '''<Notes><KeyTracks><KeyTrack><MidiKey Value="48"/><Notes>
+          <MidiNoteEvent Time="1" Duration="0.0001" Velocity="100" IsEnabled="true"/>
+          </Notes></KeyTrack></KeyTracks></Notes>
+          <Envelopes><Envelopes><ClipEnvelope Id="4"/></Envelopes></Envelopes>''')
+        data = self.load(self.convert(track("Midi", 7, clips)))
+        self.assertEqual(data["tracks"][0]["clips"][0]["notes"], [])
+        issues = [i["detail"] for i in self.manifest()["issues"] if i["source_track_id"] == "7"]
+        self.assertIn("note cannot be represented on the Fast Forward grid", issues)
+        self.assertIn("clip envelopes", issues)
+
+    def test_sub_tick_source_overlap_fails_without_publishing_project(self):
+        result = self.convert(track("Midi", 7, midi_clip(0, 1) + midi_clip("0.9999", 2)))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.project.exists())
+        self.assertEqual(self.manifest()["status"], "failed")
+        self.assertTrue(any(i["category"] == "overlap" and i["source_track_id"] == "7"
+                            for i in self.manifest()["issues"]))
+
     def test_adjacent_arrangement_clips_share_the_same_tick(self):
         clips = midi_clip("175.900728", "253.492067") + midi_clip("253.492067", "257")
         data = self.load(self.convert(track("Midi", 7, clips)))
