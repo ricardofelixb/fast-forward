@@ -125,7 +125,9 @@ def run(*command):
 
 def media_input(path):
     # A fixed demuxer and the local-file protocol exclude playlists and network inputs.
-    return ["-protocol_whitelist", "file", "-f", FORMATS[path.suffix.lower()]]
+    demuxer = FORMATS[path.suffix.lower()]
+    external = ["-enable_drefs", "0", "-use_absolute_path", "0"] if demuxer == "mov" else []
+    return ["-protocol_whitelist", "file", "-f", demuxer, *external]
 
 
 class Media:
@@ -370,14 +372,16 @@ class Arrangement:
                     velocity = int(dec(event.get("Velocity", "100")))
                     yield dec(event.attrib["Time"]), dec(event.attrib["Duration"]), key, velocity
 
-    def note_pass(self, notes, start, end, position):
+    def note_pass(self, notes, start, end, position, issue):
         for time, duration, pitch, velocity in notes:
             onset = start + (time - position)
             if start <= onset < end:
                 left, right = tick(onset), tick(min(onset + duration, end))
-                if right > left and 0 <= pitch <= 127 and 1 <= velocity <= 127:
-                    yield {"id": self.new_id("note"), "pitch": pitch, "vel": velocity,
-                           "start": left / PPQ, "length": (right - left) / PPQ}
+                if right <= left or not (0 <= pitch <= 127 and 1 <= velocity <= 127):
+                    issue("dropped", "note cannot be represented on the Fast Forward grid")
+                    continue
+                yield {"id": self.new_id("note"), "pitch": pitch, "vel": velocity,
+                       "start": left / PPQ, "length": (right - left) / PPQ}
 
     def audio_passes(self, clip, start, end, issue):
         source = self.media.locate(clip, issue)
@@ -440,11 +444,15 @@ class Arrangement:
             def issue(category, detail):
                 self.issue(category, track_id, detail, clip_id)
 
+            if clip.findall("Envelopes/Envelopes/*"):
+                issue("unsupported", "clip envelopes")
             if audio:
+                if any(num(clip, f"Fades/Fade{edge}Length") > 0 for edge in ("In", "Out")):
+                    issue("unsupported", "clip fades or crossfades")
                 passes = ((a, b, data, []) for a, b, data in self.audio_passes(clip, start, end, issue))
             else:
                 source_notes = sorted(self.notes(clip))
-                passes = ((a, b, None, self.note_pass(source_notes, a, b, pos))
+                passes = ((a, b, None, self.note_pass(source_notes, a, b, pos, issue))
                           for a, b, pos in segments(clip, start, end, 1))
             for left, right, data, notes in passes:
                 a, b = tick(left), tick(right)
