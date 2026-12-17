@@ -94,10 +94,10 @@ class Mix(unittest.TestCase):
         self.assertEqual([e["id"] for e in strip["inserts"]], ["i1", "i2", "i3"])
         self.assertEqual(data["next_id"]["insert"], 4)
         local, inner_eq, group_filter = [e["bands"] for e in strip["inserts"]]
-        self.assertEqual([b["shape"] for b in local[:2]], ["peak", "high_pass"])
+        self.assertEqual([b["kind"] for b in local[:2]], ["peak", "high_pass"])
         self.assertEqual(local[1]["slope_db"], 48)
         self.assertEqual(local[7]["gain_db"], 0)
-        self.assertEqual(inner_eq[0]["shape"], "low_pass")
+        self.assertEqual(inner_eq[0]["kind"], "low_pass")
         self.assertEqual(group_filter[0]["slope_db"], 24)
         self.assertEqual(group_filter[0]["frequency_hz"], 440)
         lanes = {lane["target"]: lane for lane in strip["automation"]}

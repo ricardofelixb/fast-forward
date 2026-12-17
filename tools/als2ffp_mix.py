@@ -6,6 +6,12 @@ from als2ffp_envelope import numeric
 
 # Live serializes a send knob at its minimum as -70 dB, rather than zero.
 SEND_OFF = 10 ** (-70 / 20) * (1 + 1e-7)
+FREQUENCY = (20, 20000)
+FLAT_BAND = {"kind": "peak", "frequency_hz": 1000, "gain_db": 0, "q": 1}
+EQ_SHAPES = {"0": ("high_pass", 48), "1": ("high_pass", 12), "2": ("low_shelf", None),
+             "3": ("peak", None), "5": ("high_shelf", None), "6": ("low_pass", 12),
+             "7": ("low_pass", 48)}
+FILTER_SHAPES = {"0": "low_pass", "1": "high_pass"}
 
 
 def bounded(number, limits):
@@ -59,14 +65,98 @@ class MixEffects:
             levels.append(group)
         return levels
 
-    def control(self, destination, source, device, source_key, target, default, bounds, tolerance, notes=()):
+    @staticmethod
+    def explain(source, node, reason):
+        if node is None:
+            return
+        for parameter in node.iter():
+            for row, _ in source.by_parameter.get(parameter, ()):
+                if row["reason"] == "no configured translation":
+                    row["reason"] = reason
+
+    def control(self, destination, source, device, source_key, target, default, bounds, tolerance, notes=(),
+                convert=float, exponential=False):
         signal = source.control(device, source_key, read(device, source_key, default))
-        base = bounded(signal.base, bounds)
-        if base != signal.base:
+        raw = convert(signal.base)
+        base = bounded(raw, bounds)
+        if base != raw:
             self.diagnostic(source, "approximation", "base value limited to the Fast Forward target range",
                             owner=destination["id"], target=target)
-        self.automation.lane(destination, target, [signal], lambda v: v[0], bounds, tolerance, notes=notes)
+        self.automation.lane(destination, target, [signal], lambda v: convert(v[0]), bounds, tolerance,
+                             exponential, notes)
         return base
+
+    def eq_band(self, track, source, band, target, scale, notes):
+        if band is None:
+            return FLAT_BAND.copy()
+        if read(band, "IsOn", "false") == "false":
+            self.explain(source, band, "EQ Eight band is disabled")
+            return FLAT_BAND.copy()
+        mode = read(band, "Mode", "3")
+        if mode not in EQ_SHAPES:
+            reason = "EQ Eight notch has no native track EQ shape" if mode == "4" else "unknown EQ Eight band shape"
+            self.explain(source, band, reason)
+            self.diagnostic(source, "unsupported_fx", reason, owner=track["id"], target=target)
+            return FLAT_BAND.copy()
+        kind, slope = EQ_SHAPES[mode]
+        mapped = {"kind": kind, "gain_db": 0, "frequency_hz": self.control(
+            track, source, band, "Freq", f"{target}.frequency", "1000", FREQUENCY, 0.002, notes, exponential=True)}
+        for key in ("Mode", "IsOn"):
+            self.explain(source, band.find(key), "native EQ band enable and shape are not automatable")
+        if slope:
+            mapped["slope_db"] = slope
+            self.explain(source, band.find("Gain"), "native pass filters have no gain control")
+        else:
+            mapped["gain_db"] = self.control(track, source, band, "Gain", f"{target}.gain", "0", (-24, 24),
+                                             0.025, notes, convert=lambda gain: gain * scale)
+        if kind == "peak":
+            mapped["q"] = self.control(track, source, band, "Q", f"{target}.q", "1", (0.1, 12), 0.005, notes)
+        else:
+            self.explain(source, band.find("Q"), "native EQ Q is available only on peak bands")
+        return mapped
+
+    def track_effect(self, track, source, device, inherited):
+        if device.tag not in ("Eq8", "AutoFilter"):
+            return
+        if read(device, "On", "true") == "false":
+            self.explain(source, device, "device is bypassed at the source manual setting")
+            return
+        if device.tag == "Eq8" and read(device, "Mode", "0") != "0":
+            reason = "native EQ cannot reproduce the EQ Eight L/R or M/S modes"
+        elif device.tag == "AutoFilter" and read(device, "FilterType", "0") not in FILTER_SHAPES:
+            reason = "Live Auto Filter shape has no native track EQ equivalent"
+        else:
+            reason = None
+        if reason:
+            self.explain(source, device, reason)
+            self.diagnostic(source, "unsupported_fx", reason, device=source.device_info(device), owner=track["id"])
+            return
+        insert = self.project["next_id"].get("insert", 1)
+        insert_id = f"i{insert}"
+        notes = []
+        if inherited:
+            notes.append("group effect copied to routed members in chain order, before their flattened faders")
+        if device.tag == "Eq8":
+            notes.append("native EQ response; Live adaptive Q and non-peak Q are not reproduced")
+            scale = numeric(read(device, "Scale", "1"))
+            bands = [self.eq_band(track, source, device.find(f"Bands.{i}/ParameterA"), f"{insert_id}.band{i + 1}",
+                                  scale, notes) for i in range(8)]
+            self.explain(source, device.find("Scale"), "EQ Eight scale is baked into native band gains at its manual value")
+        else:
+            notes.append("native pass band; Live resonance, circuit drive, envelope and LFO are not reproduced")
+            kind = FILTER_SHAPES[read(device, "FilterType", "0")]
+            slope = 24 if read(device, "Slope", "true") == "true" else 12
+            # Live saves the cutoff as a fractional MIDI note, not as Hz.
+            cutoff = self.control(track, source, device, "Cutoff", f"{insert_id}.band1.frequency", "135",
+                                  FREQUENCY, 0.002, notes, convert=lambda pitch: 440 * 2 ** ((pitch - 69) / 12),
+                                  exponential=True)
+            bands = [{"kind": kind, "frequency_hz": cutoff, "slope_db": slope, "gain_db": 0},
+                     *(FLAT_BAND.copy() for _ in range(7))]
+        self.project["next_id"]["insert"] = insert + 1
+        track.setdefault("inserts", []).append({"id": insert_id, "kind": "eq", "bypassed": False, "bands": bands})
+        self.diagnostic(source, "approximation", "; ".join(notes), device=source.device_info(device),
+                        owner=track["id"], insert_id=insert_id)
+        self.explain(source, device.find("On"), "native EQ insert bypass cannot be automated")
 
     def return_effect(self, source, bus, device):
         if read(device, "On", "true") == "false" or device.tag not in ("Delay", "Reverb"):
@@ -166,3 +256,7 @@ class MixEffects:
 
     def apply(self):
         self.sends(self.returns())
+        for track, source in self.tracks:
+            for level in self.members(source):
+                for device in level.devices:
+                    self.track_effect(track, level, device, inherited=level is not source)
