@@ -36,9 +36,10 @@ audio path. A track routed directly to Master skips its folder's mixer. See
 [Importing Live automation](als2ffp-automation.md) for calibration and diagnostics.
 
 The importer keeps return buses with native delay and reverb approximations.
-Post-fader send levels and rides stay editable. Group sends are copied to
-routed members, so their gain staging can differ from Live. Pre-fader sends
-and sends from returns are not translated.
+It uses constant Speaker envelopes for return mute and approximates later
+switches with the return fader. Post-fader send levels and rides stay editable.
+Group sends are copied to routed members, so their gain staging can differ
+from Live. Pre-fader sends and sends from returns are not translated.
 
 Supported EQ Eight bands and low-pass or high-pass Auto Filter sweeps become
 native track EQ inserts. EQ Eight output gain, including supported group
@@ -48,10 +49,11 @@ instead of processing their sum. Devices bypassed at beat zero are skipped.
 Changing bypass during playback is not translated.
 
 The `mix_effects` manifest section lists imported returns, unsupported
-routing and effects, and approximations. Group pan and solo, rack routing and
-macros, and master or return multiband EQ are not translated. Plug-ins are not
-imported, but `--automation-map` can map explicitly calibrated instrument
-envelopes to native patch controls.
+routing and effects, and approximations. It also names active Utility controls
+that are not translated, such as Mono, Bass Mono and phase inversion. Group
+pan and solo, rack routing and macros, and master or return multiband EQ are
+not translated. Plug-ins are not imported, but `--automation-map` can map
+explicitly calibrated instrument envelopes to native patch controls.
 
 The importer uses one song tempo and approximates Live's warp and automation
 curves. It imports only notes that start within the visible clip passes.

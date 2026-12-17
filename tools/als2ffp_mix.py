@@ -12,6 +12,9 @@ EQ_SHAPES = {"0": ("high_pass", 48), "1": ("high_pass", 12), "2": ("low_shelf", 
              "3": ("peak", None), "5": ("high_shelf", None), "6": ("low_pass", 12),
              "7": ("low_pass", 48)}
 FILTER_SHAPES = {"0": "low_pass", "1": "high_pass"}
+UTILITY_DEFAULTS = {"PhaseInvertL": 0, "PhaseInvertR": 0, "ChannelMode": 1, "StereoWidth": 1,
+                    "MidSideBalanceOn": 0, "Mono": 0, "BassMono": 0, "BassMonoAudition": 0,
+                    "Balance": 0, "DcFilter": 0}
 
 
 def bounded(number, limits):
@@ -292,11 +295,27 @@ class MixEffects:
                                     contributors=[level.id for level, _ in contributions])
                 self.automation.lane(track, target, signals, send_gain, VOLUME, 0.025, notes=notes)
 
+    def utility_limits(self, source, device):
+        on = source.control(device, "On", read(device, "On", "true"), step=True)
+        controls = []
+        for name, neutral in UTILITY_DEFAULTS.items():
+            signal = source.control(device, name, read(device, name, neutral))
+            times = {time for time in (*on.times, *signal.times) if time > 0}
+            # Check each side of a knot so controls that start when Utility turns off are not reported as active.
+            if (on.at(0) and signal.at(0) != neutral) or any(
+                    on.at(t, before) and signal.at(t, before) != neutral for t in times for before in (True, False)):
+                controls.append(name)
+                self.explain(source, device.find(name), f"Utility {name} is not translated")
+        if controls:
+            self.diagnostic(source, "unsupported_fx", "Utility processing not translated: " + ", ".join(controls),
+                            device=source.device_info(device), controls=controls)
+
     def report_device(self, source, device, in_rack=False):
         kind = device.tag
         if (kind == "StereoGain" and not in_rack and source.track.tag != "ReturnTrack"
                 and value(device, "LegacyMode") != "true"):
             # Supported Utility gain, mute and bypass belong to the parent mixer conversion.
+            self.utility_limits(source, device)
             return
         if not self.enabled(source, device):
             reason = "device is bypassed at the imported playback state"
