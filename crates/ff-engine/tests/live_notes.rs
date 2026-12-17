@@ -141,17 +141,36 @@ fn pedal_down_catches_a_note_that_ends_on_the_same_tick() {
             .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
     };
     let offline = ff_dsp::render(doc.project(), Some(1.0));
-    let (mut live, mut input) = engine::new(doc.project(), 48_000);
-    input.transport(TransportCommand::Play);
-    let mut actual = vec![0.0; 67_500];
-    for block in actual.chunks_mut(512) {
-        live.process(block);
-    }
-    let (live_peak, render_peak) = (peak(&actual), peak(&offline));
+    let render_peak = peak(&offline);
     assert!(
-        live_peak > 0.01 && render_peak > 0.01,
-        "same-tick pedal-down must sustain the note: live={live_peak}, render={render_peak}"
+        render_peak > 0.01,
+        "render missed pedal-down: {render_peak}"
     );
+
+    let mut disabled = Document::new(doc.project().clone());
+    edit(&mut disabled, "automation enable", &["t1", "hold", "off"]);
+    for initially_enabled in [true, false] {
+        let project = if initially_enabled {
+            doc.project()
+        } else {
+            disabled.project()
+        };
+        let (mut live, mut input) = engine::new(project, 48_000);
+        input.transport(TransportCommand::Play);
+        let mut actual = vec![0.0; 67_500];
+        for (i, block) in actual.chunks_mut(512).enumerate() {
+            // Enable the lane after the note starts, but before its note-off.
+            if !initially_enabled && i == 8 {
+                input.update(doc.project());
+            }
+            live.process(block);
+        }
+        let live_peak = peak(&actual);
+        assert!(
+            live_peak > 0.01,
+            "live missed pedal-down: {live_peak}, lane initially enabled: {initially_enabled}"
+        );
+    }
 }
 
 #[test]
