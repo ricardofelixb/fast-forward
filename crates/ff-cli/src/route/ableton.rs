@@ -1,7 +1,7 @@
 use std::{
     env, fs,
     io::ErrorKind,
-    path::{Path, absolute},
+    path::{Path, PathBuf, absolute},
     process::{Command as Process, Stdio},
 };
 
@@ -77,6 +77,7 @@ pub(super) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
         .or_else(|| set.parent())
         .context("pass the Live project root with --project-dir")?;
     let out = Path::new(&out);
+    let _reservation = OutputReservation::acquire(out, name)?;
     let project = out.join(format!("{name}.ffp"));
     let manifest = out.join(format!("{name}.manifest.json"));
     for path in [&project, &manifest] {
@@ -122,6 +123,30 @@ pub(super) fn run(command: Command, project: Option<&Path>, json: bool) -> Resul
         );
     let loss = convert(&mut python, &project, &manifest)?;
     output::ableton_imported(&project, &manifest, &loss, json)
+}
+
+// The converter publishes the project and manifest separately. Reserve the basename
+// atomically so another CLI import cannot claim one while the first prepares the other.
+struct OutputReservation(PathBuf);
+
+impl OutputReservation {
+    fn acquire(out: &Path, name: &str) -> Result<Self> {
+        fs::create_dir_all(out).context("cannot create the Live import output directory")?;
+        let path = out.join(format!(".{name}.ff-lock"));
+        match fs::create_dir(&path) {
+            Ok(()) => Ok(Self(path)),
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => bail!(
+                "output name {name:?} is reserved by another import or an interrupted import; wait or choose a new --name or --out"
+            ),
+            Err(error) => Err(error).context("cannot reserve the Live import output name"),
+        }
+    }
+}
+
+impl Drop for OutputReservation {
+    fn drop(&mut self) {
+        drop(fs::remove_dir(&self.0));
+    }
 }
 
 fn convert(python: &mut Process, project: &Path, manifest: &Path) -> Result<Loss> {

@@ -291,6 +291,7 @@ fn overlapping_import_cannot_claim_either_output() {
     let report = json_file(&manifest);
     assert_eq!(report["status"], "converted");
     assert_eq!(report["tracks"][0]["source_track_id"], "42");
+    assert_eq!(fs::read_dir(root.join("converted")).unwrap().count(), 2);
 }
 
 #[test]
@@ -373,5 +374,10 @@ fn import_rejects_project_mode_and_existing_outputs_and_keeps_failure_manifest()
             .unwrap()
             .contains("install Python 3.10")
     );
-    assert!(!root.join("missing python").exists());
+    assert!(
+        fs::read_dir(root.join("missing python"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
 }

@@ -10,7 +10,7 @@ fast-forward import ableton 'Live Project/Demo Set.als' --out 'Conversion 01' --
 
 Without `--name`, the set's filename stem is the output basename. Without `--project-dir`, the importer uses the folder containing the set. If the set is in a subfolder, pass the actual Live project root. Add `--search-dir DIR` once per folder you want searched, for example `--project-dir 'Live Project' --search-dir 'Recovered Samples' --search-dir 'Original Freezes'`. Use only the folders you intend to search. Relative paths start at your working directory. Don't pass `-p` to import.
 
-Keep the returned `project` (`.ffp`), `manifest` (`.manifest.json`) and any `audio/` bundle together. The importer never writes over an existing project or manifest. A nonzero exit is a failure, not a playable result. Read the failure manifest if one is returned; fix the cause and use a fresh output directory or name. Keep sets, maps and manifests local: manifests can contain source names, paths and envelope data.
+Keep the returned `project` (`.ffp`), `manifest` (`.manifest.json`) and any `audio/` bundle together. The importer never writes over an existing project or manifest. If an import has reserved the output name, wait for it to finish or use a fresh name or directory. Use a fresh destination after an interrupted import. A nonzero exit is a failure, not a playable result. Read the failure manifest if one is returned; fix the cause and use a fresh output directory or name. Keep sets, maps and manifests local: manifests can contain source names, paths and envelope data.
 
 ## Work from the manifest
 
