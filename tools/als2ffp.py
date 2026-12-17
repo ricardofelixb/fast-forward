@@ -18,17 +18,12 @@ from tempfile import TemporaryDirectory
 import unicodedata
 import xml.etree.ElementTree as ET
 
-from als2ffp_automation import Automation
+from als2ffp_automation import Automation, value as val
 
 
 PPQ = 960
 PREP_RATE = 48000
 SILENT = "unassigned-live-instrument"
-
-
-def val(node, path, default=None):
-    field = node.find(path) if node is not None else None
-    return field.get("Value", default) if field is not None else default
 
 
 def dec(value):
@@ -517,13 +512,7 @@ def main():
                     arrangement.assign_patches(staged, data)
                     data = json.loads(staged.read_text(encoding="utf-8"))
                     staged.unlink()
-                automation = Automation(live, data, arrangement.report, tick, PPQ)
-                try:
-                    automation.apply_mix()
-                    if args.automation_map:
-                        automation.apply_mappings(args.automation_map)
-                finally:
-                    automation.finish()
+                Automation(live, data, arrangement.report, tick, PPQ).apply(args.automation_map)
                 write_json(staged, data)
                 arrangement.media.publish(project, data)
                 arrangement.report["status"] = "converted"

@@ -58,6 +58,7 @@ class SourceTrack:
                    "device": self.device_info(device), "parameter_name": param_name,
                    "parameter_id": next((pid for n in chain if (pid := value(n, "ParameterId")) is not None), None),
                    "parameter_path": [n.tag for n in reversed(chain[:-1])],
+                   "parameter_path_ids": [n.get("Id") for n in reversed(chain[:-1])],
                    "manual": value(parameter, "Manual"),
                    "events": [{"type": e.tag, **e.attrib} for e in events], "destinations": [],
                    "reason": ("ambiguous target ID" if nodes and parameter is None else
@@ -144,7 +145,7 @@ class Automation:
         approximations = list(notes)
         if facts["sampled_points"] or any(s.envelope.curves for s in active):
             approximations.append("sampled curve or scale conversion")
-        if facts["jumps"]:
+        if facts["jumps"] > facts["jumps_at_start"]:
             approximations.append("one-tick transition for a jump")
         if facts["quantized_times"]:
             approximations.append("source times rounded to 960 PPQ")
@@ -153,6 +154,8 @@ class Automation:
         if facts["clipped"]:
             approximations.append("value limited to the Fast Forward target range")
         detail = {"owner": owner_id, "target": target, "points": len(points),
+                  "source_duplicate_events": sum(s.envelope.duplicates for s in active),
+                  "source_curves": sum(s.envelope.curves for s in active),
                   "approximations": approximations, **facts}
         self.output["lanes"].append(detail)
         for s in active:
@@ -197,7 +200,7 @@ class Automation:
         utilities = []
         for level in levels:
             for device in level.devices:
-                if device.tag != "StereoGain":
+                if device.tag != "StereoGain" or value(device, "LegacyMode") == "true":
                     continue
                 on = level.control(device, "On", "true", step=True)
                 gain = level.control(device, "Gain", "1")
@@ -213,10 +216,12 @@ class Automation:
         first_utility = first_switch + len(switches)
 
         def volume(values):
-            controls = iter(values[first_utility:])
-            gain = prod(gain if on and not mute else 0 if on else 1
-                        for on, gain, mute in zip(controls, controls, controls))
-            return decibels(prod(values[:first_switch]) * gain if all(values[first_switch:first_utility]) else 0)
+            if not all(values[first_switch:first_utility]):
+                return decibels(0)
+            devices = values[first_utility:]
+            gain = prod((0 if mute else gain) if on else 1
+                        for on, gain, mute in zip(devices[::3], devices[1::3], devices[2::3]))
+            return decibels(prod(values[:first_switch]) * gain)
 
         notes = []
         if len(levels) > 1:
@@ -238,14 +243,22 @@ class Automation:
             track["pan"] = max(-1, min(1, pan.base))
             self.lane(track, "pan", [pan], lambda v: v[0], (-1, 1), 0.001)
 
+    def apply(self, mapping=None):
+        try:
+            self.apply_mix()
+            if mapping is not None:
+                self.apply_mappings(mapping)
+        finally:
+            self.finish()
+
     def apply_mix(self):
         for track in self.project["tracks"]:
             source = self.by_id.get(self.tracks.get(track["id"]))
             if source is not None:
-                track["muted"] = False
                 self.mix(track, source)
         if (master := next((s for s in self.sources if s.track.tag == "MasterTrack"), None)) is not None:
             self.mix(self.project["master"], master)
+
     def apply_mappings(self, path):
         tracks = {self.tracks.get(t["id"]): t for t in self.project["tracks"]}
         used = set()
@@ -299,7 +312,9 @@ class Automation:
                 row.pop("reason", None)
             row["status"] = "mapped" if row["destinations"] else "unmapped"
         self.output["envelopes"] = rows
-        self.output["counts"] = {"source_envelopes": len(rows), "source_events": sum(len(r["events"]) for r in rows),
-                                 "mapped_envelopes": sum(r["status"] == "mapped" for r in rows),
-                                 "unmapped_envelopes": sum(r["status"] == "unmapped" for r in rows),
-                                 "editable_lanes": len(self.output["lanes"])}
+        counts = self.output["counts"] = {"source_envelopes": len(rows),
+                                         "source_events": sum(len(r["events"]) for r in rows),
+                                         "editable_lanes": len(self.output["lanes"])}
+        for status in ("mapped", "unmapped"):
+            counts[f"{status}_envelopes"] = sum(r["status"] == status for r in rows)
+            counts[f"{status}_events"] = sum(len(r["events"]) for r in rows if r["status"] == status)

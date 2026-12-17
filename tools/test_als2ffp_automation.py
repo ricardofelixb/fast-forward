@@ -48,6 +48,9 @@ class Automation(unittest.TestCase):
         self.assertAlmostEqual(points[0], 20 * math.log10(0.5))
         self.assertAlmostEqual(points[1919], 20 * math.log10(0.75 - 0.125 / 960))
         self.assertAlmostEqual(points[1920], 20 * math.log10(0.125))
+        report = self.manifest()
+        self.assertEqual(report["counts"]["mapped_events"], 5)
+        self.assertEqual(report["lanes"][0]["source_duplicate_events"], 1)
         if FF:
             for beat, amplitude in [(0, 0.5), (1, 0.625), (1919 / 960, 0.75 - 0.125 / 960),
                                     (2, 0.125), (3, 0.3125), (8, 0.5)]:
@@ -127,6 +130,10 @@ class Automation(unittest.TestCase):
             self.assertAlmostEqual(values["env1.sustain"], sustain, delta=0.001)
         report = self.manifest()
         self.assertEqual(report["counts"]["mapped_envelopes"], 3)
+        self.assertEqual(report["counts"]["unmapped_events"], 3)
+        cutoff, = [lane for lane in report["lanes"] if lane["target"] == "filter1.cutoff"]
+        self.assertEqual(cutoff["source_curves"], 1)
+        self.assertGreater(cutoff["sampled_points"], 0)
         hold, unknown = [row for row in report["envelopes"] if row["status"] == "unmapped"]
         self.assertEqual((hold["source_track_id"], hold["device"], hold["parameter_name"], hold["parameter_id"]),
                          ("7", {"type": "AuPluginDevice", "id": "5", "name": "Example Synth"}, " Hold ", "144"))

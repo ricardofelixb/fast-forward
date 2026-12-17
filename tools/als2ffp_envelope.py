@@ -107,7 +107,7 @@ class Envelope:
 def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, knots=()):
     """Fit the target interpolator with editable points at unique nonnegative ticks."""
     low, high = bounds
-    facts = dict(quantized_times=0, tick_collisions=0, jumps=0, sampled_points=0,
+    facts = dict(quantized_times=0, tick_collisions=0, jumps=0, jumps_at_start=0, sampled_points=0,
                  clipped=False, tolerance=tolerance,
                  error_unit="log_ratio" if exponential else "target_unit")
 
@@ -133,6 +133,8 @@ def sample(times, value, quantize, ppq, bounds, tolerance, exponential=False, kn
         facts["tick_collisions"] += len(source) - 1
         jumps = sum(at(time, True) != at(time) for time in source)
         facts["jumps"] += jumps
+        if tick == 0:
+            facts["jumps_at_start"] += jumps
         anchors[tick] = at(source[-1])
         if tick > 0 and jumps:
             # FF has no duplicate beats. Hold as far as it can, then take one tick to jump.
