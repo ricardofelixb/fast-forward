@@ -126,11 +126,14 @@ class Conversion(unittest.TestCase):
         tone(samples / "a" / "duplicate.wav", 1)
         tone(samples / "b" / "duplicate.wav", 1)
         tone(samples / "replacement.wav", 1)
+        tone(self.root / "outside.wav", 1)
+        (self.source_project / "escape.wav").symlink_to(self.root / "outside.wav")
         clips = audio_clip(1, 0, 1, "/old/Two Words.wav", 2,
                            '<SampleVolume Value="0.5"/>', '<StartRelative Value="0.75"/>')
         clips += audio_clip(2, 1, 2, "/old/Wrong Length.m4a", 4)
         clips += audio_clip(3, 2, 3, "/old/duplicate.wav", 1)
         clips += audio_clip(4, 3, 4, "/old/replacement.m4a", 1)
+        clips += audio_clip(5, 4, 5, "/old/escape.wav", 1, relative="escape.wav")
         data = self.load(self.convert(track("Audio", 9, clips), str(samples)))
         first, second = data["tracks"][0]["clips"]
         self.assertEqual((first["start"], first["audio"]["offset"], first["audio"]["seconds"]), (0, 0.75, 2))
@@ -138,7 +141,7 @@ class Conversion(unittest.TestCase):
         self.assertEqual(second["start"], 3)
         events = {(i["category"], i.get("source_clip_id")) for i in self.manifest()["issues"]
                   if i["source_track_id"] == "9"}
-        self.assertTrue({("missing", "2"), ("ambiguous", "3"), ("substituted", "4")} <= events)
+        self.assertTrue({("missing", "2"), ("ambiguous", "3"), ("substituted", "4"), ("missing", "5")} <= events)
         if FF:
             self.check_ff("state")
             self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
@@ -150,14 +153,21 @@ class Conversion(unittest.TestCase):
         subprocess.run(["ffmpeg", "-v", "error", "-i", self.root / "tone.wav", mp3], check=True)
         probe = subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "stream=duration",
                                          "-of", "csv=p=0", mp3], text=True)
+        duration = float(probe.strip())
         size = mp3.stat().st_size
-        clip = audio_clip(1, 0, 1, "/old/source.mp3", float(probe.strip()) + 0.102, relative="source.mp3")
-        clip = clip.replace("</FileRef>", f'<OriginalFileSize Value="{size}"/></FileRef>')
-        different_size = clip.replace(f'Value="{size}"', f'Value="{size + 1}"').replace('Id="1"', 'Id="2"')
-        data = self.load(self.convert(track("Audio", 20, clip) + track("Audio", 55, different_size)))
-        self.assertEqual([len(t["clips"]) for t in data["tracks"]], [1, 0])
+
+        def reference(relative, byte_size, difference):
+            clip = audio_clip(1, 0, 1, "/old/source.mp3", duration + difference, relative=relative)
+            return clip.replace("</FileRef>", f'<OriginalFileSize Value="{byte_size}"/></FileRef>')
+
+        tracks = (track("Audio", 20, reference("source.mp3", size, 0.102))
+                  + track("Audio", 55, reference("source.mp3", size + 1, 0.102))
+                  + track("Audio", 56, reference("", size, 0.102))
+                  + track("Audio", 57, reference("source.mp3", size, 0.260)))
+        data = self.load(self.convert(tracks))
+        self.assertEqual([len(t["clips"]) for t in data["tracks"]], [1, 0, 0, 0])
         events = {(i["category"], i["source_track_id"]) for i in self.manifest()["issues"]}
-        self.assertTrue({("adjusted", "20"), ("missing", "55")} <= events)
+        self.assertTrue({("adjusted", "20"), ("missing", "55"), ("missing", "56"), ("missing", "57")} <= events)
         if FF:
             self.assertFalse(self.check_ff("measure", "--track", "t1", "--to", "1")["silent"])
 

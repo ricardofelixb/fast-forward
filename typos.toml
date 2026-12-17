@@ -5,6 +5,12 @@ extend-exclude = ["Cargo.lock", "mise.lock", "*.snap"]
 # Ableton file extension, impact-map job ID, and Native Instruments product name.
 extend-ignore-re = ['\.als\b', '\bfast-forward-ba0bd1\b', '\bMaschine\b']
 
+[default.extend-identifiers]
+# The standalone Live set converter, test module, and test override.
+als2ffp = "als2ffp"
+test_als2ffp = "test_als2ffp"
+ALS2FFP = "ALS2FFP"
+
 [default.extend-words]
 # A crate name, compared in specs/epics/e01-fast-forward-v1/architecture.md.
 ratatui = "ratatui"

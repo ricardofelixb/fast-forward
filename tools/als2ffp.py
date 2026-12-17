@@ -133,7 +133,7 @@ def media_input(path):
 class Media:
     def __init__(self, args, stage):
         self.roots = tuple(dict.fromkeys(p.resolve() for p in [args.project_dir, *args.search_dirs]))
-        self.bundle = "als-" + hashlib.sha256(args.name.encode()).hexdigest()[:16]
+        self.bundle = "live-" + hashlib.sha256(args.name.encode()).hexdigest()[:16]
         self.stage = stage
         self.index = None
         self.durations, self.prepared = {}, {}
