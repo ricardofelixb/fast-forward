@@ -20,6 +20,7 @@ import xml.etree.ElementTree as ET
 
 
 PPQ = 960
+PREP_RATE = 48000
 SILENT = "unassigned-live-instrument"
 
 
@@ -222,19 +223,22 @@ class Media:
                          + (f" ({float(expected):g} s expected)" if expected is not None else ""))
         return None
 
-    def prepare(self, source, warp, spb, baked_pitch):
+    def prepare(self, source, warp, spb, baked_pitch, varispeed_rate):
         warped = bool(warp)
         zero = curve_at(warp, 0, extrapolate=True) if warped else 0
         # Measure every marker against the 1:1 mapping, not just the first and last.
         stretch = any(abs((beat - zero) * spb - sec) > Decimal("0.00001") for sec, beat in warp)
-        key = source, warp if stretch else (), spb, baked_pitch
+        key = source, warp if stretch else (), spb, baked_pitch, varispeed_rate
         if key not in self.prepared:
             file = self.stage / f"media-{len(self.prepared) + 1:04}.wav"
             audio = self.stage / "decoded.wav" if stretch or baked_pitch else file
-            rate = 48000
+            rate = PREP_RATE
+            if varispeed_rate is not None:
+                filters = ["-af", f"aresample={rate},asetrate={varispeed_rate},aresample={rate}"]
+            else:
+                filters = ["-ar", str(rate)] if audio != file else []
             run("ffmpeg", "-nostdin", "-v", "error", "-y", *media_input(source), "-i", source,
-                "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "pcm_f32le",
-                *(["-ar", str(rate)] if audio != file else []), audio)
+                "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-c:a", "pcm_f32le", *filters, audio)
             if audio != file:
                 self.durations.pop(audio, None)
                 duration = self.duration(audio)
@@ -399,14 +403,18 @@ class Arrangement:
             pitch = round(100 * num(clip, "PitchCoarse") + num(clip, "PitchFine"))
             if abs(pitch) > 4900:
                 raise ValueError("clip pitch exceeds the Live range")
-            baked = pitch if abs(pitch) > 1200 else 0
-            file, duration, zero = self.media.prepare(source, warp, self.spb, baked)
+            baked = pitch if warped and abs(pitch) > 1200 else 0
+            varispeed_rate = round(PREP_RATE * 2 ** (pitch / 1200)) if not warped and pitch else None
+            speed = Decimal(varispeed_rate) / PREP_RATE if varispeed_rate is not None else 1
+            file, duration, zero = self.media.prepare(source, warp, self.spb, baked, varispeed_rate)
             if baked:
                 issue("substituted", f"baked {pitch} cents of clip pitch into the WAV")
+            if varispeed_rate is not None:
+                issue("substituted", f"resampled unwarped audio for {pitch} cents of transposition")
             if warped:
                 issue("unsupported", "Live warp algorithm not reproduced; preserved marker timing")
-            for left, right, position in segments(clip, start, end, 1 if warped else self.spb):
-                offset = (position - zero) * self.spb if warped else position
+            for left, right, position in segments(clip, start, end, 1 if warped else self.spb * speed):
+                offset = (position - zero) * self.spb if warped else position / speed
                 if offset < 0:
                     issue("dropped", "leading silence before the source file")
                     left -= offset / self.spb
@@ -415,7 +423,7 @@ class Arrangement:
                     issue("dropped", "clip pass falls outside the source file")
                     continue
                 yield left, right, {"file": file, "seconds": float(duration), "offset": float(offset),
-                                    "gain_db": clamp(gain, -60, 12), "pitch_cents": pitch - baked,
+                                    "gain_db": clamp(gain, -60, 12), "pitch_cents": pitch - baked if warped else 0,
                                     "source_tempo": float(60 / self.spb) if warped else None}
         except (ValueError, subprocess.TimeoutExpired) as error:
             issue("dropped", f"could not prepare audio: {error}")
