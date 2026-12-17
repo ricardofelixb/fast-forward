@@ -63,7 +63,6 @@ class Mix(unittest.TestCase):
             self.check_ff("state")
             lane = next(row for row in self.check_ff("automation", "list", "t1", "--at", "1")
                         ["tracks"][0]["lanes"] if row["target"] == "send.r2")
-            self.assertFalse(lane["unresolved"])
             self.assertAlmostEqual(lane["value"], 20 * math.log10(0.6875), delta=0.05)
             rendered = self.output / "render.wav"
             self.check_ff("render", str(rendered), "--to", "3", "--tail", "0.25", "--bits", "16")

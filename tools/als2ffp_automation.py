@@ -116,6 +116,8 @@ class Signal:
 
 class Automation:
     def __init__(self, live, project, report, quantize, ppq):
+        from als2ffp_mix import MixEffects
+
         self.project = project
         self.quantize, self.ppq = quantize, ppq
         self.sources = [SourceTrack(track) for track in live.findall("Tracks/*") + live.findall("MasterTrack")]
@@ -123,6 +125,7 @@ class Automation:
         self.tracks = {row["track_id"]: row["source_track_id"] for row in report["tracks"]}
         self.report = report
         self.output = report["automation"] = {"version": 1, "lanes": [], "envelopes": [], "counts": {}}
+        self.effects = MixEffects(live, self, report)
 
     def lane(self, track, target, signals, convert, bounds, tolerance, exponential=False, notes=(), knots=()):
         signals = list(signals)
@@ -308,6 +311,7 @@ class Automation:
                                          "unit": descriptor["unit"]}
 
     def finish(self):
+        self.effects.apply()
         rows = [row for strip in self.sources for row in strip.rows]
         for row in rows:
             if row["destinations"]:
