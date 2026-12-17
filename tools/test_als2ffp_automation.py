@@ -192,6 +192,24 @@ class Automation(unittest.TestCase):
         self.assertEqual(unmapped["parameter_name"], "Decay")
         self.assertEqual(unmapped["reason"], "source value outside calibration anchors; no extrapolation")
 
+    def test_repeated_fades_keep_late_anchors_and_report_underfit_segments(self):
+        events = [event(0, 1)]
+        for bar in range(1, 129):
+            events.extend((event(4 * bar, 0), event(4 * bar, 1)))
+        volume = envelope(20, *events, event(4608, 0))
+        self.load(self.convert(track("Audio", 7, "", envelopes=envelopes(volume))))
+        report = self.manifest()
+        self.assertEqual(report["counts"]["mapped_events"], 258)
+        lane, = report["lanes"]
+        self.assertEqual(lane["target"], "volume")
+        self.assertGreater(lane["sampling_limited_segments"], 0)
+        self.assertTrue(any("sampling limit" in note for note in lane["approximations"]))
+        if FF:
+            for beat, db in [(2, -6.0206), (510, -6.0206), (512 - 1 / 960, -60),
+                             (512, 0), (2560, -6.0206), (4608, -60)]:
+                row, = self.check_ff("automation", "list", "t1", "--at", str(beat))["tracks"][0]["lanes"]
+                self.assertAlmostEqual(row["value"], db, delta=0.05)
+
     def patch_options(self):
         mapping = self.root / "patches.json"
         mapping.write_text(json.dumps({"7": "init"}))
