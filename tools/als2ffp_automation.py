@@ -237,9 +237,9 @@ class Automation:
 
         notes = []
         if len(levels) > 1:
-            notes.append("group faders and speakers flattened onto the track; group processing is not reproduced")
+            notes.append("group faders and speakers flattened onto the track; there is no shared group bus")
         if utilities:
-            notes.append("Utility gain folded into the fader; device order, other controls and send routing are not reproduced")
+            notes.append("Utility gain folded into the fader; its original gain staging through effects and sends is not preserved")
         if switches or utilities:
             notes.append("off or zero gain is limited to -60 dB, not silence, when represented by the fader")
         notes.extend(eq_notes)

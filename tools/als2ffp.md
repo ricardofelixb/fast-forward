@@ -35,14 +35,31 @@ fader and pan automation and flattens gain and mute only for groups in a track's
 audio path. A track routed directly to Master skips its folder's mixer. See
 [Importing Live automation](als2ffp-automation.md) for calibration and diagnostics.
 
+The importer keeps return buses with native delay and reverb approximations.
+Post-fader send levels and rides stay editable. Group sends are copied to
+routed members, so their gain staging can differ from Live. Pre-fader sends
+and sends from returns are not translated.
+
+Supported EQ Eight bands and low-pass or high-pass Auto Filter sweeps become
+native track EQ inserts. EQ Eight output gain, including supported group
+rides, is folded into the destination fader. Supported group inserts follow
+the member inserts in source chain order, but process each member separately
+instead of processing their sum. Devices bypassed at beat zero are skipped.
+Changing bypass during playback is not translated.
+
+The `mix_effects` manifest section lists imported returns, unsupported
+routing and effects, and approximations. Group pan and solo, rack routing and
+macros, and master or return multiband EQ are not translated. Plug-ins are not
+imported, but `--automation-map` can map explicitly calibrated instrument
+envelopes to native patch controls.
+
 The importer uses one song tempo and approximates Live's warp and automation
-curves. It imports only notes that start within the visible clip passes. Session
-clips, custom output routing, device chains, sends, returns, fades, and other
-automation are not translated.
+curves. It imports only notes that start within the visible clip passes.
+Session clips, clip envelopes, and fades are not translated.
 
 Run the synthetic tests with the current Fast Forward binary to also check
 that the converted projects load and play through its CLI:
 
 ```sh
-FAST_FORWARD=/path/to/fast-forward python3 -B -m unittest discover -s tools -p test_als2ffp.py
+FAST_FORWARD=/path/to/fast-forward python3 -B -m unittest discover -s tools -p 'test_als2ffp*.py'
 ```

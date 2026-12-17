@@ -288,8 +288,9 @@ class MixEffects:
 
     def report_device(self, source, device, in_rack=False):
         kind = device.tag
-        if kind == "StereoGain" and not in_rack and source.track.tag != "ReturnTrack":
-            # Utility gain, mute and bypass belong to the parent mixer conversion.
+        if (kind == "StereoGain" and not in_rack and source.track.tag != "ReturnTrack"
+                and value(device, "LegacyMode") != "true"):
+            # Supported Utility gain, mute and bypass belong to the parent mixer conversion.
             return
         if not self.enabled(source, device):
             reason = "device is bypassed at the imported playback state"
@@ -314,6 +315,8 @@ class MixEffects:
             reason = "multiband and pass filters are not available on the Fast Forward master or return bus"
         elif in_rack:
             reason = "device is inside a rack whose chain routing is not translated"
+        elif kind == "StereoGain" and value(device, "LegacyMode") == "true":
+            reason = "Utility in legacy mode is not translated"
         elif kind in ("Eq8", "AutoFilter"):
             self.explain(source, device, "this EQ or filter control has no native translation")
             return
@@ -346,6 +349,8 @@ class MixEffects:
                 reason = "flattened groups have no group pan control"
                 self.explain(source, source.mixer.find("Pan"), reason)
                 self.diagnostic(source, "unsupported_routing", reason)
+            if value(source.mixer, "SoloSink") == "true":
+                self.diagnostic(source, "unsupported_routing", "flattened groups have no group solo control")
 
     def apply(self):
         self.sends(self.returns())

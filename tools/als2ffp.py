@@ -326,18 +326,6 @@ class Arrangement:
         self.next_id[kind] += 1
         return f"{kind[0]}{value}"
 
-    def strip_limits(self, track):
-        track_id = track.get("Id", "master")
-        mixer = track.find("DeviceChain/Mixer")
-        devices = track.findall("DeviceChain/DeviceChain/Devices/*")
-        if devices:
-            kinds = ", ".join(sorted({d.tag for d in devices}))
-            self.issue("unsupported", track_id, f"Live device processing not reproduced: {kinds}")
-        if mixer is not None and any(num(s, "Send/Manual") != 0 for s in mixer.findall("Sends/TrackSendHolder")):
-            self.issue("unsupported", track_id, "nonzero sends")
-        if track.tag == "GroupTrack" and (num(mixer, "Pan/Manual") or val(mixer, "SoloSink") == "true"):
-            self.issue("unsupported", track_id, "group pan or solo")
-
     def notes(self, clip):
         for key_track in clip.findall("Notes/KeyTracks/KeyTrack"):
             key = int(val(key_track, "MidiKey", "-1"))
@@ -454,12 +442,10 @@ class Arrangement:
         if tick(loop_start) < 0 or tick(loop_end) <= tick(loop_start):
             raise ValueError("invalid arrangement loop bounds")
         tracks, patches = [], []
-        self.strip_limits(master)
         for track in live.findall("Tracks/*"):
-            self.strip_limits(track)
             source_id = track.get("Id")
             if track.tag not in ("MidiTrack", "AudioTrack"):
-                if track.tag != "GroupTrack":
+                if track.tag not in ("GroupTrack", "ReturnTrack"):
                     self.issue("unsupported", source_id, track.tag)
                 continue
             audio = track.tag == "AudioTrack"
