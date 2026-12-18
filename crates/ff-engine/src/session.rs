@@ -111,6 +111,7 @@ pub struct Session {
     project_path: Option<PathBuf>,
     saved_revision: Option<u64>,
     ab: Option<AbComparison>,
+    match_job: Option<ab::MatchJob>,
     quit: bool,
     output: AudioOutput,
     live_output: bool,
@@ -365,6 +366,7 @@ impl Session {
             project_path,
             saved_revision: Some(0),
             ab: None,
+            match_job: None,
             quit: false,
             live_output: !audio.no_audio && (simulated_output || output.status().is_some()),
             output,
@@ -426,7 +428,8 @@ impl Session {
             // A failed background capture must not consume an unrelated request.
             // A/B commands that need those bytes retry capture and report the error directly.
             let plugin_edit = self.poll_ab_plugin_edits().unwrap_or(false);
-            if self.poll_status(published) || plugin_edit {
+            let match_changed = self.poll_ab_match();
+            if self.poll_status(published) || plugin_edit || match_changed {
                 self.publish(published, &callbacks);
             }
             match message {

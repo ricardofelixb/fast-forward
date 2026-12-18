@@ -13,6 +13,7 @@
 @ ab keep
 @ ab discard
 @ ab status
+Match measures in the background. `match_gain_db` reports the current live trim, which can change after the command returns.
 @ tempo set
 @ status
 @ state
