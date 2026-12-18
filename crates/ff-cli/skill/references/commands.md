@@ -13,7 +13,6 @@
 @ ab keep
 @ ab discard
 @ ab status
-Match measures in the background. `match_gain_db` reports the current live trim, which can change after the command returns.
 @ tempo set
 @ status
 @ state
@@ -156,7 +155,7 @@ Use the same automation commands on a track (`t1`), return (`r1`) or the `master
 @ generate
 @ generate models
 @ generate models-dir
-Mix section by section with `overview --json`; it renders the mix once and each audible track once. Use `seek` to move the playhead, `play` to start at its current position, and `stop` to pause in place. `meters --json` adds per-strip and master `chain_input` peaks plus `inserts` (`insert`, `peak`, `reduction_db`) alongside the strip peaks. Use `spectrum` instead of `measure` to pinpoint frequencies in 1/3-octave bands. `measure --json` and `audio measure --json` report `true_peak_dbtp`, `plr_db` (true peak minus LUFS) and `phase_correlation` beside the existing levels and `side_to_mid_db`. `low_phase_correlation` and `low_mono_loss_db` measure below 120 Hz; mono loss bottoms out at -120 dB for cancellation. `small_speaker` contains `survival_db` relative to stereo RMS and `upper_bass_db`, `low_mid_db`, `mid_db` and `presence_db` relative to simulated speaker RMS. Unavailable readings are `null`. See [Sound and mix](sound-and-mix.md#check-a-mix-against-a-reference) for how to use the readings. Use a `clash --json` range's `centre_hz` and `q` as `--frequency-hz` and `--q` when setting a cut with `track insert eq`. Use `listen --last SECONDS` for the captured live master, not a fresh render. See the [listening guide](listening.md).
+Mix section by section with `overview --json`; it renders the mix once and each audible track once. Use `seek` to move the playhead, `play` to start at its current position, and `stop` to pause in place. `ab match on` measures in the background, so the live trim (`match_gain_db` in `ab status --json`) can change after the command returns. `meters --json` adds per-strip and master `chain_input` peaks plus `inserts` (`insert`, `peak`, `reduction_db`) alongside the strip peaks. Use `spectrum` instead of `measure` to pinpoint frequencies in 1/3-octave bands. `measure --json` and `audio measure --json` report `true_peak_dbtp`, `plr_db` (true peak minus LUFS) and `phase_correlation` beside the existing levels and `side_to_mid_db`. `low_phase_correlation` and `low_mono_loss_db` measure below 120 Hz; mono loss bottoms out at -120 dB for cancellation. `small_speaker` contains `survival_db` relative to stereo RMS and `upper_bass_db`, `low_mid_db`, `mid_db` and `presence_db` relative to simulated speaker RMS. Unavailable readings are `null`. See [Sound and mix](sound-and-mix.md#check-a-mix-against-a-reference) for how to use the readings. Use a `clash --json` range's `centre_hz` and `q` as `--frequency-hz` and `--q` when setting a cut with `track insert eq`. Use `listen --last SECONDS` for the captured live master, not a fresh render. See the [listening guide](listening.md).
 @ play
 @ seek
 @ loop set
