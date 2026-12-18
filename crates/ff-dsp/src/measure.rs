@@ -8,7 +8,7 @@ use crate::{
     spectrum::Spectrum,
 };
 
-const WINDOW: usize = 4096;
+pub(super) const WINDOW: usize = 4096;
 
 /// Levels, brightness and width of interleaved stereo audio.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -99,11 +99,15 @@ pub fn measure(samples: &[f32], rate: u32) -> Measurement {
     meter.finish()
 }
 
-pub(super) fn render(render: &mut Render, rate: u32) -> Result<Measurement, CommandError> {
+pub(super) fn render(
+    render: &mut Render,
+    rate: u32,
+    current: &impl Fn() -> bool,
+) -> Result<Measurement, CommandError> {
     let mut meter = Meter::new(rate);
     let mut buffer = vec![0.0; WINDOW * 2];
     loop {
-        let frames = render.try_read(&mut buffer)?;
+        let frames = render.try_read_while(&mut buffer, current)?;
         if frames == 0 {
             return Ok(meter.finish());
         }

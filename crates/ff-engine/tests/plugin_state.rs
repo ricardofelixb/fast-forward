@@ -138,6 +138,45 @@ fn replace_with_same_descriptor(session: &SessionHandle) {
 }
 
 #[test]
+fn shutdown_cancels_ab_match_during_clap_pre_roll() {
+    if !plugin::in_fixture("shutdown_cancels_ab_match_during_clap_pre_roll") {
+        return;
+    }
+    let session = open(Path::new("tests/fixtures/plugin-track.ffp"));
+    let run = |name, args: &[&str]| {
+        execute(&session, Command::parse_text(name, args).unwrap()).unwrap();
+    };
+    // A short loop far into the song still renders from beat zero.
+    run("tempo set", &["120"]);
+    run("loop set", &["10000", "10002"]);
+    run("loop on", &[]);
+    run("ab start", &["Late loop"]);
+    run("track volume", &["t1", "-3"]);
+    run("ab match", &["on"]);
+    let timeout = Duration::from_secs(3);
+    let wait_for_instances = |expected| {
+        let deadline = Instant::now() + timeout;
+        while ff_clap::fixture_instances() != expected && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(ff_clap::fixture_instances(), expected);
+    };
+    wait_for_instances((2, 0)); // live and offline
+    run("ab match", &["off"]);
+    wait_for_instances((2, 1)); // release A without starting B
+    run("ab match", &["on"]);
+    wait_for_instances((3, 1));
+    let (done, wait) = std::sync::mpsc::channel();
+    let shutdown = thread::spawn(move || {
+        session.shutdown_and_wait();
+        ff_clap::shutdown();
+        done.send(ff_clap::fixture_instances()).unwrap();
+    });
+    assert_eq!(wait.recv_timeout(timeout).unwrap(), (3, 3));
+    shutdown.join().unwrap();
+}
+
+#[test]
 fn ab_restores_live_clap_and_routes_editor_edits_to_b() {
     if !plugin::in_fixture("ab_restores_live_clap_and_routes_editor_edits_to_b") {
         return;

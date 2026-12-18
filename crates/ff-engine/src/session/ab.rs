@@ -1,4 +1,8 @@
-use std::sync::Arc;
+use std::{
+    path::PathBuf,
+    sync::{Arc, Weak, mpsc},
+    thread,
+};
 
 use ff_core::{AbSide, Clip, CommandError, Document, Project, Ticks};
 use serde::{Deserialize, Serialize};
@@ -6,6 +10,9 @@ use serde_json::{Value, json};
 
 use super::{Assignments, RequestError, Session, prepare_snapshot, query};
 use crate::history::{Ab, Stamp};
+
+#[cfg(test)]
+mod tests;
 
 pub(super) const RESOLVE_HINT: &str =
     "Run fast-forward ab keep or fast-forward ab discard before saving.";
@@ -30,7 +37,47 @@ pub(super) struct AbComparison {
     status: AbStatus,
     was_dirty: bool,
     base_revision: u64,
-    b_trim_db: f64,
+    measured: Option<(MatchKey, f64)>,
+    pending: Option<Arc<MatchKey>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct MatchKey {
+    revision: u64,
+    window: (Ticks, Ticks),
+}
+
+// One render per session, even across comparison changes. Only the comparison
+// owns a strong reference, so replacing its pending request cancels the job.
+#[derive(Debug)]
+pub(super) struct MatchJob {
+    request: Weak<MatchKey>,
+    result: mpsc::Receiver<f64>,
+}
+
+impl MatchJob {
+    fn start(key: &Arc<MatchKey>, document: &Document, path: Option<PathBuf>) -> Self {
+        let a = original(document).clone();
+        let b = document.project().clone();
+        let (from, to) = key.window;
+        let request = Arc::downgrade(key);
+        let (send, result) = mpsc::channel();
+        // Never join on shutdown. A failed spawn disconnects the result channel.
+        let _worker = thread::Builder::new()
+            .name("ff-ab-match".into())
+            .spawn(move || {
+                let current = || request.strong_count() != 0;
+                let level = |project| query::mix_lufs(project, path.as_deref(), from, to, current);
+                let trim = level(&a).and_then(|a| level(&b).map(|b| (a - b).clamp(-12.0, 12.0)));
+                #[cfg(test)]
+                tests::pause_measurement();
+                let _sent = send.send(trim.unwrap_or(0.0));
+            });
+        Self {
+            request: Arc::downgrade(key),
+            result,
+        }
+    }
 }
 
 impl AbComparison {
@@ -40,7 +87,7 @@ impl AbComparison {
             .loudness_match
             .then_some(match self.status.side {
                 AbSide::A => 0.0,
-                AbSide::B => self.b_trim_db,
+                AbSide::B => self.measured.map_or(0.0, |(_, db)| db),
             });
     }
 }
@@ -115,7 +162,8 @@ impl Session {
                 },
                 was_dirty,
                 base_revision: self.document.revision(),
-                b_trim_db: 0.0,
+                measured: None,
+                pending: None,
             });
             self.apply_ab_trim();
         }
@@ -169,6 +217,7 @@ impl Session {
         if ab.status.loudness_match {
             self.refresh_ab_match();
         } else {
+            ab.pending = None;
             self.apply_ab_trim();
         }
         Ok(self.ab_reply())
@@ -182,12 +231,56 @@ impl Session {
         let b = self.document.project();
         let active = if ab.status.side == AbSide::A { a } else { b };
         let position = self.engine.status().position;
-        let path = self.project_path.as_deref();
-        let levels = match_window(a, b, active, position).and_then(|(from, to)| {
-            query::mix_lufs(a, path, from, to).zip(query::mix_lufs(b, path, from, to))
-        });
-        ab.b_trim_db = levels.map_or(0.0, |(a, b)| (a - b).clamp(-12.0, 12.0));
+        if let Some(window) = match_window(a, b, active, position) {
+            let key = MatchKey {
+                revision: self.document.revision(),
+                window,
+            };
+            if ab.measured.is_some_and(|(measured, _)| measured == key) {
+                ab.pending = None;
+            } else if ab.pending.as_deref() != Some(&key) {
+                // Keep the applied trim during edits, but don't bring back an
+                // obsolete trim when switching Match back on.
+                if ab.status.match_gain_db.is_none() {
+                    ab.measured = None;
+                }
+                ab.pending = Some(Arc::new(key));
+            }
+        } else {
+            ab.measured = None;
+            ab.pending = None;
+        }
         self.apply_ab_trim();
+    }
+
+    pub(super) fn poll_ab_match(&mut self) -> bool {
+        if let Some(job) = &self.match_job {
+            let db = match job.result.try_recv() {
+                Ok(db) => db,
+                Err(mpsc::TryRecvError::Empty) => return false,
+                Err(mpsc::TryRecvError::Disconnected) => 0.0,
+            };
+            let current = job.request.upgrade();
+            self.match_job = None;
+            if let Some((ab, key)) = self.ab.as_mut().zip(current) {
+                ab.pending = None;
+                ab.measured = Some((*key, db));
+                self.apply_ab_trim();
+                return true;
+            }
+        }
+
+        // Defer cloning until the worker is free. A burst of edits replaces
+        // just the requested revision and window, not a queue of projects.
+        let Some(key) = self.ab.as_ref().and_then(|ab| ab.pending.as_ref()) else {
+            return false;
+        };
+        self.match_job = Some(MatchJob::start(
+            key,
+            &self.document,
+            self.project_path.clone(),
+        ));
+        false
     }
 
     fn apply_ab_trim(&mut self) {

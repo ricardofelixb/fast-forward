@@ -54,7 +54,9 @@ Before the first edit in a multi-edit live mix turn, run `fast-forward ab start 
 
 `fast-forward ab switch` toggles A/B during playback (Alt+A in the desktop app). Pass `a` or `b` to select a side. `fast-forward ab status --json` reports `active`, `title`, `side`, `loudness_match` and `match_gain_db`; `status --json` includes an `ab` object with the title, side and matching fields, or null. Reads show the auditioned side. Select B before looking up IDs for edits. Edits made while listening to A switch back to B. Undo and redo stay within B until the comparison closes.
 
-`fast-forward ab match on` (or **Match** in the top bar) adjusts B's live output by up to 12 dB to match A's measured loudness. It measures an active loop of at least 400 ms, otherwise up to 32 beats from the playhead, or the full song if shorter. Silent or unmeasurable audio uses 0 dB. The trim never changes the mix or a render. Use `ab match off` to disable it, or omit `on`/`off` to toggle it.
+`fast-forward ab match on` (or **Match** in the top bar) adjusts B's live output by up to 12 dB to match A's measured loudness. Measurement runs in the background. B starts at 0 dB unless a matching result is cached. After an edit, B keeps its current trim until the new result arrives. Check `ab status --json` on B for the current `match_gain_db`. A always uses 0 dB.
+
+Match measures an active loop of at least 400 ms, otherwise up to 32 beats from the playhead, or the full song if shorter. Silent or unmeasurable audio uses 0 dB. The trim never changes the mix or a render. Use `ab match off` to disable it, or omit `on`/`off` to toggle it.
 
 `fast-forward ab keep` keeps B as one undo step. `fast-forward ab discard` restores A without adding an undo step. All `ab` commands require a live session and reject `-p`.
 
