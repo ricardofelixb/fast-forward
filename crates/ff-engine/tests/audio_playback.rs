@@ -78,6 +78,30 @@ fn assert_same_audio(actual: &[[f32; 2]], expected: &[[f32; 2]]) {
 }
 
 #[test]
+fn an_audio_clips_end_does_not_release_held_notes_in_live_playback() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("song.ffp");
+    let mut doc = Document::new(Project::new("hold with audio"));
+    import(&mut doc, dir.path(), "tone-stereo.flac", "0");
+    for (name, args) in [
+        ("track mute", &["t1", "on"][..]),
+        ("track add", &["keys"][..]),
+        ("note add", &["t2", "C4", "0", "1"][..]),
+        ("automation set", &["t2", "hold", "0", "1"][..]),
+        ("automation set", &["t2", "hold", "5", "0"][..]),
+    ] {
+        doc.execute(command(name, args)).unwrap();
+    }
+    assert!(doc.project().tracks()[0].clips()[0].end().beats() < 3.0);
+    let (mut engine, mut input) =
+        LiveEngine::new_with_audio(doc.project(), SAMPLE_RATE, Arc::default(), Some(&path));
+    input.transport(TransportCommand::Play);
+    play(&mut engine, 4 * BEAT);
+    let held = play(&mut engine, 512);
+    assert!(held.iter().flatten().any(|sample| sample.abs() > 0.01));
+}
+
+#[test]
 fn live_plays_and_seeks_two_and_a_half_audio_passes_in_phase_with_the_render() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("song.ffp");

@@ -113,6 +113,7 @@ pub struct Mixer {
     frame: usize,
     last_end: Option<f64>,
     auto_end: usize,
+    hold_until: Option<usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -249,6 +250,8 @@ impl Mixer {
             frame: 0,
             last_end,
             auto_end,
+            // A render has a finite tail; live holds end at pedal-up or transport release.
+            hold_until: end.or(last_end).filter(|_| !live).map(|s| frames(s, rate)),
         }
     }
 
@@ -267,16 +270,26 @@ impl Mixer {
 
     /// Mixes one frame at the playhead. While stopped, audio clips are silent.
     pub fn next_live_frame(&mut self, project_frame: usize, playing: bool) -> Stereo {
-        self.next_live_frame_at(project_frame, self.frame_time(project_frame, playing))
+        self.next_live_frame_at(
+            project_frame,
+            self.frame_time(project_frame, playing),
+            self.offline_hold_due(project_frame),
+        )
     }
 
-    /// Mixes one frame with the live clock's exact transport position for CLAP effects.
+    /// Mixes one frame with the live clock's exact position for CLAP effects.
+    /// `hold_due` checks pedal edges against the same clock as scheduled note-offs.
     #[expect(
         clippy::missing_panics_doc,
         reason = "live insert processing is infallible"
     )]
-    pub fn next_live_frame_at(&mut self, project_frame: usize, time: BlockTime) -> Stereo {
-        self.mix_frame(project_frame, time, false)
+    pub fn next_live_frame_at(
+        &mut self,
+        project_frame: usize,
+        time: BlockTime,
+        hold_due: impl Fn(f64) -> bool,
+    ) -> Stereo {
+        self.mix_frame(project_frame, time, false, hold_due)
             .expect("live mixer inserts pass through on failure")
     }
 
@@ -289,21 +302,31 @@ impl Mixer {
         }
     }
 
+    fn offline_hold_due(&self, frame: usize) -> impl Fn(f64) -> bool + use<> {
+        let seconds_per_beat = 60.0 / self.tempo;
+        let rate = self.rate;
+        move |beat| frames(beat * seconds_per_beat, rate) <= frame
+    }
+
     fn mix_frame(
         &mut self,
         project_frame: usize,
         transport: BlockTime,
         flush_master: bool,
+        hold_due: impl Fn(f64) -> bool,
     ) -> Result<Stereo, CommandError> {
         let metered = self.telemetry.is_some();
         let time = AutomationFrame {
             project_frame,
             frames_per_beat: self.frames_per_beat,
         };
+        let hold_due: Option<&dyn Fn(f64) -> bool> = (transport.playing
+            && self.hold_until.is_none_or(|end| self.frame < end))
+        .then_some(&hold_due);
         // Gather every detector input at the same frame, before any insert or strip.
         for (source, track) in self.sources.iter_mut().zip(&mut self.tracks) {
             *source = track.as_mut().map_or([0.0; 2], |track| {
-                track.sample_source(self.frame, transport.playing, time)
+                track.sample_source(self.frame, transport.playing, time, hold_due)
             });
         }
         let mut dry = [0.0; 2];
@@ -495,6 +518,7 @@ impl TrackMixer {
         let mut slots = vec![[(0, 0); POLYPHONY]; instrument.graph_count()];
         let mut last_end: Option<f64> = None;
         let cutoff_frame = cutoff.map(|seconds| frames(seconds, rate));
+        let has_hold = instrument.has_hold();
         let mut cursor = Cursor::default();
         let events = std::iter::from_fn(|| {
             let note = track.sounding(cursor)?;
@@ -508,7 +532,7 @@ impl TrackMixer {
             let beat = if hosted.is_some() {
                 note.end.beats()
             } else {
-                voice::end_beat(note)
+                voice::end_beat(note, has_hold)
             };
             let end = beat * seconds_per_beat;
             let end = cutoff.map_or(end, |cutoff| end.min(cutoff));
@@ -531,6 +555,12 @@ impl TrackMixer {
         .collect();
         if let Some(hosted) = &mut hosted {
             hosted.sort();
+        }
+        if cutoff.is_none()
+            && let Some(end) =
+                last_end.and_then(|end| instrument.hold_end(end, seconds_per_beat, rate))
+        {
+            last_end = Some(end);
         }
         let auto_end = slots
             .iter()
@@ -597,7 +627,13 @@ impl TrackMixer {
         }
     }
 
-    fn sample_source(&mut self, frame: usize, playing: bool, time: AutomationFrame) -> Stereo {
+    fn sample_source(
+        &mut self,
+        frame: usize,
+        playing: bool,
+        time: AutomationFrame,
+        hold_due: Option<&dyn Fn(f64) -> bool>,
+    ) -> Stereo {
         if let Some(hosted) = &self.hosted {
             return hosted.sample(frame);
         }
@@ -612,10 +648,10 @@ impl TrackMixer {
         let mut out = match &mut self.audio {
             Some(audio) if playing => audio.sample(time.project_frame),
             Some(_) => [0.0; 2],
-            None => self.instrument.sample(frame, Some(time)),
+            None => self.instrument.sample(frame, Some(time), hold_due),
         };
         if let Some(live) = &mut self.live {
-            live.mix_fading(frame, time, &mut out);
+            live.mix_fading(frame, time, hold_due, &mut out);
         }
         out
     }

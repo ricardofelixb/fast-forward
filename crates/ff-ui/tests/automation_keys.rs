@@ -164,6 +164,26 @@ fn steps_use_the_envelope_and_target_scale_without_exceeding_limits() {
 }
 
 #[test]
+fn hold_picker_and_arrow_keys_write_a_binary_lane() {
+    let handle = session();
+    let mut ui = frame(&handle);
+    enter_mode(&mut ui);
+    press(&mut ui, Key::V, Modifiers::SHIFT);
+    ui.event(Event::Text("hold".into()));
+    ui.step();
+    key(&mut ui, Key::Enter);
+    press(&mut ui, Key::ArrowUp, Modifiers::SHIFT);
+    key(&mut ui, Key::ArrowRight);
+    press(&mut ui, Key::ArrowDown, Modifiers::SHIFT);
+    let points = points(&handle, "t1", "hold");
+    assert_eq!(points.len(), 2);
+    assert_eq!(points[0].beat(), Ticks::ZERO);
+    near(points[0].value(), 1.0);
+    assert_eq!(points[1].beat(), Ticks::BAR);
+    near(points[1].value(), 0.0);
+}
+
+#[test]
 fn time_moves_follow_the_point_but_do_not_cross_neighbors() {
     let handle = session();
     for (beat, value) in [("0", "-3"), ("7", "-12")] {

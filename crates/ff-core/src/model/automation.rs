@@ -71,6 +71,8 @@ pub enum AutomationScale {
     Linear,
     /// Equal ratios over equal times.
     Exponential,
+    /// Zero before the first point; each point takes effect immediately.
+    Step,
 }
 
 /// A control resolved against the track's current sound and mixer settings.
@@ -132,6 +134,15 @@ fn linear_target(
         stepped: false,
     }
 }
+
+const HOLD: AutomationTarget = AutomationTarget {
+    unit: "",
+    min: 0.0,
+    max: 1.0,
+    scale: AutomationScale::Step,
+    base: 0.0,
+    stepped: true,
+};
 
 fn filter_cutoff_target(base: Option<f64>) -> Option<AutomationTarget> {
     let param = BlockKind::Filter
@@ -415,6 +426,9 @@ impl Project {
         if let Some(target) = ControlOwner::Track(track).mixer_target(target) {
             return Some(target);
         }
+        if target == "hold" {
+            return self.automation_patch(track).map(|_| HOLD);
+        }
         if let Some(id) = target.strip_prefix("send.")
             && self.return_bus(id).is_ok()
         {
@@ -509,6 +523,10 @@ impl Project {
                 ControlOwner::Track(track)
                     .mixer_targets()
                     .filter(|(id, _)| id != "volume"),
+            )
+            .chain(
+                self.resolve_automation_target(track, "hold")
+                    .map(|control| (String::from("hold"), control)),
             )
             .chain(track.automation().iter().filter_map(|lane| {
                 Some((
@@ -685,7 +703,8 @@ impl Lane {
         &self.points
     }
 
-    /// Interpolates between breakpoints and holds the end values outside them.
+    /// Evaluates the lane, holding its end values outside the breakpoints except
+    /// before the first step, where the value is zero.
     ///
     /// # Panics
     /// A lane deserialized outside project loading can be invalid and have no points.
@@ -693,6 +712,9 @@ impl Lane {
         let next = self
             .points
             .partition_point(|point| point.beat.beats() <= beat);
+        if scale == AutomationScale::Step {
+            return next.checked_sub(1).map_or(0.0, |i| self.points[i].value);
+        }
         let left = self.points[next.saturating_sub(1)];
         match self.points.get(next) {
             Some(right) if next > 0 && beat > left.beat.beats() => {
@@ -705,6 +727,7 @@ impl Lane {
                     AutomationScale::Exponential => {
                         left.value * (right.value / left.value).powf(fraction)
                     }
+                    AutomationScale::Step => unreachable!("steps were evaluated above"),
                 }
             }
             _ => left.value,
@@ -902,6 +925,7 @@ impl Project {
                     return Err(invalid("has an unexpected parameter descriptor"));
                 }
                 self.resolve_control(owner, lane.target())
+                    .or_else(|| (lane.target() == "hold").then_some(HOLD))
                     .or_else(|| {
                         split_eq_target(lane.target()).map(|(_, _, control)| control.target(None))
                     })
@@ -929,8 +953,13 @@ impl Project {
                 if !point.value.is_finite() {
                     return Err(invalid("has a nonfinite value"));
                 }
-                if let Some(target) = control.filter(|target| !target.contains(point.value)) {
-                    return Err(invalid(&target.range_description()));
+                if let Some(target) = control {
+                    if !target.contains(point.value) {
+                        return Err(invalid(&target.range_description()));
+                    }
+                    if target.scale == AutomationScale::Step && point.value.fract() != 0.0 {
+                        return Err(invalid("must use 0 or 1"));
+                    }
                 }
             }
         }
