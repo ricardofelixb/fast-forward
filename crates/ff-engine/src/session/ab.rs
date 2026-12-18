@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 use super::{Assignments, RequestError, Session, prepare_snapshot, query};
 use crate::history::{Ab, Stamp};
 
+#[cfg(test)]
+mod tests;
+
 pub(super) const RESOLVE_HINT: &str =
     "Run fast-forward ab keep or fast-forward ab discard before saving.";
 
@@ -186,6 +189,8 @@ impl Session {
         let levels = match_window(a, b, active, position).and_then(|(from, to)| {
             query::mix_lufs(a, path, from, to).zip(query::mix_lufs(b, path, from, to))
         });
+        #[cfg(test)]
+        tests::pause_measurement();
         ab.b_trim_db = levels.map_or(0.0, |(a, b)| (a - b).clamp(-12.0, 12.0));
         self.apply_ab_trim();
     }
