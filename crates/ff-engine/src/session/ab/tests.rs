@@ -6,7 +6,7 @@ use std::{
 
 use ff_core::Command;
 
-use super::super::{Session, cpal_input, plugin_fixture};
+use super::super::{AudioOptions, Session, cpal_input, plugin_fixture};
 
 // Installed only in the isolated fixture process. Hold a completed measurement
 // just before delivery, including when its revision becomes obsolete.
@@ -19,6 +19,75 @@ pub(super) fn pause_measurement() {
             let _released = wait.recv_timeout(Duration::from_secs(15));
         }
     }
+}
+
+#[test]
+fn blocked_match_cannot_outlive_its_comparison_or_delay_shutdown() {
+    if !plugin_fixture::in_fixture(
+        "session::ab::tests::blocked_match_cannot_outlive_its_comparison_or_delay_shutdown",
+    ) {
+        return;
+    }
+    let timeout = Duration::from_secs(3);
+    let (started, measurements) = mpsc::channel();
+    PAUSE.set(started).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("song.ffp");
+    let session = Session::start_with_options(
+        None,
+        AudioOptions {
+            no_audio: true,
+            ..AudioOptions::default()
+        },
+        true,
+    )
+    .unwrap();
+    let run = |name, args: &[&str]| {
+        session
+            .execute(Command::parse_text(name, args).unwrap().into())
+            .result
+            .unwrap()
+    };
+    run("track add", &["lead"]);
+    run("note add", &["t1", "C4", "0", "1"]);
+    run("save", &[file.to_str().unwrap()]);
+    run("open", &[file.to_str().unwrap()]);
+    let start = || {
+        run("ab start", &["Levels"]);
+        run("track volume", &["t1", "-12"]);
+        run("ab match", &["on"]);
+    };
+    start();
+    let mut blocked = measurements.recv_timeout(timeout).unwrap();
+    for action in ["off", "open", "ab discard", "ab keep"] {
+        if action == "off" {
+            run("ab match", &["off"]);
+            run("ab match", &["on"]);
+        } else {
+            if action == "open" {
+                // Same path, revision, title and window, but a new comparison.
+                run("open", &[file.to_str().unwrap(), "--discard"]);
+            } else {
+                run(action, &[]);
+            }
+            start();
+        }
+        blocked.send(()).unwrap();
+        blocked = measurements.recv_timeout(timeout).unwrap();
+        assert_eq!(
+            run("ab status", &[])["match_gain_db"],
+            0.0,
+            "after {action}"
+        );
+    }
+    let (done, wait) = mpsc::channel();
+    let shutdown = thread::spawn(move || {
+        session.shutdown_and_wait();
+        done.send(()).unwrap();
+    });
+    wait.recv_timeout(timeout).unwrap();
+    blocked.send(()).unwrap();
+    shutdown.join().unwrap();
 }
 
 #[test]
