@@ -207,6 +207,21 @@ fn ab_keep_groups_batches_and_edits_without_replacing_a() {
     assert!(session.status().transport.playing);
 }
 
+fn wait_for_trim(session: &SessionHandle, expected: f64, tolerance: f64) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let gain = session.status().ab.and_then(|ab| ab.match_gain_db);
+        if gain.is_some_and(|db| (db - expected).abs() <= tolerance) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "expected {expected} dB, got {gain:?}"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 fn ab_match_tracks_b_edits_without_changing_offline_measurements() {
     let session = silent_session();
@@ -214,20 +229,7 @@ fn ab_match_tracks_b_edits_without_changing_offline_measurements() {
     run("track add", &["lead"]);
     run("note add", &["t1", "C4", "0", "4"]);
     run("track volume", &["t1", "-24"]);
-    let wait_gain = |expected: f64| {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let db = run("ab status", &[])["match_gain_db"].as_f64().unwrap();
-            if (db - expected).abs() < 0.1 {
-                break;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "expected {expected} dB, got {db}"
-            );
-            thread::sleep(Duration::from_millis(1));
-        }
-    };
+    let wait_gain = |expected| wait_for_trim(&session, expected, 0.0);
     run("ab start", &["Louder"]);
     run("track volume", &["t1", "0"]);
     let before = run("measure", &[]);
@@ -245,7 +247,7 @@ fn ab_match_tracks_b_edits_without_changing_offline_measurements() {
     assert_eq!(run("ab switch", &[])["match_gain_db"], 0.0);
     assert_eq!(run("ab switch", &[])["match_gain_db"], -12.0);
     run("track volume", &["t1", "-18"]);
-    wait_gain(-6.0);
+    wait_for_trim(&session, -6.0, 0.1);
     let gain = run("status", &[])["ab"]["match_gain_db"].as_f64().unwrap();
     assert!((gain + 6.0).abs() < 0.1, "expected -6 dB, got {gain}");
     run("track volume", &["t1", "-48"]);
@@ -276,9 +278,15 @@ fn ab_match_uses_no_trim_for_a_song_under_400_ms() {
     run("track add", &["lead"]);
     run("clip add", &["t1", "0", "0.5"]);
     run("note add", &["t1", "C4", "0", "0.25"]);
+    // First get a nonzero trim so we cannot mistake the initial 0 for a result.
+    run("loop set", &["0", "2"]);
+    run("loop on", &[]);
     run("ab start", &["Short song"]);
-    run("track volume", &["t1", "-6"]);
-    assert_eq!(run("ab match", &["on"])["match_gain_db"], 0.0);
+    run("track volume", &["t1", "-24"]);
+    run("ab match", &["on"]);
+    wait_for_trim(&session, 12.0, 0.0);
+    run("loop off", &[]);
+    wait_for_trim(&session, 0.0, 0.0);
 }
 
 #[test]

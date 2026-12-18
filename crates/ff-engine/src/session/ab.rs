@@ -1,4 +1,5 @@
 use std::{
+    path::PathBuf,
     sync::{Arc, Weak, mpsc},
     thread,
 };
@@ -52,6 +53,31 @@ struct MatchKey {
 pub(super) struct MatchJob {
     request: Weak<MatchKey>,
     result: mpsc::Receiver<f64>,
+}
+
+impl MatchJob {
+    fn start(key: &Arc<MatchKey>, document: &Document, path: Option<PathBuf>) -> Self {
+        let a = original(document).clone();
+        let b = document.project().clone();
+        let (from, to) = key.window;
+        let request = Arc::downgrade(key);
+        let (send, result) = mpsc::channel();
+        // Never join on shutdown. A failed spawn disconnects the result channel.
+        let _worker = thread::Builder::new()
+            .name("ff-ab-match".into())
+            .spawn(move || {
+                let current = || request.strong_count() != 0;
+                let level = |project| query::mix_lufs(project, path.as_deref(), from, to, current);
+                let trim = level(&a).and_then(|a| level(&b).map(|b| (a - b).clamp(-12.0, 12.0)));
+                #[cfg(test)]
+                tests::pause_measurement();
+                let _sent = send.send(trim.unwrap_or(0.0));
+            });
+        Self {
+            request: Arc::downgrade(key),
+            result,
+        }
+    }
 }
 
 impl AbComparison {
@@ -249,24 +275,11 @@ impl Session {
         let Some(key) = self.ab.as_ref().and_then(|ab| ab.pending.as_ref()) else {
             return false;
         };
-        let a = original(&self.document).clone();
-        let b = self.document.project().clone();
-        let path = self.project_path.clone();
-        let (from, to) = key.window;
-        let request = Arc::downgrade(key);
-        let (send, result) = mpsc::channel();
-        self.match_job = Some(MatchJob { request, result });
-        // Never join on shutdown. A failed spawn disconnects the result channel.
-        let _worker = thread::Builder::new()
-            .name("ff-ab-match".into())
-            .spawn(move || {
-                let level = |project| query::mix_lufs(project, path.as_deref(), from, to);
-                let levels = level(&a).zip(level(&b));
-                #[cfg(test)]
-                tests::pause_measurement();
-                let db = levels.map_or(0.0, |(a, b)| (a - b).clamp(-12.0, 12.0));
-                let _sent = send.send(db);
-            });
+        self.match_job = Some(MatchJob::start(
+            key,
+            &self.document,
+            self.project_path.clone(),
+        ));
         false
     }
 

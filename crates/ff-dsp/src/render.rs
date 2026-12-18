@@ -372,10 +372,22 @@ impl Render {
     ///
     /// # Errors
     /// Returns the track or return, descriptor ID and, for effects, effect ID on a CLAP failure.
-    pub fn try_measure(mut self) -> Result<Measurement, CommandError> {
+    pub fn try_measure(self) -> Result<Measurement, CommandError> {
+        self.try_measure_while(|| true)
+    }
+
+    /// Like [`Self::try_measure`], checking for cancellation between buffers
+    /// and during pre-roll. Never reports a partial measurement.
+    ///
+    /// # Errors
+    /// Returns a CLAP error or `render_cancelled` if `current` returns false.
+    pub fn try_measure_while(
+        mut self,
+        current: impl Fn() -> bool,
+    ) -> Result<Measurement, CommandError> {
         let rate = self.rate;
         self.min_limiter_gain = 1.0;
-        let mut measurement = measure::render(&mut self, rate)?;
+        let mut measurement = measure::render(&mut self, rate, &current)?;
         measurement.limiter_reduction_db = self.limiter_reduction_db();
         Ok(measurement)
     }
@@ -499,6 +511,26 @@ impl Render {
     /// Returns the track or return, descriptor ID and, for effects, effect ID on a CLAP failure.
     /// Discard the render on failure.
     pub fn try_read(&mut self, out: &mut [f32]) -> Result<usize, CommandError> {
+        self.try_read_while(out, &|| true)
+    }
+
+    pub(super) fn try_read_while(
+        &mut self,
+        out: &mut [f32],
+        current: &impl Fn() -> bool,
+    ) -> Result<usize, CommandError> {
+        let check = || {
+            if current() {
+                Ok(())
+            } else {
+                Err(CommandError::new(
+                    "render_cancelled",
+                    "Measurement cancelled.",
+                    "Start a new measurement.",
+                ))
+            }
+        };
+        check()?;
         if self.mixer.frame == 0
             && let Some(error) = self
                 .mixer
@@ -517,6 +549,9 @@ impl Render {
             self.advance()?;
         }
         while self.mixer.frame - self.latency < self.start {
+            if self.mixer.frame.is_multiple_of(measure::WINDOW) {
+                check()?;
+            }
             if self.next_frame()?.is_none() {
                 return Ok(0);
             }

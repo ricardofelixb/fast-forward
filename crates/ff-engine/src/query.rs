@@ -750,12 +750,16 @@ pub(crate) fn mix_lufs(
     path: Option<&Path>,
     from: Ticks,
     to: Ticks,
+    current: impl Fn() -> bool,
 ) -> Option<f64> {
+    if !current() {
+        return None;
+    }
     let (render, _) =
         scoped_render(project, path, (None, None, None), from, Some(to), Some(0.0)).ok()?;
     // The measurement leaves LUFS unset for silence or clips under 400 ms.
     render
-        .try_measure()
+        .try_measure_while(current)
         .ok()?
         .lufs
         .filter(|lufs| lufs.is_finite())
