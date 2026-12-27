@@ -15,7 +15,7 @@ This skill is version `{{version}}`. At the start of a session, run `fast-forwar
 
 - Before touching a project, run `fast-forward status --json`. If the song is open in a session, drop `-p` and work in that session rather than editing its file.
 - Address tracks, clips, notes, and returns by ID, never by name or list position.
-- Times are in quarter-note beats, tempo in BPM, and volume in dB. Pan runs from -1 on the left to 1 on the right. Velocity runs from 1 to 127.
+- Project ranges use quarter-note beats. `audio measure` uses seconds. Tempo is in BPM and volume in dB. Pan runs from -1 on the left to 1 on the right. Velocity runs from 1 to 127.
 - Read the relevant state before writing, then read it back to verify the edit.
 - Use `fast-forward batch` for many edits, so they apply together or not at all.
 - Never discard the user's unsaved work.
@@ -42,6 +42,7 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 - In a live session, run `fast-forward ab start 'Tame the drums'` before a multi-edit mix turn and leave the comparison open for the user to review. See the [live session guide](references/session.md) for switching sides and saving after review.
 - The [controller guide](references/controllers.md) covers Komplete Kontrol setup, buttons and knobs.
 - The [mixing guide](references/mixing.md) shows how to pick meters, balance a song by role and set final loudness.
+- To mix and master an [original instrumental for a singer](references/mixing.md#original-instrumentals-for-singers), leave space and headroom for the vocal they'll record later.
 - The [scale and tuning guide](references/scale.md) shows how to check harmony, fix selected notes, match a loop and tune a one-shot.
 - Use the CLI for song and sound edits: tracks, clips, notes, patches, mixer, routing, effect chains, exposed CLAP parameters and automation. Start with [commands](references/commands.md); an editor-only plugin control with no CLAP parameter cannot be addressed by ID.
 - Run `fast-forward automation targets t1 --all --json` (or use `r1` or `master`) to discover controls, including which ones cannot be automated and why. The [mix automation guide](references/mix-automation.md) covers all three owners and a one-return delay throw.

@@ -645,6 +645,32 @@ fn skill_sound_factory_names_and_refusal_match_the_cli() {
 }
 
 #[test]
+fn skill_mixing_routes_instrumentals_with_or_without_a_reference() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let skill = run(root, &["skill"]);
+    let workflow = run(root, &["skill", "--reference", "workflow"]);
+    let mixing = run(root, &["skill", "--reference", "mixing"]);
+    let sound = run(root, &["skill", "--reference", "sound-and-mix"]);
+
+    let route = "mixing.md#original-instrumentals-for-singers";
+    assert!(skill.contains(&format!("](references/{route})")));
+    assert!(workflow.contains(&format!("]({route})")));
+    let section = mixing
+        .split("\n## ")
+        .find(|section| section.starts_with("Original instrumentals for singers\n"))
+        .unwrap();
+    assert!(section.contains("](stems.md)"));
+    assert!(section.contains("](sound-and-mix.md#check-a-mix-against-a-reference)"));
+    assert!(sound.contains("~/Music/References"));
+    assert!(sound.contains("One good match is enough"));
+    assert!(sound.contains("use the original mix as your baseline"));
+    for guide in [&workflow, &mixing, &sound] {
+        assert!(!guide.contains("2 to 3 reference tracks"));
+    }
+}
+
+#[test]
 fn skill_mixing_runs_the_documented_role_balance() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
