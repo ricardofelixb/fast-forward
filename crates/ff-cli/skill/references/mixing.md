@@ -22,6 +22,8 @@ Mix the backing for a singer to record over later. Don't generate or record a vo
 
 Pad and track measurements are post-fader and bypass the master. Pad measurements exclude the other pads. Use `--from 0 --to 16 --tail 0` for an exact 16-beat window without a release tail.
 
+**Optional tech house example, not a fallback or target.** Full 16-second grooves from four released tracks measured `lufs` -10.7 to -10.3 LUFS. Band levels in dB relative to full-band RMS: `low_db` -2.1 to -1.3 (below 100 Hz), `low_mid_db` -7.1 to -6.2 (100–500 Hz), `mid_db` -16.7 to -9.3 (500–4000 Hz), `high_db` -18.2 to -12.4 (above 4000 Hz).
+
 ## Set levels at the source
 1. Set `fast-forward master volume 0` and `fast-forward master limiter off` while balancing. Start with the kick alone around **-9 dBFS peak**. In an existing mix, measure the kick pad first, then check the sum.
 2. Change the gain of a copied patch with `fast-forward block set mix-kick amp1.gain 1.875`. Amp gain is a multiplier capped at 2.0. If that isn't enough, try another sound or lower competing parts.
