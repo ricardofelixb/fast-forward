@@ -4,13 +4,13 @@ Balance before making the song louder. Measure and listen to the same busy secti
 
 ## Original instrumentals for singers
 
-Mix the backing for a singer to record over later. Don't generate or record a vocal. Keep the original stereo file untouched and work in an editable `.ffp`. Without an audio tool, [report measurements only](listening.md) and ask the user to judge the sound.
+Mix the backing for a singer to record over later. Don't generate or record a vocal. Stereo EQ alone isn't a finished project. Without an audio tool, [report measurements only](listening.md) and ask the user to judge the sound.
 
-1. **Choose the source.** Use the original tracks or true stems if available. With stereo alone, prefer [local Demucs separation](stems.md) with `htdemucs_ft` when drums, bass and the rest of the band need separate control. Ask before the first download. If unavailable or declined, work in stereo.
-2. **Check the sum before mixing.** Align the stems as in the guide. Include any music in `vocals.wav`. Switch between the unprocessed sum and the original at matched loudness, never both together. Solo for bleed, then listen in context for missing notes, smeared attacks or other separation losses. Keep the cleaner version and mute the other. If you can't listen, keep the original active pending review.
-3. **Listen, change one thing and repeat.** [Match the busiest passages](sound-and-mix.md#check-a-mix-against-a-reference) against a reference or the original. Can you follow the bass under the kick? Do the drums still punch? Try level and timing first. If a lead or reverb fills the space where the singer will come in, [ride it down](mix-automation.md) there. Recheck clarity in sparse verses and keep the lift into the chorus.
+1. **Get the parts.** Use supplied multitracks or true stems. With stereo alone, run [local Demucs](stems.md) with `htdemucs_ft`. Ask before the first download. If you lack permission, hit a blocker or can't get usable stems, report the project as incomplete and explain why.
+2. **Import and align** separate labelled tracks for drums, bass and the remaining music. Keep any music in `vocals.wav`. Put the untouched stereo original on a muted track. After separation, compare the raw stem sum with the original at matched loudness, never both together. Check for bleed, missing notes and smeared attacks.
+3. **Balance each track** with its own fader. Can you follow the bass under the kick? Do the drums still punch? [Ride down](mix-automation.md) leads or reverb that crowd the future vocal. A/B the stem mix against the original at matched loudness in dense passages and across the full song. Fix any separation losses. [Compare similar busy passages](sound-and-mix.md#check-a-mix-against-a-reference) at equal loudness with a suitable reference if available.
 4. **Leave headroom.** Check the loudest peaks with the limiter off. Leave several dB free in the editable mix for the future vocal. If a louder master is wanted, make it separately. Compare at equal loudness and back off if it flattens the dynamics or section contrast.
-5. **Check every export.** [Measure the WAV and listen to the full arrangement](workflow.md#7-export) through the last decay. Fix any clipping or missing tail, render again and recheck.
+5. **Verify delivery.** Save the editable `.ffp` with all referenced audio files. Reopen the `.ffp` and check that the original is muted, each stem is active and all files load. In a scratch copy, mute each part in turn to confirm it contributes to the mix. [Measure each WAV and listen through the last decay](workflow.md#7-export). Fix any clipping or missing tail, render again and recheck.
 
 ## Pick the meter
 | What you are comparing | What to read |

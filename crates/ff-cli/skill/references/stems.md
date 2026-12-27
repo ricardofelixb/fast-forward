@@ -17,7 +17,7 @@ Read `fast-forward clip list --json` to find the clip's `file`, `start`, `length
 This command worked on Linux with an RTX 4090. Replace `<outdir>` and `<file>` with the output folder and source path; keep the quotes for paths with spaces.
 
 ```sh
-uv run --python 3.12 --with demucs --with torchcodec demucs -n htdemucs_ft --shifts 1 -o "<outdir>" "<file>"
+uv run --python 3.12 --with demucs --with torchcodec --with numpy demucs -n htdemucs_ft --shifts 1 -o "<outdir>" "<file>"
 ```
 
 Use `htdemucs_ft` by default for this workflow: the fine-tuned model bag can give better separation, but takes about four times as long as `htdemucs` (Demucs's own default). On that GPU, `htdemucs` took about 53 seconds for a nine-minute song. Add `-d cpu` after `demucs` if the GPU can't run it; expect a much slower split.
