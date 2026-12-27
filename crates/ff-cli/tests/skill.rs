@@ -690,7 +690,11 @@ fn skill_mixing_routes_instrumentals_with_or_without_a_reference() {
         assert!(!section.contains(fallback), "stereo fallback: {fallback}");
     }
     assert!(section.contains("](sound-and-mix.md#check-a-mix-against-a-reference)"));
-    assert!(sound.contains("~/Music/References"));
+    for guide in [section, sound.as_str()] {
+        assert!(guide.contains("List the files in `~/Music/References`"));
+        assert!(guide.contains("name the reference you compared"));
+        assert!(guide.contains("explain why you used the original"));
+    }
     assert!(sound.contains("One good match is enough"));
     assert!(sound.contains("use the original mix as your baseline"));
     for guide in [&workflow, &mixing, &sound] {
