@@ -666,6 +666,10 @@ fn skill_mixing_routes_instrumentals_with_or_without_a_reference() {
         .find(|section| section.starts_with("Original instrumentals for singers\n"))
         .unwrap();
     for requirement in [
+        "Before importing",
+        "`~/Music/Fast Forward/<song>/`",
+        "`audio/`",
+        "Never overwrite existing work",
         "Use supplied multitracks",
         "With stereo alone, run [local Demucs](stems.md) with `htdemucs_ft`",
         "Ask before the first download",
@@ -675,6 +679,7 @@ fn skill_mixing_routes_instrumentals_with_or_without_a_reference() {
         "A/B the stem mix against the original at matched loudness",
         "report the project as incomplete",
         "all referenced audio files",
+        "WAV and an externally encoded MP3 beside the `.ffp`",
         "Reopen the `.ffp`",
         "original is muted",
         "each stem is active",
