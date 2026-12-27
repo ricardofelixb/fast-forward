@@ -2,6 +2,16 @@
 
 Balance before making the song louder. Measure and listen to the same busy section before and after each edit. Commands use the live session unless you add `-p song.ffp` for a project on disk.
 
+## Original instrumentals for singers
+
+Mix the backing for a singer to record over later. Don't generate or record a vocal. Keep the original stereo file untouched and work in an editable `.ffp`. Without an audio tool, [report measurements only](listening.md) and ask the user to judge the sound.
+
+1. **Choose the source.** Use the original tracks or true stems if available. With stereo alone, prefer [local Demucs separation](stems.md) with `htdemucs_ft` when drums, bass and the rest of the band need separate control. Ask before the first download. If unavailable or declined, work in stereo.
+2. **Check the sum before mixing.** Align the stems as in the guide. Include any music in `vocals.wav`. Switch between the unprocessed sum and the original at matched loudness, never both together. Solo for bleed, then listen in context for missing notes, smeared attacks or other separation losses. Keep the cleaner version and mute the other. If you can't listen, keep the original active pending review.
+3. **Listen, change one thing and repeat.** [Match the busiest passages](sound-and-mix.md#check-a-mix-against-a-reference) against a reference or the original. Can you follow the bass under the kick? Do the drums still punch? Try level and timing first. If a lead or reverb fills the space where the singer will come in, [ride it down](mix-automation.md) there. Recheck clarity in sparse verses and keep the lift into the chorus.
+4. **Leave headroom.** Check the loudest peaks with the limiter off. Leave several dB free in the editable mix for the future vocal. If a louder master is wanted, make it separately. Compare at equal loudness and back off if it flattens the dynamics or section contrast.
+5. **Check every export.** [Measure the WAV and listen to the full arrangement](workflow.md#7-export) through the last decay. Fix any clipping or missing tail, render again and recheck.
+
 ## Pick the meter
 | What you are comparing | What to read |
 |---|---|
@@ -45,18 +55,6 @@ Listen quietly. Check that the kick and bass lead, the clap lands clearly and th
 - Put reverb and delay on returns. Try `fast-forward return add Space`, `fast-forward return effect add r1 reverb` and `fast-forward send set t4 r1 -18`, using your IDs. Raise the send until you just hear it. Keep kick and bass dry.
 - Start with the clap and lead in the centre. Pan supporting parts 0.2 to 0.5 off centre without letting one side dominate. Kit pads share pan and EQ. Copy a pad's patch to change its tone or put it on a separate track for independent pan, EQ or detection.
 - See the [mix automation guide](mix-automation.md) for tone, space or level changes at section boundaries.
-
-## Tech house fallback example
-Ask for 2 to 3 reference tracks and [compare matching drops](sound-and-mix.md#check-a-mix-against-a-reference). If the user has no references and the mix is tech house, this example shows how much the readings varied across full 16-second grooves from four released tracks. It is not a target curve.
-| Whole-mix measure | Range across four tracks |
-|---|---:|
-| Loudness (`lufs`) | -10.7 to -10.3 LUFS |
-| Low, below 100 Hz (`low_db`) | -2.1 to -1.3 dB |
-| Low-mid, 100–500 Hz (`low_mid_db`) | -7.1 to -6.2 dB |
-| Mid, 500–4000 Hz (`mid_db`) | -16.7 to -9.3 dB |
-| High, above 4000 Hz (`high_db`) | -18.2 to -12.4 dB |
-
-The four bands are relative to full-band RMS, not dBFS. Use `spectrum` for 31 bands when four are too coarse. Compare `lufs` and band levels, then listen at matched loudness.
 
 ## Worked example: four bars of drums and bass
 
@@ -151,7 +149,7 @@ fast-forward -p song.ffp master limiter on --gain-db 9
 fast-forward -p song.ffp measure --from 0 --to 16 --tail 0 --json
 ```
 
-The kick peaks near -9 dBFS and the clap near -13. The bass RMS is within 1 dB of the kick RMS. The final loop measures about -12.4 LUFS with roughly 3.6 dB of limiting. Don't drive it harder just to match the reference table.
+The kick peaks near -9 dBFS and the clap near -13. The bass RMS is within 1 dB of the kick RMS. The final loop measures about -12.4 LUFS with roughly 3.6 dB of limiting. Don't drive it harder just to match a reference.
 
 ## Worked example: carve a full mix around a bass
 To remove or replace the original bass instead of EQing the mix, see [Split audio into stems](stems.md). To try carving with EQ, save the notes below as `carve-groove.jsonl` in a fresh scratch folder. Loop and render four passes, import the WAV as `t3` in a new song, then add `t4` with `factory:sub-bass` on the same beats. New projects already have empty tracks `t1` and `t2`.
@@ -197,4 +195,4 @@ fast-forward -p song.ffp mixer --json
 ```
 
 ## Set final loudness
-With the balance set, leave the master at 0 dB. Start with `fast-forward master limiter on --gain-db 0` and raise input gain a little at a time. Measure the same section and check `lufs`, `plr_db`, `true_peak_dbtp` and `clipped_samples`. The master limiter enforces a -1.0 dBTP true-peak ceiling. Check `true_peak_dbtp` on the exported file too, since resampling or bit-depth conversion can change the peak. If `limiter_reduction_db` goes below -4 dB or PLR falls and the kick loses its attack, back off the drive. Leave the mix quieter than the references if making it louder hurts the balance or punch.
+For a louder delivery copy, leave the master at 0 dB. Start with `fast-forward master limiter on --gain-db 0` and raise input gain a little at a time. Measure the same section and check `lufs`, `plr_db`, `true_peak_dbtp` and `clipped_samples`. The master limiter enforces a -1.0 dBTP true-peak ceiling. Check `true_peak_dbtp` on the exported file too, since resampling or bit-depth conversion can change the peak. If `limiter_reduction_db` goes below -4 dB or PLR falls and the kick loses its attack, back off the drive. Leave the mix quieter than the references if making it louder hurts the balance or punch.
