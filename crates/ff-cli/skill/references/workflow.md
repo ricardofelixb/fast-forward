@@ -1,6 +1,6 @@
 # From brief to export
 
-Already have the backing track? Follow [Original instrumentals for singers](mixing.md#original-instrumentals-for-singers) to mix and master it from stems or a stereo file, then check the export below.
+For [original instrumentals for singers](mixing.md#original-instrumentals-for-singers), use separate tracks even if you start with a stereo file. Check the saved project and the export below.
 
 ## 1. Brief
 
