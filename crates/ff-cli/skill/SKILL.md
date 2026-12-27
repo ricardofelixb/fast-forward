@@ -42,7 +42,7 @@ Run `fast-forward commands --json` for the full machine-readable command list, i
 - In a live session, run `fast-forward ab start 'Tame the drums'` before a multi-edit mix turn and leave the comparison open for the user to review. See the [live session guide](references/session.md) for switching sides and saving after review.
 - The [controller guide](references/controllers.md) covers Komplete Kontrol setup, buttons and knobs.
 - The [mixing guide](references/mixing.md) shows how to pick meters, balance a song by role and set final loudness.
-- To mix and master an [original instrumental for a singer](references/mixing.md#original-instrumentals-for-singers), balance separate tracks and leave space and headroom for the vocal they'll record later.
+- To mix and master an [original instrumental for a singer](references/mixing.md#original-instrumentals-for-singers), check `~/Music/References`, balance separate tracks and leave space and headroom for the vocal. Report the comparison at delivery.
 - The [scale and tuning guide](references/scale.md) shows how to check harmony, fix selected notes, match a loop and tune a one-shot.
 - Use the CLI for song and sound edits: tracks, clips, notes, patches, mixer, routing, effect chains, exposed CLAP parameters and automation. Start with [commands](references/commands.md); an editor-only plugin control with no CLAP parameter cannot be addressed by ID.
 - Run `fast-forward automation targets t1 --all --json` (or use `r1` or `master`) to discover controls, including which ones cannot be automated and why. The [mix automation guide](references/mix-automation.md) covers all three owners and a one-return delay throw.
