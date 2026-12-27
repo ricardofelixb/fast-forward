@@ -16,7 +16,8 @@ use crate::{
     audio::AudioLane,
     automation::{
         AutomationFrame, BlockLanes, EqLane, ParamLane, block_lanes, cutoff_lane, enabled_eq_lanes,
-        owner_params, prepare_eq_lanes, prepare_owner_params, prepare_params, resolved_params,
+        hold_lane, owner_params, prepare_eq_lanes, prepare_owner_params, prepare_params,
+        resolved_params,
     },
     blocks::{BlockDsp, osc_pitch, same_osc_unison},
     effects::{Effect, QUIET, Stereo},
@@ -231,7 +232,7 @@ impl Audition {
         }
         let out = self
             .instrument
-            .sample(self.elapsed, None)
+            .sample(self.elapsed, None, None)
             .map(|sample| sample * self.gain);
         if self.elapsed >= self.length {
             if out.iter().all(|sample| sample.abs() < QUIET) {
@@ -305,6 +306,7 @@ enum Change {
     CompLanes(usize, u64, BlockLanes),
     Block(usize, usize, [f64; 6], [f64; 3]),
     Cutoff(usize, usize, Option<Arc<Lane>>),
+    Hold(usize, Option<Arc<Lane>>),
     Notes(usize, Arc<Track>),
     Audio(usize, Box<AudioLane>),
     Inserts(usize, InsertEdit),
@@ -911,6 +913,7 @@ impl Mixer {
             | Change::CompLanes(index, ..)
             | Change::Block(index, ..)
             | Change::Cutoff(index, ..)
+            | Change::Hold(index, _)
             | Change::NativeLanes(index, ..)
             | Change::Notes(index, _)
             | Change::Audio(index, _)
@@ -1018,12 +1021,20 @@ impl Mixer {
                     _data: Change::Sends(index, sends),
                 });
             }
-            Change::Block(..) | Change::NativeLanes(..) | Change::Cutoff(..) => {
+            Change::Block(..) | Change::NativeLanes(..) | Change::Cutoff(..) | Change::Hold(..) => {
                 let time = AutomationFrame {
                     project_frame,
                     frames_per_beat: self.frames_per_beat,
                 };
-                return change_graph(&mut track.instrument, change, time, self.fade_frames);
+                let had_hold = track.instrument.has_hold();
+                let retired = change_graph(&mut track.instrument, change, time, self.fade_frames);
+                if track.instrument.has_hold() != had_hold {
+                    // A running note may have been scheduled with the other rounding policy.
+                    track.instrument.each_graph(|graph| {
+                        graph.notes(&live.track, self.frame, |beat| frame_index(frame_at(beat)));
+                    });
+                }
+                return retired;
             }
             Change::Notes(_, notes) => {
                 let old = mem::replace(&mut live.track, notes);
@@ -1086,12 +1097,18 @@ impl Mixer {
 }
 
 impl LiveSchedule {
-    pub(crate) fn mix_fading(&mut self, frame: usize, time: AutomationFrame, out: &mut Stereo) {
+    pub(crate) fn mix_fading(
+        &mut self,
+        frame: usize,
+        time: AutomationFrame,
+        hold_due: Option<&dyn Fn(f64) -> bool>,
+        out: &mut Stereo,
+    ) {
         if let Some(fade) = &mut self.fading
             && frame < fade.end
         {
             let gain = fade.gain(frame);
-            let [l, r] = fade.source.sample(frame, Some(time));
+            let [l, r] = fade.source.sample(frame, Some(time), hold_due);
             out[0] += l * gain;
             out[1] += r * gain;
             if frame + 1 == fade.end {
@@ -1252,6 +1269,7 @@ impl TrackMixer {
         if matches!(self.instrument, Instrument::Hosted(_)) {
             return;
         }
+        let has_hold = self.instrument.has_hold();
         while let Some(note) = live.track.sounding(live.next) {
             if frame_at(note.start.beats()) > frame as f64 {
                 break;
@@ -1259,7 +1277,7 @@ impl TrackMixer {
             live.next = live.track.after(live.next);
             // A tempo edit can round a previously due onset to an earlier frame.
             self.instrument
-                .trigger(note_on(note, frame, &frame_at), frame);
+                .trigger(note_on(note, frame, has_hold, &frame_at), frame);
         }
     }
 }
@@ -1585,6 +1603,10 @@ fn instrument_changes(
                             .is_none_or(|file| !pool.reference_changed(old_pool, file))
                 }) =>
         {
+            let hold = hold_lane(track);
+            if hold != hold_lane(old) {
+                send(Change::Hold(index, hold.cloned().map(Arc::new)));
+            }
             for (block, (a, b)) in a.blocks().iter().zip(b.blocks()).enumerate() {
                 if a != b {
                     let values = if b.kind().spec().scope == "track" {
@@ -1875,7 +1897,10 @@ fn change_graph(
                 _data: Change::Cutoff(index, block, Some(lane)),
             })
         }
-        _ => unreachable!("only block edits reach this function"),
+        Change::Hold(index, lane) => mem::replace(&mut graph.hold, lane).map(|lane| Retired {
+            _data: Change::Hold(index, Some(lane)),
+        }),
+        _ => unreachable!("only native graph edits reach this function"),
     }
 }
 
@@ -1905,8 +1930,13 @@ fn strips_changed(before: &Project, after: &Project, previous: &[Option<usize>])
         })
 }
 
-fn note_on(note: Sounding<'_>, frame: usize, frame_at: impl Fn(f64) -> f64) -> NoteOn {
-    let end_beat = end_beat(note);
+fn note_on(
+    note: Sounding<'_>,
+    frame: usize,
+    has_hold: bool,
+    frame_at: impl Fn(f64) -> f64,
+) -> NoteOn {
+    let end_beat = end_beat(note, has_hold);
     let mut event = NoteOn::new(note, frame, frame_index(frame_at(end_beat)).max(frame));
     event.end_beat = Some(end_beat);
     event

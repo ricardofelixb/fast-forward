@@ -60,7 +60,7 @@ impl ValueAxis {
         };
         let value = egui::lerp(self.low..=self.high, fraction);
         match self.scale {
-            AutomationScale::Linear => value,
+            AutomationScale::Linear | AutomationScale::Step => value,
             AutomationScale::Exponential => value.exp(),
         }
     }
@@ -68,7 +68,7 @@ impl ValueAxis {
 
 fn scaled(scale: AutomationScale, value: f64) -> f64 {
     match scale {
-        AutomationScale::Linear => value,
+        AutomationScale::Linear | AutomationScale::Step => value,
         AutomationScale::Exponential => value.ln(),
     }
 }
@@ -80,6 +80,7 @@ enum EnvelopeHit {
 }
 
 struct Envelope {
+    stepped: bool,
     ends: [Pos2; 2],
     points: Vec<(Ticks, Pos2)>,
 }
@@ -119,16 +120,29 @@ impl Envelope {
         preview: Option<PointPreview>,
     ) -> Self {
         let axis = ValueAxis::new(row, target);
+        let stepped = target.scale == AutomationScale::Step;
         if lane.is_none()
             && let Some(point) = preview
         {
             let y = axis.y(point.value);
+            let start = pos2(row.left() + view.x_of(point.beat.beats()), y);
+            let edge = |x, before| {
+                pos2(
+                    x,
+                    if stepped && before {
+                        axis.y(target.base)
+                    } else {
+                        y
+                    },
+                )
+            };
             return Self {
-                ends: [pos2(row.left(), y), pos2(row.right(), y)],
-                points: vec![(
-                    point.beat,
-                    pos2(row.left() + view.x_of(point.beat.beats()), y),
-                )],
+                stepped,
+                ends: [
+                    edge(row.left(), row.left() <= start.x),
+                    edge(row.right(), row.right() < start.x),
+                ],
+                points: vec![(point.beat, start)],
             };
         }
         let points = lane.map_or(&[][..], AutomationLane::points);
@@ -150,14 +164,19 @@ impl Envelope {
         let edge = |x, split: usize| {
             let before = split.checked_sub(1).map(|index| position(&points[index]).1);
             let after = points.get(split).map(|point| position(point).1);
-            let y = match (before, after) {
-                (Some(left), Some(right)) => line_y(left, right, x),
-                (Some(point), None) | (None, Some(point)) => point.y,
-                (None, None) => axis.y(target.base),
+            let y = if stepped {
+                before.map_or_else(|| axis.y(target.base), |point| point.y)
+            } else {
+                match (before, after) {
+                    (Some(left), Some(right)) => line_y(left, right, x),
+                    (Some(point), None) | (None, Some(point)) => point.y,
+                    (None, None) => axis.y(target.base),
+                }
             };
             pos2(x, y)
         };
         Self {
+            stepped,
             ends: [edge(row.left(), first), edge(row.right(), end)],
             points: points[first..end].iter().map(position).collect(),
         }
@@ -165,12 +184,26 @@ impl Envelope {
 
     fn line(&self) -> impl Iterator<Item = Pos2> {
         let [left, right] = self.ends;
+        let points = self
+            .points
+            .iter()
+            .map(|&(_, point)| point)
+            .filter(move |point| {
+                if self.stepped {
+                    (left.x..=right.x).contains(&point.x)
+                } else {
+                    point.x > left.x && point.x < right.x
+                }
+            });
         std::iter::once(left)
             .chain(
-                self.points
-                    .iter()
-                    .map(|&(_, point)| point)
-                    .filter(move |point| point.x > left.x && point.x < right.x),
+                points
+                    .scan(left.y, |previous, point| {
+                        let corner = self.stepped.then(|| pos2(point.x, *previous));
+                        *previous = point.y;
+                        Some(corner.into_iter().chain(std::iter::once(point)))
+                    })
+                    .flatten(),
             )
             .chain(std::iter::once(right))
     }
@@ -190,9 +223,15 @@ impl Envelope {
             return EnvelopeHit::Point(beat);
         }
         for (left, right) in self.line().zip(self.line().skip(1)) {
-            if (left.x..=right.x).contains(&pointer.x)
-                && (pointer.y - line_y(left, right, pointer.x)).abs() <= HIT_SLOP
-            {
+            let vertical = self.stepped && (right.x - left.x).abs() < f32::EPSILON;
+            let hit = if vertical {
+                (pointer.x - left.x).abs() <= HIT_SLOP
+                    && (left.y.min(right.y)..=left.y.max(right.y)).contains(&pointer.y)
+            } else {
+                (left.x..=right.x).contains(&pointer.x)
+                    && (pointer.y - line_y(left, right, pointer.x)).abs() <= HIT_SLOP
+            };
+            if hit {
                 return EnvelopeHit::Line;
             }
         }
@@ -587,6 +626,13 @@ impl ShownEnvelope<'_> {
                 }
                 let value = match control.scale {
                     AutomationScale::Linear => current + step,
+                    AutomationScale::Step => {
+                        if step > 0.0 {
+                            control.max
+                        } else {
+                            control.min
+                        }
+                    }
                     AutomationScale::Exponential => current * 2.0_f64.powf(step / 12.0),
                 }
                 .clamp(control.min, control.max);

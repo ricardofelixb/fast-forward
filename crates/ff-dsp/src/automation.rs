@@ -6,7 +6,7 @@ use ff_core::{
     block_automation_limit, split_eq_target, split_param_target,
 };
 
-use crate::eq::EqValues;
+use crate::{eq::EqValues, strip::mixer_lane};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct AutomationFrame {
@@ -17,6 +17,20 @@ pub(crate) struct AutomationFrame {
 /// Evaluates a lane at an absolute project frame, independent of the render range.
 pub(crate) fn value_at_frame(lane: &Lane, time: AutomationFrame, scale: AutomationScale) -> f64 {
     lane.value_at(time.project_frame as f64 / time.frames_per_beat, scale)
+}
+
+pub(crate) fn hold_lane(track: &Track) -> Option<&Lane> {
+    mixer_lane(ControlOwner::Track(track), "hold")
+}
+
+/// As with scheduled note-offs, a pedal edge takes effect on its rounded frame.
+pub(crate) fn hold_position(lane: &Lane, due: impl Fn(f64) -> bool) -> usize {
+    lane.points()
+        .partition_point(|point| due(point.beat().beats()))
+}
+
+pub(crate) fn hold_down(lane: &Lane, position: usize) -> bool {
+    position > 0 && lane.points()[position - 1].value() > 0.0
 }
 
 pub(crate) fn block_lanes<'a>(

@@ -77,6 +77,29 @@ fast-forward -p song.ffp automation set t3 volume 32 -2
 fast-forward -p song.ffp overview --from 0 --to 48 --json
 ```
 
+## Keep a synth note ringing after its end
+
+Use `hold` like a sustain pedal on a native synth note track. It's off before the first point. A `1` holds notes that end while the pedal is down; a `0` releases them using the patch's envelope. This doesn't change the stored notes or sustain notes played on the live keyboard. Add an off point wherever the phrase should release, even if it comes after the last note. If there is no off point, a render releases the held notes at the end of its range, before the tail. `automation enable t1 hold off` disables the lane without deleting its points.
+
+Here the note ends at beat 1 but doesn't start releasing until beat 3. Measure beats 2 to 2.5 with the lane on and off to verify the sustain.
+
+<!-- run: hold-a-synth-note -->
+```sh
+fast-forward project new song.ffp
+fast-forward -p song.ffp tempo set 120
+fast-forward -p song.ffp track patch t1 factory:lead
+fast-forward -p song.ffp note add t1 C4 0 1
+fast-forward -p song.ffp automation targets t1 --json
+fast-forward -p song.ffp automation set t1 hold 0.5 1
+fast-forward -p song.ffp automation set t1 hold 3 0
+fast-forward -p song.ffp automation list t1 --target hold --at 0 --json
+fast-forward -p song.ffp automation list t1 --target hold --at 2 --json
+fast-forward -p song.ffp automation list t1 --target hold --at 3 --json
+fast-forward -p song.ffp measure --track t1 --from 2 --to 2.5 --tail 0 --json
+fast-forward -p song.ffp automation enable t1 hold off
+fast-forward -p song.ffp measure --track t1 --from 2 --to 2.5 --tail 0.01 --json
+```
+
 ## Reverb and delay throws before a change
 
 Give the end of a vocal, lead or stab a tail into the next section without washing out the whole phrase. Add a reverb or delay return, make it fully wet and leave the track's send at its static base. For a return that's only for throws, leave the base at -60 dB. Hold `send.r1` there until the last beat or half beat, rise to -6 dB and go back to -60 dB on the downbeat. The input drops away while the return can still ring.

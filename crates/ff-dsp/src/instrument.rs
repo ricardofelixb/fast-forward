@@ -3,7 +3,11 @@ pub(crate) mod hosted;
 use ff_core::{CatalogPayload, Pad, Patch, Project, Track};
 
 use crate::{
-    AudioPool, CompiledPatch, automation::AutomationFrame, effects::Stereo, graph, voice::NoteOn,
+    AudioPool, CompiledPatch,
+    automation::{AutomationFrame, hold_down, hold_position},
+    effects::Stereo,
+    frames, graph,
+    voice::NoteOn,
 };
 
 /// The graphs and receive routing are prepared together before playback.
@@ -137,9 +141,8 @@ impl Instrument {
 
     pub(crate) fn start(&mut self, graph: usize, slot: usize, note: NoteOn) {
         let graph = self.graph_mut(graph);
-        if graph.has_release_lane() {
-            // Lane-driven release changes when a voice becomes free. Use the
-            // same allocator as live playback rather than the static slots.
+        if graph.needs_live_allocator() {
+            // Hold and release-length automation change when a voice becomes free.
             graph.trigger(note, note.start);
         } else {
             graph.start(slot, note);
@@ -156,13 +159,42 @@ impl Instrument {
         }
     }
 
-    pub(crate) fn sample(&mut self, frame: usize, time: Option<AutomationFrame>) -> Stereo {
+    pub(crate) fn has_hold(&self) -> bool {
+        matches!(self, Self::Plain(patch) if patch.hold.is_some())
+    }
+
+    /// Extends a natural render past its final note-off if the pedal is down
+    /// there and the lane has a later pedal-up. A terminal hold has no such edge.
+    pub(crate) fn hold_end(&self, end: f64, seconds_per_beat: f64, rate: u32) -> Option<f64> {
+        let Self::Plain(patch) = self else {
+            return None;
+        };
+        let lane = patch.hold.as_ref()?;
+        let end_frame = frames(end, rate);
+        let position = hold_position(lane, |beat| {
+            frames(beat * seconds_per_beat, rate) <= end_frame
+        });
+        if !hold_down(lane, position) {
+            return None;
+        }
+        let up = lane.points()[position..]
+            .iter()
+            .find(|point| point.value() == 0.0)?;
+        Some(up.beat().beats() * seconds_per_beat)
+    }
+
+    pub(crate) fn sample(
+        &mut self,
+        frame: usize,
+        time: Option<AutomationFrame>,
+        hold_due: Option<&dyn Fn(f64) -> bool>,
+    ) -> Stereo {
         match self {
             Self::Unavailable => [0.0; 2],
             Self::Hosted(hosted) => hosted.sample(frame),
-            Self::Plain(patch) => patch.sample(frame, time),
+            Self::Plain(patch) => patch.sample(frame, time, hold_due),
             Self::Kit(kit) => kit.pads.iter_mut().fold([0.0; 2], |[l, r], pad| {
-                let [a, b] = pad.graph.sample(frame, None);
+                let [a, b] = pad.graph.sample(frame, None, None);
                 [l + a, r + b]
             }),
         }

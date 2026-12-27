@@ -4,7 +4,9 @@ use ff_core::{Block, BlockKind, Cable, Lane, NOTE_VELOCITY, Patch, Sounding, Tra
 
 use crate::{
     AudioPool, Pcm, SAMPLE_RATE,
-    automation::{AutomationFrame, BlockLanes, Cutoff, cutoff_lane},
+    automation::{
+        AutomationFrame, BlockLanes, Cutoff, cutoff_lane, hold_down, hold_lane, hold_position,
+    },
     blocks::{BlockDsp, osc_pitch},
     effects::{Effect, Stereo},
     frames,
@@ -26,6 +28,8 @@ pub struct CompiledPatch {
     voice_sum: Vec<f32>,
     stereo: Vec<Stereo>,
     voices: [Voice; POLYPHONY],
+    pub(crate) hold: Option<Arc<Lane>>,
+    pedal_down: bool,
     pub(crate) release: usize,
     fade: bool,
     order: usize,
@@ -79,6 +83,7 @@ pub(crate) fn build_track(
     pool: &AudioPool,
 ) -> CompiledPatch {
     let mut graph = build(Some(patch), rate, pool);
+    graph.hold = hold_lane(track).cloned().map(Arc::new);
     for node in &mut graph.nodes {
         let block = &patch.blocks()[node.index];
         node.cutoff.lane = cutoff_lane(track, block).cloned().map(Arc::new);
@@ -205,6 +210,8 @@ pub(crate) fn build(patch: Option<&Patch>, rate: u32, pool: &AudioPool) -> Compi
             vec![0.0; voice_count]
         },
         stereo: vec![[0.0; 2]; sources.len()],
+        hold: None,
+        pedal_down: false,
         release: envelope.unwrap_or_else(|| frames(0.005, rate)),
         fade: envelope.is_none(),
         order: 0,
@@ -304,13 +311,19 @@ impl CompiledPatch {
         frame_at: impl Fn(f64) -> usize,
     ) {
         for voice in &mut self.voices {
-            voice.adopt(frame, self.release, &sounding, &frame_at);
+            voice.adopt(
+                frame,
+                self.release,
+                self.hold.is_some(),
+                &sounding,
+                &frame_at,
+            );
         }
     }
 
     pub(crate) fn notes(&mut self, track: &Track, frame: usize, end: impl Fn(f64) -> usize) {
         for voice in &mut self.voices {
-            voice.update_note(track, frame, self.release, &end);
+            voice.update_note(track, frame, self.release, self.hold.is_some(), &end);
         }
     }
 
@@ -359,7 +372,12 @@ impl CompiledPatch {
         }
     }
 
-    pub(crate) fn sample(&mut self, frame: usize, time: Option<AutomationFrame>) -> Stereo {
+    pub(crate) fn sample(
+        &mut self,
+        frame: usize,
+        time: Option<AutomationFrame>,
+        hold_due: Option<&dyn Fn(f64) -> bool>,
+    ) -> Stereo {
         let mut envelope_changed = false;
         for (index, node) in self.nodes.iter_mut().enumerate() {
             let mut settings = node.settings.step();
@@ -401,6 +419,16 @@ impl CompiledPatch {
                 voice.release_length(self.release);
             }
         }
+        let down = self
+            .hold
+            .as_ref()
+            .zip(hold_due)
+            .is_some_and(|(lane, due)| hold_down(lane, hold_position(lane, due)));
+        if std::mem::replace(&mut self.pedal_down, down) || down {
+            for voice in &mut self.voices {
+                voice.pedal(frame, self.release, down);
+            }
+        }
         self.voice_sum.fill(0.0);
         let dry = self
             .voices
@@ -429,8 +457,8 @@ impl CompiledPatch {
         stereo_sum(&self.wet_output, &self.stereo, dry)
     }
 
-    pub(crate) fn has_release_lane(&self) -> bool {
-        self.nodes.iter().any(|node| node.lanes.contains("release"))
+    pub(crate) fn needs_live_allocator(&self) -> bool {
+        self.hold.is_some() || self.nodes.iter().any(|node| node.lanes.contains("release"))
     }
 
     pub(crate) fn voices_free(&self, frame: usize) -> bool {

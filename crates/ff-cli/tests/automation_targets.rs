@@ -89,6 +89,58 @@ fn discovery_shows_base_values_and_filters_in_block_order() {
 }
 
 #[test]
+fn hold_is_only_available_on_native_synth_note_tracks() {
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    setup(dir);
+    for args in [
+        "track add audio --audio",
+        "kit new probe-kit",
+        "track add kit --patch probe-kit",
+        "return add Echo",
+        "automation set t1 hold 0 1",
+        "track patch t1 probe-kit",
+    ] {
+        run(dir, args);
+    }
+    for owner in ["t1", "t2", "t3", "t4", "r1", "master"] {
+        let targets = query(dir, &format!("automation targets {owner} --all"));
+        assert!(
+            targets["targets"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["target"] != "hold"),
+            "hold must not resolve on {owner}"
+        );
+        let output = Command::new(env!("CARGO_BIN_EXE_ff"))
+            .current_dir(dir)
+            .args([
+                "-p",
+                "song.ffp",
+                "automation",
+                "set",
+                owner,
+                "hold",
+                "1",
+                "0",
+                "--json",
+            ])
+            .output()
+            .expect("ff starts");
+        assert!(
+            !output.status.success(),
+            "hold unexpectedly accepted on {owner}"
+        );
+    }
+    let listed = query(dir, "automation list t1 --target hold");
+    assert_eq!(listed["tracks"][0]["lanes"][0]["status"], "unresolved");
+    run(dir, "track patch t1 pad");
+    let listed = query(dir, "automation list t1 --target hold --at 1");
+    assert_eq!(listed["tracks"][0]["lanes"][0]["value"], 1.0);
+}
+
+#[test]
 fn native_effect_controls_are_reachable_on_each_bus() {
     let temp = tempdir().unwrap();
     let dir = temp.path();
