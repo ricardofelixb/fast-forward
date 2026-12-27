@@ -652,15 +652,38 @@ fn skill_mixing_routes_instrumentals_with_or_without_a_reference() {
     let workflow = run(root, &["skill", "--reference", "workflow"]);
     let mixing = run(root, &["skill", "--reference", "mixing"]);
     let sound = run(root, &["skill", "--reference", "sound-and-mix"]);
+    let stems = run(root, &["skill", "--reference", "stems"]);
 
+    assert!(stems.contains("--with numpy demucs -n htdemucs_ft"));
     let route = "mixing.md#original-instrumentals-for-singers";
-    assert!(skill.contains(&format!("](references/{route})")));
-    assert!(workflow.contains(&format!("]({route})")));
+    for (guide, prefix) in [(&skill, "references/"), (&workflow, "")] {
+        let link = format!("]({prefix}{route})");
+        let entry = guide.lines().find(|line| line.contains(&link)).unwrap();
+        assert!(entry.contains("separate tracks"), "{entry}");
+    }
     let section = mixing
         .split("\n## ")
         .find(|section| section.starts_with("Original instrumentals for singers\n"))
         .unwrap();
-    assert!(section.contains("](stems.md)"));
+    for requirement in [
+        "Use supplied multitracks",
+        "With stereo alone, run [local Demucs](stems.md) with `htdemucs_ft`",
+        "Ask before the first download",
+        "separate labelled tracks for drums, bass and the remaining music",
+        "Keep any music in `vocals.wav`",
+        "Balance each track",
+        "A/B the stem mix against the original at matched loudness",
+        "report the project as incomplete",
+        "all referenced audio files",
+        "Reopen the `.ffp`",
+        "original is muted",
+        "each stem is active",
+    ] {
+        assert!(section.contains(requirement), "missing: {requirement}");
+    }
+    for fallback in ["work in stereo", "keep the original active"] {
+        assert!(!section.contains(fallback), "stereo fallback: {fallback}");
+    }
     assert!(section.contains("](sound-and-mix.md#check-a-mix-against-a-reference)"));
     assert!(sound.contains("~/Music/References"));
     assert!(sound.contains("One good match is enough"));
